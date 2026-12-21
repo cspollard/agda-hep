@@ -59,11 +59,14 @@ agda --library-file="$HOME/.agda/libraries" -i src -i test -i exe exe/Main.agda
 | [`src/HEP/MLIR/Sig.agda`](src/HEP/MLIR/Sig.agda) | `ΣHEP : Sig` and `printHEP` plugged into `deps/agda-mlir` |
 | [`src/HEP/MLIR/LowerAnalysis.agda`](src/HEP/MLIR/LowerAnalysis.agda) | Lowers `Expr` to `Free ΣHEP` → real SSA MLIR via `agda-mlir` |
 | [`src/HEP/MLIR/LowerStats.agda`](src/HEP/MLIR/LowerStats.agda) | Lowers `profileNLL` verbatim to `Free ΣHEP` → real SSA MLIR via `agda-mlir` |
+| [`src/HEP/MLIR/StatsAD.agda`](src/HEP/MLIR/StatsAD.agda) | Dual-number AD lowering of `(profileNLL, ∂profileNLL/∂θ₀)` to real SSA MLIR |
 | [`src/HEP/Reals/Kinematics.agda`](src/HEP/Reals/Kinematics.agda) | `OrderedHeytingField` (`deps/agda-reals`) → `RingOps` / constructive `LVec` |
+| [`src/HEP/Reals/Bishop.agda`](src/HEP/Reals/Bishop.agda) | Concrete Bishop constructive-real `bishopRing` & `ℝ-LVec` kinematics |
 | [`src/HEP/Jet/Adapter.agda`](src/HEP/Jet/Adapter.agda) | Packages `(collinearSafe × infraredSafe)` (`deps/agda-jet` shape) into `IRCSafeAlg` |
 | [`src/HEP/QBS/Adapter.agda`](src/HEP/QBS/Adapter.agda) | `QBSStatsKernel` seam connecting `deps/qbs` to `profileNLL` & KL |
 | [`test/MLIRTests.agda`](test/MLIRTests.agda) | Verifies real `agda-mlir` lowering (`--without-K --safe`) |
 | [`test/PillarTests.agda`](test/PillarTests.agda) | Verifies `HEP.Reals.*`, `HEP.Jet.*`, and `HEP.QBS.*` (`--without-K --safe`) |
+| [`test/DeepTests.agda`](test/DeepTests.agda) | Verifies Bishop-real kinematics & AD-lowered `profileNLL` (`--without-K --safe`) |
 | [`exe/Main.agda`](exe/Main.agda) | Demo printing a static report and lowered kernel |
 | [`test/Tests.agda`](test/Tests.agda) | `refl`-checked proofs and unit tests |
 | [`Agda.md`](Agda.md) | Original design review and roadmap notes |
