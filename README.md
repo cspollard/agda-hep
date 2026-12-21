@@ -19,24 +19,33 @@ flowchart LR
 
 ## Quick Start
 
-Requires Agda 2.7.0.1 with `standard-library-2.3` and `agda-categories` registered in `~/.agda/libraries`.
+Requires Agda 2.7.0.1 with `standard-library-2.3`, `agda-categories`, and the initialized `deps/` submodules (`git submodule update --init`).
 
 ```bash
 cd agda-hep
 
-# Typecheck all proof-backed tests (--without-K --safe)
-agda --library-file="$HOME/.agda/libraries" -i src -i test -i exe test/Tests.agda
+# Check module boundaries, all library modules (--safe), tests, and exe/Main
+make check
 
-# Typecheck the demo executable
-agda --library-file="$HOME/.agda/libraries" -i src -i test -i exe exe/Main.agda
+# Render browsable HTML documentation to ./html (and optionally serve on :8888)
+make html
+make htmlserve
+```
+
+You can also invoke Agda directly with the repo-local [`libraries`](libraries) manifest:
+
+```bash
+agda --library-file=libraries -i src -i test -i exe test/Tests.agda
 ```
 
 ## Directory Structure
 
 | Path | Description |
 | --- | --- |
-| [`agda-hep.agda-lib`](agda-hep.agda-lib) | Agda library manifest (`standard-library-2.3`, `agda-categories`) |
-| [`src/HEP.agda`](src/HEP.agda) | Top-level re-export module |
+| [`agda-hep.agda-lib`](agda-hep.agda-lib) | Agda library manifest (`standard-library-2.3`, `agda-categories`, `agda-reals`, `agda-mlir`, `JetAlg`) |
+| [`Makefile`](Makefile) | `make check`, `make layout`, `make html`, `make htmlserve`, `make clean` |
+| [`src/HEP.agda`](src/HEP.agda) | Top-level core re-export module |
+| [`src/HEP/Everything.agda`](src/HEP/Everything.agda) | Aggregate importing all core and pillar modules (for `make check` & `make html`) |
 | [`src/HEP/Variation.agda`](src/HEP/Variation.agda) | Pointed finite-index variation family `(⊤ ⊎ Fin n) → A` and `Setoids` functor |
 | [`src/HEP/ScaleFactor.agda`](src/HEP/ScaleFactor.agda) | Static slot bitmask `SFSlots n` with compile-time `Disjoint` checks & `combineSF!` |
 | [`src/HEP/Category/Selective.agda`](src/HEP/Category/Selective.agda) | `Selective` applicative functor, `ConstSelective`, and `IdSelective` |
