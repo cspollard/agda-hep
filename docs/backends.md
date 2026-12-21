@@ -1,10 +1,13 @@
 # Backends: Static, Eval & VectorIR
 
-`agda-hep` currently includes three concrete `AnalysisAlg` backends demonstrating how one analysis definition drives static verification, reference evaluation, and vectorized lowering:
+`agda-hep` currently includes five backend / transformation modules built around `AnalysisAlg`:
 
 - [`HEP.Backend.Static`](../src/HEP/Backend/Static.agda)
 - [`HEP.Backend.Eval`](../src/HEP/Backend/Eval.agda)
+- [`HEP.Backend.Cutflow`](../src/HEP/Backend/Cutflow.agda)
 - [`HEP.Backend.VectorIR`](../src/HEP/Backend/VectorIR.agda)
+- [`HEP.Backend.MLIRBridge`](../src/HEP/Backend/MLIRBridge.agda)
+- [`HEP.Transform.Optimize`](../src/HEP/Transform/Optimize.agda)
 
 ---
 
@@ -31,7 +34,13 @@ Using exact `ℕ` arithmetic keeps the oracle `--without-K --safe` and lets test
 
 ---
 
-## 3. Vectorized IR Backend (`HEP.Backend.VectorIR`)
+## 3. Cutflow & Inefficiency SF Backend (`HEP.Backend.Cutflow`)
+
+`cutflowAlg : AnalysisAlg CutflowM` tracks **both** `passN`/`passW` and `failN`/`failW` at every `when` cut. Even when an event fails a cut, its accumulated scale-factor weight is preserved in `failW`—closing the inefficiency-SF `TODO`s from `haskell-atlas` (`physObjH` and `collapsePO`). `mergeCutEntry` provides the pointwise monoid merge matching `mergeHist`.
+
+---
+
+## 4. Vectorized IR Backend & `agda-MLIR` Bridge (`VectorIR`, `MLIRBridge`)
 
 `vectorIRAlg : AnalysisAlg LowerM` lowers an `Analysis` into a minimal `VecStmt` IR representing a single fused event loop (`scf.for`):
 
@@ -43,9 +52,23 @@ Using exact `ℕ` arithmetic keeps the oracle `--without-K --safe` and lets test
 
 `emitKernel` renders `VecStmt` as readable MLIR-inspired pseudocode (see [`exe/Main.agda`](../exe/Main.agda)).
 
+`HEP.Backend.MLIRBridge` mirrors `agda-MLIR`'s `Syntax.Ty.Scalar` (`toMLIRScalar`), derives a static `TensorPlan` from `StaticReport`, and packages everything in `MLIRBundle` via `compileToBundle`.
+
 ---
 
-## 4. Extending Toward Real MLIR
+## 5. Verified Optimization Passes (`HEP.Transform.Optimize`)
+
+`deadBranchElim : Analysis → Analysis` performs context-directed expression simplification (`simpNat` for numeric positions, `simpBool` for boolean positions), dead-branch elimination on `Selective` `when`/`branch`, and monoidal identity cleanup (`empty ∥ a → a`, empty scopes).
+
+It comes with a machine-checked soundness theorem against `evalEvent`:
+
+```agda
+deadBranchElim-sound : ∀ a e → evalEvent (deadBranchElim a) e ≡ evalEvent a e
+```
+
+---
+
+## 6. Extending Toward Real MLIR
 
 A production MLIR backend slots into the exact same `AnalysisAlg` interface by:
 1. Replacing `Expr` literals/ops with typed `Float`/`f64` and 4-vector primitives.

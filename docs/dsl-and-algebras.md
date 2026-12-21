@@ -3,7 +3,9 @@
 This document covers the deep-embedded analysis language and its initial-algebra interface:
 
 - [`HEP.DSL.Types`](../src/HEP/DSL/Types.agda)
+- [`HEP.DSL.TypedExpr`](../src/HEP/DSL/TypedExpr.agda)
 - [`HEP.DSL.Analysis`](../src/HEP/DSL/Analysis.agda)
+- [`HEP.DSL.Surface`](../src/HEP/DSL/Surface.agda)
 - [`HEP.DSL.Algebra`](../src/HEP/DSL/Algebra.agda)
 
 ---

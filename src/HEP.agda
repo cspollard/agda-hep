@@ -15,5 +15,7 @@ open import HEP.DSL.Surface        public
 open import HEP.DSL.Algebra        public
 open import HEP.Backend.Static     public
 open import HEP.Backend.Eval       public
+open import HEP.Backend.Cutflow    public
 open import HEP.Backend.VectorIR   public
 open import HEP.Backend.MLIRBridge public
+open import HEP.Transform.Optimize public hiding (mkSF)

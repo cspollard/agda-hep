@@ -36,20 +36,16 @@
 
 ## Phased Next Steps
 
-### Phase 1 — Typed DSL + Real `agda-MLIR` Backend Adapter *(Immediate Priority)*
-1. Generalize `HEP.DSL.Analysis.Expr` to a **typed, context-indexed AST (`Expr Γ τ`)** over a columnar event schema `Γ` and pluggable numeric carrier `NumOps W` (keeping `ℕ` for fast `refl` tests and `f64`/`Float` for execution).
-2. Add **`HEP.DSL.Surface`**: ergonomic user-facing combinators (`cut`, `channel`, `channelsWithLabels`, `ptH`, `etaH`, `lvHs`, `condSF`), automatic decidable `Disjoint` solving for `SFSlots`, and a graded `do`-notation layer strictly for *per-event value-passing* pipelines.
-3. Add an optional adapter package/module targeting `agda-MLIR`:
-   - Define a HEP generator signature `Σ_HEP : Sig` (4-vector ops, histogram bin lookup/update, SF multiplies).
-   - Implement an `AnalysisAlg` lowering `Analysis` → `Syntax.Prog Σ_HEP` using `StaticReport` to size output tensors.
-   - Replace the `VectorIR` pseudocode sketch with real MLIR emission via `Codegen.Prog`.
+### Phase 1 — Typed DSL + Real `agda-MLIR` Backend Adapter *(In Progress — Core Slice Complete)*
+1. ✅ Added typed, context-indexed **`TExpr Γ τ`** (`src/HEP/DSL/TypedExpr.agda`) over `BTy` (`scalar | bool | index`) with `ite` (`arith.select`) and closure-free `letIn`, parameterized by `NumOps W`.
+2. ✅ Added **`HEP.DSL.Surface`** (`src/HEP/DSL/Surface.agda`) with `ptH`, `nJetsH`, `basicKinH`, `cut`, `channelsWithLabels`, `trigAndPt`, and `GStep` `do`-notation, plus decidable `combineSF!` in `HEP.ScaleFactor`.
+3. ✅ Added **`HEP.Backend.MLIRBridge`** (`src/HEP/Backend/MLIRBridge.agda`) mirroring `agda-MLIR`'s `Syntax.Ty.Scalar` and deriving `TensorPlan` / `MLIRBundle` from `StaticReport`.
+4. ⬜ Next: create an optional `agda-hep-mlir` adapter package depending directly on `agda-mlir` that defines `Σ_HEP : Sig` and emits real MLIR via `Codegen.Prog`.
 
-### Phase 2 — Verified Optimizations & Inefficiency Scale Factors
-1. Add an explicit `(passW, failW)` channel to `Eval`, `Static`, and the backend algebra so failing a cut retains inefficiency SFs for cutflows and efficiencies (closing the `TODO`s in `haskell-atlas`).
-2. Add verified `Analysis → Analysis` transformation algebras preserving `Eval` semantics:
-   - Constant folding & dead-branch elimination on `Selective` `when`/`branch`.
-   - **Systematic hoisting/sharing** (lifting nominal/unaffected computations out of `withVar` scopes using `StaticReport` dependencies).
-   - Cost-guided selection between `scf.if` and `arith.select`.
+### Phase 2 — Verified Optimizations & Inefficiency Scale Factors *(In Progress — Core Slice Complete)*
+1. ✅ Added **`HEP.Backend.Cutflow`** (`src/HEP/Backend/Cutflow.agda`) tracking `(passN, failN, passW, failW)` at every `when` cut so inefficiency SFs are preserved on failure.
+2. ✅ Added **`HEP.Transform.Optimize`** (`src/HEP/Transform/Optimize.agda`) with `simpNat`, `simpBool`, `deadBranchElim`, and machine-checked soundness proof `deadBranchElim-sound`.
+3. ⬜ Next: systematic hoisting/sharing (lifting unaffected computations out of `withVar` scopes) and cost-guided selection between `scf.if` and `arith.select`.
 
 ### Phase 3 — Domain Physics: `agda-reals` + `agda-jet`
 1. Parameterize Lorentz 4-vector kinematics (`pt`, `eta`, `phi`, `mass`, `deltaR`) over an ordered Heyting field from `agda-reals` for exact specification/proof semantics (while still compiling to IEEE `f64` via `agda-MLIR`).

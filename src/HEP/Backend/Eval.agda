@@ -7,7 +7,7 @@
 -- tests in `test/Tests.agda` can check results by `refl`.
 module HEP.Backend.Eval where
 
-open import Data.Bool.Base using (Bool; true; false; _∧_; not)
+open import Data.Bool.Base using (Bool; true; false; _∧_; not; if_then_else_)
 open import Data.List.Base using (List; []; _∷_; _++_; concatMap)
 open import Data.Maybe.Base using (Maybe; just; nothing)
 open import Data.Nat.Base using (ℕ; _+_; _*_; _≤ᵇ_; _≡ᵇ_)
@@ -49,12 +49,8 @@ evalExprAlg e = record
   ; onEqN    = λ a b → vBool (asNat a ≡ᵇ asNat b)
   ; onAnd    = λ a b → vBool (asBool a ∧ asBool b)
   ; onNot    = λ a → vBool (not (asBool a))
-  ; onIte    = λ c t f → ifBool (asBool c) t f
+  ; onIte    = λ c t f → if asBool c then t else f
   }
-  where
-    ifBool : Bool → Val → Val → Val
-    ifBool true  t _ = t
-    ifBool false _ f = f
 
 evalExpr : Event ℕ → Expr → Val
 evalExpr e = foldExpr (evalExprAlg e)
@@ -99,9 +95,9 @@ evalAlg = record
   ; onChan   = λ label body ctx →
                  body (record ctx { ctxPath = joinPath (ctxPath ctx) label })
   ; onWhen   = λ cond body ctx →
-                 ifThen (asBool (evalExpr (ctxEvent ctx) cond)) (body ctx) []
+                 if asBool (evalExpr (ctxEvent ctx) cond) then body ctx else []
   ; onBranch = λ cond t f ctx →
-                 ifThen (asBool (evalExpr (ctxEvent ctx) cond)) (t ctx) (f ctx)
+                 if asBool (evalExpr (ctxEvent ctx) cond) then t ctx else f ctx
   ; onSF     = λ _ wExpr body ctx →
                  let sfVal = asNat (evalExpr (ctxEvent ctx) wExpr)
                  in body (record ctx { ctxWeight = ctxWeight ctx * sfVal })
@@ -116,10 +112,6 @@ evalAlg = record
                    (ctxWeight ctx)
                  ∷ []
   }
-  where
-    ifThen : ∀ {A : Set} → Bool → A → A → A
-    ifThen true  x _ = x
-    ifThen false _ y = y
 
 -- Evaluate an Analysis over a single event.
 evalEvent : Analysis → Event ℕ → List FillRecord

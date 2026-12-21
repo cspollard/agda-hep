@@ -226,3 +226,34 @@ _ = refl
 
 _ : momentsPerBin (tensorPlan (compileToBundle exampleAnalysis)) ≡ 3
 _ = refl
+
+------------------------------------------------------------------------
+-- 7. Phase 2 tests: Cutflow (inefficiency SFs) & verified Optimize
+------------------------------------------------------------------------
+
+-- When trigger fails, the cutflow STILL preserves the SF weight!
+sfThenCut : Analysis
+sfThenCut = withSF 0 (litN 3) (channelWithCut "sr" varTrig ptH)
+
+_ : evalCutflow sfThenCut evtFailTrig
+  ≡ mkCutEntry "sr" 0 1 0 3 ∷ []
+_ = refl
+
+_ : evalCutflow sfThenCut evtBarrel
+  ≡ mkCutEntry "sr" 1 0 3 0 ∷ []
+_ = refl
+
+-- Dead-branch elimination simplifies `when (litB false)` to `empty`
+-- and `when (andB (litB true) varTrig)` to `when varTrig`.
+messyAnalysis : Analysis
+messyAnalysis =
+  (when (litB false) ptH)
+  ∥ (when (andB (litB true) varTrig) (hist1D "pt" 30 (add (litN 0) varPt)))
+
+_ : deadBranchElim messyAnalysis ≡ when varTrig (hist1D "pt" 30 varPt)
+_ = refl
+
+-- Verified soundness holds for every event:
+_ : evalEvent (deadBranchElim messyAnalysis) evtBarrel
+  ≡ evalEvent messyAnalysis evtBarrel
+_ = deadBranchElim-sound messyAnalysis evtBarrel
