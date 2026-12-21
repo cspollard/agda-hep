@@ -59,22 +59,29 @@
 
 ---
 
-## Next Steps: Adapter Packages Plan
+## Next Steps: Submodule & Module-Hierarchy Integration Plan
 
-Keep `agda-hep` core untouched (`standard-library-2.3` + `agda-categories`, `--without-K --safe`) and add thin adapter packages in order of local availability and payoff:
+Rather than splitting out separate thin adapter packages, keep everything in **`agda-hep`** with upstream dependencies vendored as git submodules under `deps/` and the primary pillars separated by the module hierarchy:
 
-1. **`agda-hep-mlir/`** *(first — `agda-MLIR` is already local at `<local-path>`)*
-   - Depends on: `agda-hep`, `agda-mlir` (which brings in `agda-reals`).
-   - Add `HEP.MLIR.Sig` defining `Σ_HEP : Sig` (4-vector ops, histogram bin accum, SF multiplies, Poisson/Gauss ops).
-   - Add `HEP.MLIR.LowerAnalysis` implementing `AnalysisAlg` → `Syntax.Prog Σ_HEP` (sizing output tensors from `StaticReport`) and emitting real MLIR via `Codegen.Prog`.
-   - Add `HEP.MLIR.LowerStats` lowering `linearTemplate` and `profileNLL` into `agda-mlir`'s `Syntax.Free` / `AD` so reverse-mode AD yields exact gradients w.r.t. `(μ, θ)`.
-2. **`agda-hep-reals/`** *(clone `https://github.com/cspollard/agda-reals.git` or reuse `agda-mlir`'s copy)*
-   - Instantiate `HEP.Physics.Kinematics.RingOps` with constructive reals (plus `sqrt`/`log` for `eta`, `phi`, `mass`, `deltaR`).
-   - Evaluate any internal logic DSLs from `agda-reals` as cut/predicate specifications.
-3. **`agda-hep-jet/`** *(clone `https://github.com/cspollard/agda-jet.git`)*
-   - Instantiate `HEP.Physics.IRCSafety.IRCSafeAlg` for $e^+e^-$ $k_t$, hadron $k_t$, Cambridge/Aachen, and anti-$k_t$, deriving end-to-end IRC safety via `composeIRC`.
-4. **`agda-hep-qbs/`** *(clone `https://github.com/cspollard/qbs.git`)*
-   - Instantiate `HEP.Stats.Model.LikelihoodOps` and `InfoMetrics` with quasi-Borel probabilistic semantics, unbiased estimators, entropy, and KL divergence.
+```text
+agda-hep/
+├── deps/
+│   ├── agda-reals/   # https://github.com/cspollard/agda-reals.git
+│   ├── qbs/          # https://github.com/cspollard/qbs.git
+│   ├── agda-jet/     # https://github.com/cspollard/agda-jet.git
+│   └── agda-mlir/    # https://github.com/cspollard/agda-mlir.git
+└── src/HEP/
+    ├── ...           # existing core pillars (Variation, ScaleFactor, Category, DSL, Backend, Transform, Physics, Stats)
+    ├── MLIR/         # Sig, LowerAnalysis, LowerStats (real MLIR + AD via deps/agda-mlir)
+    ├── Reals/        # RingOps / ordered-field instance & constructive kinematics via deps/agda-reals
+    ├── Jet/          # IRCSafeAlg instances (e⁺e⁻ kₜ, hadron kₜ, C/A, anti-kₜ) via deps/agda-jet
+    └── QBS/          # LikelihoodOps, InfoMetrics, inference via deps/qbs
+```
+
+Integration order:
+1. **`deps/agda-mlir` + `deps/agda-reals`** → `HEP.MLIR.*` (`Σ_HEP : Sig`, `LowerAnalysis`, `LowerStats` for real MLIR emission & reverse-mode AD w.r.t. `(μ, θ)`) and `HEP.Reals.*`.
+2. **`deps/agda-jet`** → `HEP.Jet.*` (instantiate `IRCSafeAlg` and derive end-to-end IRC safety via `composeIRC`).
+3. **`deps/qbs`** → `HEP.QBS.*` (instantiate `LikelihoodOps` and `InfoMetrics` with quasi-Borel semantics, unbiased estimators, entropy & KL).
 
 ---
 

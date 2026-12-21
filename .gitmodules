@@ -1,0 +1,12 @@
+[submodule "deps/agda-reals"]
+	path = deps/agda-reals
+	url = https://github.com/cspollard/agda-reals.git
+[submodule "deps/qbs"]
+	path = deps/qbs
+	url = https://github.com/cspollard/qbs.git
+[submodule "deps/agda-jet"]
+	path = deps/agda-jet
+	url = https://github.com/cspollard/agda-jet.git
+[submodule "deps/agda-mlir"]
+	path = deps/agda-mlir
+	url = https://github.com/cspollard/agda-mlir.git
