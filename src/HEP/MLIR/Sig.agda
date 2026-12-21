@@ -7,26 +7,37 @@
 --   * `Codegen.Functor ΣHEP`  (strictly cartesian functor `emit : Free ΣHEP → Code ΣHEP`)
 --   * `Codegen.Emit`          (real SSA-named MLIR text printer)
 --
--- Covers both analysis/physics primitives AND statistical likelihood primitives
--- (`negLogPois`, `negLogGauss`).
+-- Covers both analysis primitives AND statistical likelihood primitives
+-- (`negLogPois`, `negLogGauss`). Elementwise ops are indexed by a lane `Width`,
+-- so the scalar and batched kernels share one signature and one lowering.
+--
+-- Analysis ops print as self-contained MLIR: columns are `memref` arguments of
+-- the kernel function (named `%col_<name>` and `%weight`), binning is inline
+-- arithmetic and accumulation is `tensor.extract` / `tensor.insert`. Batched
+-- values are declared with `tensor` object types but PRINT as `vector<Bxt>`;
+-- they never cross a region boundary, where the object type would be printed.
+-- The likelihood ops still call undeclared `@hep_neg_log_*` symbols.
 module HEP.MLIR.Sig where
 
 open import Data.Bool.Base using (Bool; true; false)
 import Data.Bool.Properties as BoolP
 open import Data.Maybe.Base using (Maybe; just; nothing)
-open import Data.Nat.Base using (ℕ)
+open import Data.Nat.Base using (ℕ; zero; suc; _∸_)
 import Data.Nat.Properties as ℕP
+import Data.String.Properties as StrP
 open import Data.Nat.Show using (show)
-open import Data.List.Base using ([]; _∷_)
+open import Data.List.Base using (List; []; _∷_) renaming (_++_ to _++ˡ_)
 open import Data.String.Base using (String; _++_)
-open import Relation.Binary.PropositionalEquality.Core using (refl; cong)
+open import Relation.Binary.PropositionalEquality.Core using (_≡_; refl)
 open import Relation.Nullary.Decidable.Core using (yes; no)
 
 open import Linear.Prod using (Prod; ι; _⊗_)
-open import Syntax.Ty using (Scalar; i1; i32; f64; index; Ty; scalar; tensor; Obj; 𝟙; ‵_; _×_; _,_)
+open import Syntax.Ty using (Scalar; i1; f64; index; Ty; scalar; tensor; Obj; 𝟙; ‵_; _×_; _,_)
 open import Syntax.Sig using (Sig)
 open import Syntax.DecEq using (Dec₂; Het₂; ⌊_⌋)
 open import Codegen.Emit using (PrintGen; Names; commaSep)
+
+open import HEP.DSL.Types using (Decimal; mkDec; natD; showDec)
 
 -- Shorthand MLIR scalar & tensor objects used across `HEP.MLIR.*`.
 F64 : Obj
@@ -35,24 +46,37 @@ F64 = ‵ scalar f64
 I1 : Obj
 I1 = ‵ scalar i1
 
-I32 : Obj
-I32 = ‵ scalar i32
-
 IDX : Obj
 IDX = ‵ scalar index
 
--- Static-shape SoA columnar batch vectors of width `B`.
-BatchF64 : ℕ → Obj
-BatchF64 B = ‵ tensor (ι B) f64
+-- Lane width: one event, or a batch of `B` events.
+data Width : Set where
+  one   : Width
+  batch : ℕ → Width
 
-BatchI1 : ℕ → Obj
-BatchI1 B = ‵ tensor (ι B) i1
+numTy maskTy : Width → Ty
+numTy one        = scalar f64
+numTy (batch B)  = tensor (ι B) f64
+maskTy one       = scalar i1
+maskTy (batch B) = tensor (ι B) i1
 
-batchF64Str : ℕ → String
-batchF64Str B = "tensor<" ++ show B ++ "xf64>"
+NumObj MaskObj : Width → Obj
+NumObj w  = ‵ numTy w
+MaskObj w = ‵ maskTy w
 
-batchI1Str : ℕ → String
-batchI1Str B = "tensor<" ++ show B ++ "xi1>"
+numStr maskStr : Width → String
+numStr one        = "f64"
+numStr (batch B)  = "vector<" ++ show B ++ "xf64>"
+maskStr one       = "i1"
+maskStr (batch B) = "vector<" ++ show B ++ "xi1>"
+
+private
+  _≟ʷ_ : (v w : Width) → Maybe (v ≡ w)
+  one     ≟ʷ one     = just refl
+  batch m ≟ʷ batch n with m ℕP.≟ n
+  ... | yes refl = just refl
+  ... | no _     = nothing
+  _       ≟ʷ _       = nothing
 
 -- Static-shape dense histogram tensor: `[nVars, nHists, nBins, 3]` of `f64`
 -- holding `(sumw, sumw2, sumwx)` per bin.
@@ -68,188 +92,249 @@ histShapeStr nVars nHists nBins =
 
 -- Open signature of HEP primitive operations in `agda-mlir`.
 data ΣHEP : Sig where
-  -- Constants
-  constF64    : ℕ → ΣHEP 𝟙 F64
-  constI1     : Bool → ΣHEP 𝟙 I1
-  constI32    : ℕ → ΣHEP 𝟙 I32
+  -- Constants (splatted across a batch)
+  constF      : (w : Width) → Decimal → ΣHEP 𝟙 (NumObj w)
+  constB      : (w : Width) → Bool → ΣHEP 𝟙 (MaskObj w)
   constIdx    : ℕ → ΣHEP 𝟙 IDX
-  -- Scalar arithmetic (f64)
-  addF64      : ΣHEP (F64 × F64) F64
-  subF64      : ΣHEP (F64 × F64) F64
-  mulF64      : ΣHEP (F64 × F64) F64
-  selectF64   : ΣHEP (I1 × F64 × F64) F64
-  -- Predicates
-  cmpGeF64    : ΣHEP (F64 × F64) I1
-  andI1       : ΣHEP (I1 × I1) I1
-  notI1       : ΣHEP I1 I1
-  -- Columnar event load, binning, and histogram accumulation
-  loadEvent   : ΣHEP IDX (F64 × F64 × I1 × I1)
-  binIndex    : (nBins : ℕ) → ΣHEP F64 IDX
-  zeroHist    : (nVars nHists nBins : ℕ) → ΣHEP 𝟙 (HistTensor nVars nHists nBins)
+  -- Elementwise arithmetic and predicates
+  addF subF mulF : (w : Width) → ΣHEP (NumObj w × NumObj w) (NumObj w)
+  cmpGeF cmpEqF  : (w : Width) → ΣHEP (NumObj w × NumObj w) (MaskObj w)
+  andI orI       : (w : Width) → ΣHEP (MaskObj w × MaskObj w) (MaskObj w)
+  notI           : (w : Width) → ΣHEP (MaskObj w) (MaskObj w)
+  selectF        : (w : Width) → ΣHEP (MaskObj w × NumObj w × NumObj w) (NumObj w)
+  selectI        : (w : Width) → ΣHEP (MaskObj w × MaskObj w × MaskObj w) (MaskObj w)
+  -- Columnar loads at event (or chunk) index
+  loadNum     : (w : Width) → String → ΣHEP IDX (NumObj w)
+  loadMask    : (w : Width) → String → ΣHEP IDX (MaskObj w)
+  loadWeight  : (w : Width) → ΣHEP IDX (NumObj w)
+  -- Binning and histogram accumulation
+  binIndex    : ΣHEP (F64 × F64 × F64 × F64) IDX        -- obs, nBins, lo, hi
   histAccum   : (nVars nHists nBins : ℕ)
               → ΣHEP (HistTensor nVars nHists nBins × IDX × IDX × IDX × I1 × F64 × F64)
                      (HistTensor nVars nHists nBins)
-  -- Vectorized SoA batch ops over `tensor<Bxf64>` / `tensor<Bxi1>`
-  splatF64       : (B : ℕ) → ℕ → ΣHEP 𝟙 (BatchF64 B)
-  splatI1        : (B : ℕ) → Bool → ΣHEP 𝟙 (BatchI1 B)
-  addVecF64      : (B : ℕ) → ΣHEP (BatchF64 B × BatchF64 B) (BatchF64 B)
-  mulVecF64      : (B : ℕ) → ΣHEP (BatchF64 B × BatchF64 B) (BatchF64 B)
-  selectVecF64   : (B : ℕ) → ΣHEP (BatchI1 B × BatchF64 B × BatchF64 B) (BatchF64 B)
-  cmpGeVecF64    : (B : ℕ) → ΣHEP (BatchF64 B × BatchF64 B) (BatchI1 B)
-  andVecI1       : (B : ℕ) → ΣHEP (BatchI1 B × BatchI1 B) (BatchI1 B)
-  notVecI1       : (B : ℕ) → ΣHEP (BatchI1 B) (BatchI1 B)
-  loadBatch      : (B : ℕ) → ΣHEP IDX (BatchF64 B × BatchF64 B × BatchI1 B × BatchI1 B)
-  histAccumBatch : (B nVars nHists nBins lo hi : ℕ)
-                 → ΣHEP (HistTensor nVars nHists nBins × IDX × IDX × BatchI1 B × BatchF64 B × BatchF64 B)
+  histAccumBatch : (B nVars nHists nBins : ℕ)
+                 → ΣHEP (HistTensor nVars nHists nBins × IDX × IDX
+                          × MaskObj (batch B) × NumObj (batch B) × NumObj (batch B)
+                          × F64 × F64 × F64)
                         (HistTensor nVars nHists nBins)
   -- Statistical likelihood primitives (used by `HEP.MLIR.LowerStats`)
   negLogPois  : ΣHEP (F64 × F64) F64
   negLogGauss : ΣHEP F64 F64
 
+private
+  binary : String → String → String → String → String → String
+  binary r op a b ty = r ++ " = " ++ op ++ " " ++ a ++ ", " ++ b ++ " : " ++ ty
+
+  splat : Width → String → String
+  splat one       v = v
+  splat (batch _) v = "dense<" ++ v ++ ">"
+
+  boolStr : Bool → String
+  boolStr true  = "true"
+  boolStr false = "false"
+
+  -- A scalar `i1` constant takes no type annotation.
+  boolConst : Width → Bool → String
+  boolConst one       b = "arith.constant " ++ boolStr b
+  boolConst (batch B) b = "arith.constant dense<" ++ boolStr b ++ "> : " ++ maskStr (batch B)
+
+  selectTy : Width → String → String
+  selectTy one       ty = ty
+  selectTy (batch B) ty = maskStr (batch B) ++ ", " ++ ty
+
+  const : String → String → String → String
+  const r v ty = r ++ " = arith.constant " ++ v ++ " : " ++ ty
+
+  -- Uniform binning on `[lo, hi]` with under/overflow clamped into the edge
+  -- bins (and NaN into bin 0). Clamping happens in `f64`, so `fptosi` is
+  -- always in range. Multiplying before dividing keeps exact edges exact.
+  binLines : (r obs n lo hi : String) → List String
+  binLines r obs n lo hi =
+      binary (r ++ "_d") "arith.subf" obs lo "f64"
+    ∷ binary (r ++ "_s") "arith.mulf" (r ++ "_d") n "f64"
+    ∷ binary (r ++ "_w") "arith.subf" hi lo "f64"
+    ∷ binary (r ++ "_q") "arith.divf" (r ++ "_s") (r ++ "_w") "f64"
+    ∷ const (r ++ "_z") "0.0" "f64"
+    ∷ const (r ++ "_one") "1.0" "f64"
+    ∷ binary (r ++ "_top") "arith.subf" n (r ++ "_one") "f64"
+    ∷ binary (r ++ "_a") "arith.maxnumf" (r ++ "_q") (r ++ "_z") "f64"
+    ∷ binary (r ++ "_b") "arith.minnumf" (r ++ "_a") (r ++ "_top") "f64"
+    ∷ (r ++ "_i = arith.fptosi " ++ r ++ "_b : f64 to i64")
+    ∷ (r ++ " = arith.index_cast " ++ r ++ "_i : i64 to index")
+    ∷ []
+
+  -- Add `(w, w², w·x)` to slot `[v, hi, b]`, or zeros when masked out.
+  accumLines : (r ty h v hi b mask w x : String) → List String
+  accumLines r ty h v hi b mask w x =
+      const (r ++ "_z") "0.0" "f64"
+    ∷ const (r ++ "_c0") "0" "index"
+    ∷ const (r ++ "_c1") "1" "index"
+    ∷ const (r ++ "_c2") "2" "index"
+    ∷ binary (r ++ "_ww") "arith.mulf" w w "f64"
+    ∷ binary (r ++ "_wx") "arith.mulf" w x "f64"
+    ∷ moment "0" w            h              (r ++ "_t0")
+      ++ˡ moment "1" (r ++ "_ww") (r ++ "_t0") (r ++ "_t1")
+      ++ˡ moment "2" (r ++ "_wx") (r ++ "_t1") r
+    where
+      moment : String → String → String → String → List String
+      moment m val from to =
+        let at = "[" ++ v ++ ", " ++ hi ++ ", " ++ b ++ ", " ++ r ++ "_c" ++ m ++ "]"
+        in (r ++ "_d" ++ m ++ " = arith.select " ++ mask ++ ", " ++ val ++ ", " ++ r ++ "_z : f64")
+         ∷ (r ++ "_o" ++ m ++ " = tensor.extract " ++ from ++ at ++ " : " ++ ty)
+         ∷ binary (r ++ "_n" ++ m) "arith.addf" (r ++ "_o" ++ m) (r ++ "_d" ++ m) "f64"
+         ∷ (to ++ " = tensor.insert " ++ r ++ "_n" ++ m ++ " into " ++ from ++ at ++ " : " ++ ty)
+         ∷ []
+
+  -- One lane after another, threading the histogram.
+  laneLines : (r ty : String) (B todo : ℕ) (h v hi mask w x n lo hi′ : String) → List String
+  laneLines r ty B zero       h v hi mask w x n lo hi′ = []
+  laneLines r ty B (suc todo) h v hi mask w x n lo hi′ =
+    let k    = B ∸ suc todo
+        l    = r ++ "_l" ++ show k
+        at   = "[" ++ show k ++ "]"
+        out  = isLast todo
+        lane : String → String → String → String → String
+        lane res vec ety src = res ++ " = vector.extract " ++ vec ++ at ++ " : " ++ ety ++ " from " ++ src
+    in lane (l ++ "_m") mask "i1"  (maskStr (batch B))
+     ∷ lane (l ++ "_w") w    "f64" (numStr (batch B))
+     ∷ lane (l ++ "_x") x    "f64" (numStr (batch B))
+     ∷ binLines (l ++ "_bin") (l ++ "_x") n lo hi′
+       ++ˡ accumLines out ty h v hi (l ++ "_bin") (l ++ "_m") (l ++ "_w") (l ++ "_x")
+       ++ˡ laneLines r ty B todo out v hi mask w x n lo hi′
+    where
+      isLast : ℕ → String
+      isLast zero    = r
+      isLast (suc _) = r ++ "_h" ++ show (B ∸ suc todo)
+
+  column : String → String
+  column name = "%col_" ++ name
+
+  -- `vector.load` of the chunk at index `i`.
+  chunk : (r src i ety : String) (B : ℕ) → List String
+  chunk r src i ety B =
+      const (r ++ "_c") (show B) "index"
+    ∷ binary (r ++ "_o") "arith.muli" i (r ++ "_c") "index"
+    ∷ (r ++ " = vector.load " ++ src ++ "[" ++ r ++ "_o] : memref<?x" ++ ety
+         ++ ">, vector<" ++ show B ++ "x" ++ ety ++ ">")
+    ∷ []
+
+  loadF64 : Width → (r src i : String) → List String
+  loadF64 one       r src i = (r ++ " = memref.load " ++ src ++ "[" ++ i ++ "] : memref<?xf64>") ∷ []
+  loadF64 (batch B) r src i = chunk r src i "f64" B
+
+  -- Booleans are stored as bytes.
+  loadBool : Width → (r src i : String) → List String
+  loadBool one       r src i =
+      (r ++ "_b = memref.load " ++ src ++ "[" ++ i ++ "] : memref<?xi8>")
+    ∷ const (r ++ "_z") "0" "i8"
+    ∷ binary r "arith.cmpi ne," (r ++ "_b") (r ++ "_z") "i8"
+    ∷ []
+  loadBool (batch B) r src i =
+    chunk (r ++ "_b") src i "i8" B
+      ++ˡ const (r ++ "_z") "dense<0>" ("vector<" ++ show B ++ "xi8>")
+       ∷ binary r "arith.cmpi ne," (r ++ "_b") (r ++ "_z") ("vector<" ++ show B ++ "xi8>")
+       ∷ []
+
 -- Real MLIR dialect printer plugged into `agda-mlir`'s `Codegen.Emit`.
 printHEP : PrintGen ΣHEP
-printHEP (constF64 n)    _                       (‵ r) =
-  (r ++ " = arith.constant " ++ show n ++ ".0 : f64") ∷ []
-printHEP (constI1 true)  _                       (‵ r) =
-  (r ++ " = arith.constant true : i1") ∷ []
-printHEP (constI1 false) _                       (‵ r) =
-  (r ++ " = arith.constant false : i1") ∷ []
-printHEP (constI32 n)    _                       (‵ r) =
-  (r ++ " = arith.constant " ++ show n ++ " : i32") ∷ []
-printHEP (constIdx n)    _                       (‵ r) =
+printHEP (constF w d)    _ (‵ r) =
+  (r ++ " = arith.constant " ++ splat w (showDec d) ++ " : " ++ numStr w) ∷ []
+printHEP (constB w b)    _ (‵ r) = (r ++ " = " ++ boolConst w b) ∷ []
+printHEP (constIdx n)    _ (‵ r) =
   (r ++ " = arith.constant " ++ show n ++ " : index") ∷ []
-printHEP addF64          (‵ a , ‵ b)             (‵ r) =
-  (r ++ " = arith.addf " ++ a ++ ", " ++ b ++ " : f64") ∷ []
-printHEP subF64          (‵ a , ‵ b)             (‵ r) =
-  (r ++ " = arith.subf " ++ a ++ ", " ++ b ++ " : f64") ∷ []
-printHEP mulF64          (‵ a , ‵ b)             (‵ r) =
-  (r ++ " = arith.mulf " ++ a ++ ", " ++ b ++ " : f64") ∷ []
-printHEP selectF64       (‵ c , ‵ t , ‵ f)       (‵ r) =
-  (r ++ " = arith.select " ++ c ++ ", " ++ t ++ ", " ++ f ++ " : f64") ∷ []
-printHEP cmpGeF64        (‵ a , ‵ b)             (‵ r) =
-  (r ++ " = arith.cmpf oge, " ++ a ++ ", " ++ b ++ " : f64") ∷ []
-printHEP andI1           (‵ a , ‵ b)             (‵ r) =
-  (r ++ " = arith.andi " ++ a ++ ", " ++ b ++ " : i1") ∷ []
-printHEP notI1           (‵ a)                   (‵ r) =
-  (r ++ " = arith.xori " ++ a ++ ", true : i1") ∷ []
-printHEP loadEvent       (‵ idx)                 (‵ pt , ‵ nj , ‵ tr , ‵ br) =
-  (pt ++ ", " ++ nj ++ ", " ++ tr ++ ", " ++ br
-      ++ " = func.call @hep_load_event(" ++ idx ++ ") : (index) -> (f64, f64, i1, i1)") ∷ []
-printHEP (binIndex nb)   (‵ obs)                 (‵ r) =
-  (r ++ " = func.call @hep_bin_index(" ++ obs ++ ", " ++ show nb ++ ") : (f64, index) -> index") ∷ []
-printHEP (zeroHist nv nh nb) _                   (‵ r) =
-  let ty = histShapeStr nv nh nb
-  in (r ++ " = arith.constant dense<0.0> : " ++ ty) ∷ []
+printHEP (addF w)   (‵ a , ‵ b) (‵ r) = binary r "arith.addf" a b (numStr w) ∷ []
+printHEP (subF w)   (‵ a , ‵ b) (‵ r) = binary r "arith.subf" a b (numStr w) ∷ []
+printHEP (mulF w)   (‵ a , ‵ b) (‵ r) = binary r "arith.mulf" a b (numStr w) ∷ []
+printHEP (cmpGeF w) (‵ a , ‵ b) (‵ r) = binary r "arith.cmpf oge," a b (numStr w) ∷ []
+printHEP (cmpEqF w) (‵ a , ‵ b) (‵ r) = binary r "arith.cmpf oeq," a b (numStr w) ∷ []
+printHEP (andI w)   (‵ a , ‵ b) (‵ r) = binary r "arith.andi" a b (maskStr w) ∷ []
+printHEP (orI w)    (‵ a , ‵ b) (‵ r) = binary r "arith.ori" a b (maskStr w) ∷ []
+printHEP (notI w)   (‵ a) (‵ r) =
+  -- `xor` with an all-true constant, declared next to its only use.
+  (r ++ "_t = " ++ boolConst w true)
+  ∷ binary r "arith.xori" a (r ++ "_t") (maskStr w) ∷ []
+printHEP (selectF w) (‵ c , ‵ t , ‵ f) (‵ r) =
+  (r ++ " = arith.select " ++ c ++ ", " ++ t ++ ", " ++ f ++ " : " ++ selectTy w (numStr w)) ∷ []
+printHEP (selectI w) (‵ c , ‵ t , ‵ f) (‵ r) =
+  (r ++ " = arith.select " ++ c ++ ", " ++ t ++ ", " ++ f ++ " : " ++ selectTy w (maskStr w)) ∷ []
+printHEP (loadNum w name)  (‵ i) (‵ r) = loadF64 w r (column name) i
+printHEP (loadMask w name) (‵ i) (‵ r) = loadBool w r (column name) i
+printHEP (loadWeight w)    (‵ i) (‵ r) = loadF64 w r "%weight" i
+printHEP binIndex (‵ obs , ‵ n , ‵ lo , ‵ hi) (‵ r) = binLines r obs n lo hi
 printHEP (histAccum nv nh nb) (‵ h , ‵ v , ‵ hi , ‵ b , ‵ m , ‵ w , ‵ x) (‵ r) =
-  let ty = histShapeStr nv nh nb
-  in (r ++ " = func.call @hep_hist_accum("
-        ++ h ++ ", " ++ v ++ ", " ++ hi ++ ", " ++ b ++ ", "
-        ++ m ++ ", " ++ w ++ ", " ++ x
-        ++ ") : (" ++ ty ++ ", index, index, index, i1, f64, f64) -> " ++ ty) ∷ []
-printHEP (splatF64 B n) _ (‵ r) =
-  (r ++ " = arith.constant dense<" ++ show n ++ ".0> : " ++ batchF64Str B) ∷ []
-printHEP (splatI1 B true) _ (‵ r) =
-  (r ++ " = arith.constant dense<true> : " ++ batchI1Str B) ∷ []
-printHEP (splatI1 B false) _ (‵ r) =
-  (r ++ " = arith.constant dense<false> : " ++ batchI1Str B) ∷ []
-printHEP (addVecF64 B) (‵ a , ‵ b) (‵ r) =
-  (r ++ " = arith.addf " ++ a ++ ", " ++ b ++ " : " ++ batchF64Str B) ∷ []
-printHEP (mulVecF64 B) (‵ a , ‵ b) (‵ r) =
-  (r ++ " = arith.mulf " ++ a ++ ", " ++ b ++ " : " ++ batchF64Str B) ∷ []
-printHEP (selectVecF64 B) (‵ c , ‵ t , ‵ f) (‵ r) =
-  (r ++ " = arith.select " ++ c ++ ", " ++ t ++ ", " ++ f ++ " : " ++ batchI1Str B ++ ", " ++ batchF64Str B) ∷ []
-printHEP (cmpGeVecF64 B) (‵ a , ‵ b) (‵ r) =
-  (r ++ " = arith.cmpf oge, " ++ a ++ ", " ++ b ++ " : " ++ batchF64Str B) ∷ []
-printHEP (andVecI1 B) (‵ a , ‵ b) (‵ r) =
-  (r ++ " = arith.andi " ++ a ++ ", " ++ b ++ " : " ++ batchI1Str B) ∷ []
-printHEP (notVecI1 B) (‵ a) (‵ r) =
-  (r ++ " = arith.xori " ++ a ++ ", dense<true> : " ++ batchI1Str B) ∷ []
-printHEP (loadBatch B) (‵ idx) (‵ pt , ‵ nj , ‵ tr , ‵ br) =
-  let bf = batchF64Str B
-      bi = batchI1Str B
-  in (pt ++ ", " ++ nj ++ ", " ++ tr ++ ", " ++ br
-      ++ " = func.call @hep_load_batch_" ++ show B ++ "(" ++ idx
-      ++ ") : (index) -> (" ++ bf ++ ", " ++ bf ++ ", " ++ bi ++ ", " ++ bi ++ ")") ∷ []
-printHEP (histAccumBatch B nv nh nb lo hi) (‵ h , ‵ v , ‵ hi′ , ‵ m , ‵ w , ‵ x) (‵ r) =
-  let ty = histShapeStr nv nh nb
-      bf = batchF64Str B
-      bi = batchI1Str B
-  in (r ++ " = func.call @hep_hist_accum_batch_" ++ show B
-        ++ "(" ++ h ++ ", " ++ v ++ ", " ++ hi′ ++ ", " ++ m ++ ", " ++ w ++ ", " ++ x
-        ++ ", " ++ show lo ++ ".0, " ++ show hi ++ ".0"
-        ++ ") : (" ++ ty ++ ", index, index, " ++ bi ++ ", " ++ bf ++ ", " ++ bf
-        ++ ", f64, f64) -> " ++ ty) ∷ []
+  accumLines r (histShapeStr nv nh nb) h v hi b m w x
+printHEP (histAccumBatch B nv nh nb) (‵ h , ‵ v , ‵ hi′ , ‵ m , ‵ w , ‵ x , ‵ n , ‵ lo , ‵ hi) (‵ r) =
+  laneLines r (histShapeStr nv nh nb) B B h v hi′ m w x n lo hi
 printHEP negLogPois      (‵ obs , ‵ exp)         (‵ r) =
   (r ++ " = func.call @hep_neg_log_pois(" ++ obs ++ ", " ++ exp ++ ") : (f64, f64) -> f64") ∷ []
 printHEP negLogGauss     (‵ θ)                   (‵ r) =
   (r ++ " = func.call @hep_neg_log_gauss(" ++ θ ++ ") : (f64) -> f64") ∷ []
 
+private
+  _≟ᴰ_ : (x y : Decimal) → Maybe (x ≡ y)
+  mkDec a m p ≟ᴰ mkDec b n q with a BoolP.≟ b | m ℕP.≟ n | p ℕP.≟ q
+  ... | yes refl | yes refl | yes refl = just refl
+  ... | _        | _        | _        = nothing
+
 -- Sound decidable equality on `ΣHEP` for `agda-mlir`'s `Codegen.CSE`.
 eqHEP : Dec₂ ΣHEP
-eqHEP (constF64 m) (constF64 n) with m ℕP.≟ n
-... | yes refl = just refl
-... | no _     = nothing
-eqHEP (constI1 a) (constI1 b) with a BoolP.≟ b
-... | yes refl = just refl
-... | no _     = nothing
-eqHEP (constI32 m) (constI32 n) with m ℕP.≟ n
-... | yes refl = just refl
-... | no _     = nothing
+eqHEP (constF v x) (constF w y) with v ≟ʷ w | x ≟ᴰ y
+... | just refl | just refl = just refl
+... | _         | _         = nothing
+eqHEP (constB v a) (constB w b) with v ≟ʷ w | a BoolP.≟ b
+... | just refl | yes refl = just refl
+... | _         | _        = nothing
 eqHEP (constIdx m) (constIdx n) with m ℕP.≟ n
 ... | yes refl = just refl
 ... | no _     = nothing
-eqHEP addF64 addF64             = just refl
-eqHEP subF64 subF64             = just refl
-eqHEP mulF64 mulF64             = just refl
-eqHEP selectF64 selectF64       = just refl
-eqHEP cmpGeF64 cmpGeF64         = just refl
-eqHEP andI1 andI1               = just refl
-eqHEP notI1 notI1               = just refl
-eqHEP loadEvent loadEvent       = just refl
-eqHEP (binIndex m) (binIndex n) with m ℕP.≟ n
-... | yes refl = just refl
-... | no _     = nothing
-eqHEP (zeroHist v₁ h₁ b₁) (zeroHist v₂ h₂ b₂)
-  with v₁ ℕP.≟ v₂ | h₁ ℕP.≟ h₂ | b₁ ℕP.≟ b₂
-... | yes refl | yes refl | yes refl = just refl
-... | _        | _        | _        = nothing
+eqHEP (addF v) (addF w) with v ≟ʷ w
+... | just refl = just refl
+... | nothing   = nothing
+eqHEP (subF v) (subF w) with v ≟ʷ w
+... | just refl = just refl
+... | nothing   = nothing
+eqHEP (mulF v) (mulF w) with v ≟ʷ w
+... | just refl = just refl
+... | nothing   = nothing
+eqHEP (cmpGeF v) (cmpGeF w) with v ≟ʷ w
+... | just refl = just refl
+... | nothing   = nothing
+eqHEP (cmpEqF v) (cmpEqF w) with v ≟ʷ w
+... | just refl = just refl
+... | nothing   = nothing
+eqHEP (andI v) (andI w) with v ≟ʷ w
+... | just refl = just refl
+... | nothing   = nothing
+eqHEP (orI v) (orI w) with v ≟ʷ w
+... | just refl = just refl
+... | nothing   = nothing
+eqHEP (notI v) (notI w) with v ≟ʷ w
+... | just refl = just refl
+... | nothing   = nothing
+eqHEP (selectF v) (selectF w) with v ≟ʷ w
+... | just refl = just refl
+... | nothing   = nothing
+eqHEP (selectI v) (selectI w) with v ≟ʷ w
+... | just refl = just refl
+... | nothing   = nothing
+eqHEP (loadWeight v) (loadWeight w) with v ≟ʷ w
+... | just refl = just refl
+... | nothing   = nothing
+eqHEP (loadNum v a) (loadNum w b) with v ≟ʷ w | a StrP.≟ b
+... | just refl | yes refl = just refl
+... | _         | _        = nothing
+eqHEP (loadMask v a) (loadMask w b) with v ≟ʷ w | a StrP.≟ b
+... | just refl | yes refl = just refl
+... | _         | _        = nothing
+eqHEP binIndex binIndex         = just refl
 eqHEP (histAccum v₁ h₁ b₁) (histAccum v₂ h₂ b₂)
   with v₁ ℕP.≟ v₂ | h₁ ℕP.≟ h₂ | b₁ ℕP.≟ b₂
 ... | yes refl | yes refl | yes refl = just refl
 ... | _        | _        | _        = nothing
-eqHEP (splatF64 B₁ n₁) (splatF64 B₂ n₂)
-  with B₁ ℕP.≟ B₂ | n₁ ℕP.≟ n₂
-... | yes refl | yes refl = just refl
-... | _        | _        = nothing
-eqHEP (splatI1 B₁ a) (splatI1 B₂ b)
-  with B₁ ℕP.≟ B₂ | a BoolP.≟ b
-... | yes refl | yes refl = just refl
-... | _        | _        = nothing
-eqHEP (addVecF64 B₁) (addVecF64 B₂) with B₁ ℕP.≟ B₂
-... | yes refl = just refl
-... | no _     = nothing
-eqHEP (mulVecF64 B₁) (mulVecF64 B₂) with B₁ ℕP.≟ B₂
-... | yes refl = just refl
-... | no _     = nothing
-eqHEP (selectVecF64 B₁) (selectVecF64 B₂) with B₁ ℕP.≟ B₂
-... | yes refl = just refl
-... | no _     = nothing
-eqHEP (cmpGeVecF64 B₁) (cmpGeVecF64 B₂) with B₁ ℕP.≟ B₂
-... | yes refl = just refl
-... | no _     = nothing
-eqHEP (andVecI1 B₁) (andVecI1 B₂) with B₁ ℕP.≟ B₂
-... | yes refl = just refl
-... | no _     = nothing
-eqHEP (notVecI1 B₁) (notVecI1 B₂) with B₁ ℕP.≟ B₂
-... | yes refl = just refl
-... | no _     = nothing
-eqHEP (loadBatch B₁) (loadBatch B₂) with B₁ ℕP.≟ B₂
-... | yes refl = just refl
-... | no _     = nothing
-eqHEP (histAccumBatch B₁ v₁ h₁ b₁ l₁ u₁) (histAccumBatch B₂ v₂ h₂ b₂ l₂ u₂)
-  with B₁ ℕP.≟ B₂ | v₁ ℕP.≟ v₂ | h₁ ℕP.≟ h₂ | b₁ ℕP.≟ b₂ | l₁ ℕP.≟ l₂ | u₁ ℕP.≟ u₂
-... | yes refl | yes refl | yes refl | yes refl | yes refl | yes refl = just refl
-... | _        | _        | _        | _        | _        | _        = nothing
+eqHEP (histAccumBatch B₁ v₁ h₁ b₁) (histAccumBatch B₂ v₂ h₂ b₂)
+  with B₁ ℕP.≟ B₂ | v₁ ℕP.≟ v₂ | h₁ ℕP.≟ h₂ | b₁ ℕP.≟ b₂
+... | yes refl | yes refl | yes refl | yes refl = just refl
+... | _        | _        | _        | _        = nothing
 eqHEP negLogPois negLogPois     = just refl
 eqHEP negLogGauss negLogGauss   = just refl
 eqHEP _ _                       = nothing

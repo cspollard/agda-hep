@@ -10,25 +10,14 @@ open import Data.Product using (_×_; _,_)
 open import Data.String.Base using (String; _++_)
 
 open import HEP hiding (_>>=_; _>>_)
-
--- Sample HEP analysis combining:
---   * Applicative / SMC fan-out (`_∥_`)
---   * Selective trigger & pT cut (`channelWithCut`)
---   * Selective conditional barrel/endcap SF (`condSF`)
---   * Variation scope (`withVar`)
-demoAnalysis : Analysis
-demoAnalysis =
-  channelWithCut "signal" (andB varTrig (ge varPt (litN 25)))
-    (condSF varBarrel 0 (litN 2) (litN 3)
-      ( hist1D "pt" 30 varPt
-      ∥ withVar 1 (hist1D "njets" 10 varNJets)
-      ))
+open import HEP.MLIR.LowerAnalysis using (emitAnalysisKernelMLIR)
 
 private
-  showHists : List (String × ℕ) → String
+  showHists : List (String × Axis) → String
   showHists []              = ""
-  showHists ((name , n) ∷ xs) =
-    "  - " ++ name ++ " (bins=" ++ show n ++ ")\n" ++ showHists xs
+  showHists ((name , x) ∷ xs) =
+    "  - " ++ name ++ " (bins=" ++ show (nBins x) ++ ", [" ++ showDec (axLo x)
+      ++ ", " ++ showDec (axHi x) ++ "])\n" ++ showHists xs
 
   showNats : List ℕ → String
   showNats []       = ""
@@ -48,5 +37,7 @@ main = run do
   putStrLn ("Variation IDs: [" ++ showNats (varIds rep) ++ "]")
   putStrLn ("Duplicate SF detected: " ++ showBool (hasDuplicateSF rep))
   putStrLn ""
-  putStrLn "=== Lowered VectorIR (MLIR-like Kernel) ==="
-  putStrLn (emitKernel demoAnalysis)
+  putStrLn "=== Analysis ==="
+  putStrLn (showAnalysis demoAnalysis)
+  putStrLn "=== Scalar MLIR kernel ==="
+  putStrLn (emitAnalysisKernelMLIR "hep_demo" demoAnalysis)

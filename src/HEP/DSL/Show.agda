@@ -1,0 +1,57 @@
+{-# OPTIONS --without-K --safe #-}
+
+-- Pretty printer for expressions and analyses (for humans; no backend
+-- consumes this text).
+module HEP.DSL.Show where
+
+open import Data.Bool.Base using (true; false)
+open import Data.Nat.Show using (show)
+open import Data.String.Base using (String; _++_)
+
+open import HEP.DSL.Types
+open import HEP.DSL.Analysis
+open import HEP.DSL.Algebra
+
+showExprAlg : ∀ {Γ} → ExprAlg Γ (λ _ → String)
+showExprAlg = record
+  { onCol  = refName
+  ; onLit  = showDec
+  ; onLitB = λ { true → "true" ; false → "false" }
+  ; onAdd  = λ a b → "(" ++ a ++ " + " ++ b ++ ")"
+  ; onMul  = λ a b → "(" ++ a ++ " * " ++ b ++ ")"
+  ; onGe   = λ a b → "(" ++ a ++ " >= " ++ b ++ ")"
+  ; onEqN  = λ a b → "(" ++ a ++ " == " ++ b ++ ")"
+  ; onAnd  = λ a b → "(" ++ a ++ " && " ++ b ++ ")"
+  ; onOr   = λ a b → "(" ++ a ++ " || " ++ b ++ ")"
+  ; onNot  = λ a → "!" ++ a
+  ; onIte  = λ c t f → "(" ++ c ++ " ? " ++ t ++ " : " ++ f ++ ")"
+  }
+
+showExpr : ∀ {Γ τ} → Expr Γ τ → String
+showExpr = foldExpr showExprAlg
+
+-- Each node renders itself at a given indentation.
+showAlg : ∀ {Γ} → AnalysisAlg Γ (String → String)
+showAlg = record
+  { onEmpty  = λ _ → ""
+  ; onPar    = λ a b i → a i ++ b i
+  ; onChan   = λ s a i → block i ("channel " ++ s) (a (deeper i))
+  ; onWhen   = λ c a i → block i ("when " ++ showExpr c) (a (deeper i))
+  ; onBranch = λ c t f i →
+                 block i ("if " ++ showExpr c) (t (deeper i))
+                   ++ block i "else" (f (deeper i))
+  ; onSF     = λ k w a i → block i ("sf " ++ show k ++ " " ++ showExpr w) (a (deeper i))
+  ; onVar    = λ v a i → block i ("variation " ++ show v) (a (deeper i))
+  ; onHist1D = λ s x e i →
+                 i ++ "hist " ++ s ++ " [" ++ show (nBins x) ++ ", "
+                   ++ showDec (axLo x) ++ ", " ++ showDec (axHi x) ++ "] "
+                   ++ showExpr e ++ "\n"
+  }
+  where
+    deeper : String → String
+    deeper i = i ++ "  "
+    block : String → String → String → String
+    block i header body = i ++ header ++ "\n" ++ body
+
+showAnalysis : ∀ {Γ} → Analysis Γ → String
+showAnalysis a = foldAnalysis showAlg a ""

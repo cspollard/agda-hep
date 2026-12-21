@@ -2,58 +2,53 @@
 
 -- Reference pure-Agda evaluation backend algebra.
 --
--- Serves as the executable specification (oracle) that future optimized
--- backends (e.g. MLIR / SIMD) must agree with. Uses exact ℕ arithmetic so
--- tests in `test/Tests.agda` can check results by `refl`.
+-- The executable specification (oracle) that compiled backends must agree
+-- with. Exact `ℚ` arithmetic, so tests can check results by `refl`.
 module HEP.Backend.Eval where
 
-open import Data.Bool.Base using (Bool; true; false; _∧_; not; if_then_else_)
-open import Data.List.Base using (List; []; _∷_; _++_; concatMap)
+open import Data.Bool.Base using (Bool; _∧_; _∨_; not; if_then_else_)
+open import Data.List.Base using (List; []; _∷_; _++_; concatMap; applyUpTo; filterᵇ; length)
 open import Data.Maybe.Base using (Maybe; just; nothing)
-open import Data.Nat.Base using (ℕ; _+_; _*_; _≤ᵇ_; _≡ᵇ_)
-open import Data.Product using (_×_; _,_)
-open import Data.String.Base using (String) renaming (_++_ to _++ₛ_)
-open import Function.Base using (_∘_)
+open import Data.Nat.Base using (ℕ; suc; _∸_)
+open import Data.Rational.Base using (ℚ; _+_; _*_; _-_; _≤ᵇ_)
+import Data.Rational.Properties as ℚP
+open import Data.String.Base using (String)
+open import Relation.Nullary.Decidable.Core using (does)
 
-open import HEP.DSL.Types using (Event; weight; pt; nJets; passTrig; isBarrel)
+open import HEP.DSL.Types
 open import HEP.DSL.Analysis using (Expr; Analysis)
 open import HEP.DSL.Algebra using (ExprAlg; foldExpr; AnalysisAlg; foldAnalysis)
 
--- Value produced by evaluating an `Expr`.
-data Val : Set where
-  vNat  : ℕ → Val
-  vBool : Bool → Val
-
-asNat : Val → ℕ
-asNat (vNat n)      = n
-asNat (vBool true)  = 1
-asNat (vBool false) = 0
-
-asBool : Val → Bool
-asBool (vBool b) = b
-asBool (vNat 0)  = false
-asBool (vNat _)  = true
-
--- Expression evaluation algebra for a single event.
-evalExprAlg : Event ℕ → ExprAlg Val
-evalExprAlg e = record
-  { onLitN   = vNat
-  ; onPt     = vNat (pt e)
-  ; onNJets  = vNat (nJets e)
-  ; onAdd    = λ a b → vNat (asNat a + asNat b)
-  ; onMul    = λ a b → vNat (asNat a * asNat b)
-  ; onLitB   = vBool
-  ; onTrig   = vBool (passTrig e)
-  ; onBarrel = vBool (isBarrel e)
-  ; onGe     = λ a b → vBool (asNat b ≤ᵇ asNat a)
-  ; onEqN    = λ a b → vBool (asNat a ≡ᵇ asNat b)
-  ; onAnd    = λ a b → vBool (asBool a ∧ asBool b)
-  ; onNot    = λ a → vBool (not (asBool a))
-  ; onIte    = λ c t f → if asBool c then t else f
+-- Expression evaluation algebra for a single row.
+evalExprAlg : ∀ {Γ} → Row Γ → ExprAlg Γ ⟦_⟧ᵀ
+evalExprAlg row = record
+  { onCol  = lookupRow row
+  ; onLit  = toℚ
+  ; onLitB = λ b → b
+  ; onAdd  = _+_
+  ; onMul  = _*_
+  ; onGe   = λ a b → b ≤ᵇ a
+  ; onEqN  = λ a b → does (a ℚP.≟ b)
+  ; onAnd  = _∧_
+  ; onOr   = _∨_
+  ; onNot  = not
+  ; onIte  = λ c t f → if c then t else f
   }
 
-evalExpr : Event ℕ → Expr → Val
-evalExpr e = foldExpr (evalExprAlg e)
+evalExpr : ∀ {Γ τ} → Row Γ → Expr Γ τ → ⟦ τ ⟧ᵀ
+evalExpr row = foldExpr (evalExprAlg row)
+
+-- Reference binning. The compiled kernels mirror it (`HEP.MLIR.Sig`), but
+-- work in `f64`, so values very close to an edge may differ:
+-- the number of interior edges at or below `x`.
+binOf : Axis → ℚ → ℕ
+binOf (mkAxis n lo hi) x =
+  if toℚ hi ≤ᵇ toℚ lo
+  then 0
+  else length (filterᵇ edgeBelow (applyUpTo suc (n ∸ 1)))
+  where
+    edgeBelow : ℕ → Bool
+    edgeBelow k = fromℕℚ k * (toℚ hi - toℚ lo) ≤ᵇ (x - toℚ lo) * fromℕℚ n
 
 -- A single histogram fill emitted by the reference evaluator.
 record FillRecord : Set where
@@ -61,62 +56,55 @@ record FillRecord : Set where
   field
     histPath : String
     varId    : Maybe ℕ
-    nBins    : ℕ
-    value    : ℕ
-    fillWgt  : ℕ
+    fillAxis : Axis
+    value    : ℚ
+    fillWgt  : ℚ
 
 open FillRecord public
 
--- Execution context carried top-down through the Analysis algebra:
--- (event, current channel path, current weight, active variation scope).
-record EvalCtx : Set where
+-- Execution context carried top-down through the Analysis algebra.
+record EvalCtx (Γ : Schema) : Set where
   constructor mkCtx
   field
-    ctxEvent  : Event ℕ
+    ctxRow    : Row Γ
     ctxPath   : String
-    ctxWeight : ℕ
+    ctxWeight : ℚ
     ctxVar    : Maybe ℕ
 
 open EvalCtx public
 
-EvalM : Set
-EvalM = EvalCtx → List FillRecord
+EvalM : Schema → Set
+EvalM Γ = EvalCtx Γ → List FillRecord
 
-private
-  joinPath : String → String → String
-  joinPath "" name = name
-  joinPath p  name = p ++ₛ "/" ++ₛ name
-
--- Reference evaluation backend as an `AnalysisAlg EvalM`.
-evalAlg : AnalysisAlg EvalM
+-- Reference evaluation backend.
+evalAlg : ∀ {Γ} → AnalysisAlg Γ (EvalM Γ)
 evalAlg = record
   { onEmpty  = λ _ → []
   ; onPar    = λ a b ctx → a ctx ++ b ctx
   ; onChan   = λ label body ctx →
                  body (record ctx { ctxPath = joinPath (ctxPath ctx) label })
   ; onWhen   = λ cond body ctx →
-                 if asBool (evalExpr (ctxEvent ctx) cond) then body ctx else []
+                 if evalExpr (ctxRow ctx) cond then body ctx else []
   ; onBranch = λ cond t f ctx →
-                 if asBool (evalExpr (ctxEvent ctx) cond) then t ctx else f ctx
+                 if evalExpr (ctxRow ctx) cond then t ctx else f ctx
   ; onSF     = λ _ wExpr body ctx →
-                 let sfVal = asNat (evalExpr (ctxEvent ctx) wExpr)
-                 in body (record ctx { ctxWeight = ctxWeight ctx * sfVal })
+                 body (record ctx { ctxWeight = ctxWeight ctx * evalExpr (ctxRow ctx) wExpr })
   ; onVar    = λ v body ctx →
                  body (record ctx { ctxVar = just v })
-  ; onHist1D = λ name nBins obsExpr ctx →
+  ; onHist1D = λ name x obs ctx →
                  mkFill
                    (joinPath (ctxPath ctx) name)
                    (ctxVar ctx)
-                   nBins
-                   (asNat (evalExpr (ctxEvent ctx) obsExpr))
+                   x
+                   (evalExpr (ctxRow ctx) obs)
                    (ctxWeight ctx)
                  ∷ []
   }
 
 -- Evaluate an Analysis over a single event.
-evalEvent : Analysis → Event ℕ → List FillRecord
-evalEvent a e = foldAnalysis evalAlg a (mkCtx e "" (weight e) nothing)
+evalEvent : ∀ {Γ} → Analysis Γ → Event Γ → List FillRecord
+evalEvent a e = foldAnalysis evalAlg a (mkCtx (row e) "" (weight e) nothing)
 
 -- Evaluate an Analysis over a stream of events.
-evalStream : Analysis → List (Event ℕ) → List FillRecord
+evalStream : ∀ {Γ} → Analysis Γ → List (Event Γ) → List FillRecord
 evalStream a = concatMap (evalEvent a)

@@ -6,10 +6,7 @@ This document captures the concrete architecture and staged implementation plan 
 
 ## Current Baseline
 
-- **Static schema discovery** ([MLIRBridge.agda](../src/HEP/Backend/MLIRBridge.agda)): `planFromReport` derives `(nVariations, nHists, nSFSlots, momentsPerBin = 3)` from `StaticReport` prior to codegen.
-- **Scalar expression MLIR** ([Sig.agda](../src/HEP/MLIR/Sig.agda), [LowerAnalysis.agda](../src/HEP/MLIR/LowerAnalysis.agda)): `ΣHEP` plugs into `Syntax.Free ΣHEP`, `Codegen.Functor.emit`, and `Codegen.Emit.render` for scalar `Expr`.
-- **Pseudo-IR for full analyses** ([VectorIR.agda](../src/HEP/Backend/VectorIR.agda)): lowers `Analysis` to `VecStmt`, printing placeholder `hep.hist_accum` text rather than targeting `agda-mlir`.
-- **`agda-mlir` primitives**: static-shape `tensor : Prod → Scalar → Ty`, `Syntax.Prog` (`for` / `if` / `while` / `share` → `scf.for` / `scf.if` / `scf.while`), `Codegen.CSE` (via `Dec₂ Σ`), and `Signature.Linalg`.
+Schema discovery is [`HEP.Backend.Plan`](../src/HEP/Backend/Plan.agda); both kernels come from [`HEP.MLIR.LowerAnalysis`](../src/HEP/MLIR/LowerAnalysis.agda), parameterized by lane width; bin ranges are `Axis` values in the AST; `make rt-test` compiles and runs them (see [`backends.md`](backends.md)). The phased record below is historical: it names modules that have since been merged and a C runtime (`hep_rt.c`, `test_equiv.c`) that has been removed.
 
 ---
 
@@ -37,16 +34,16 @@ This document captures the concrete architecture and staged implementation plan 
 - Assign static `(varIdx, histIdx)` indices from `StaticReport` (`analyze a`) so zero string comparisons exist at runtime.
 
 ### Step 3 — Binning Specs & Columnar / SIMD Batching ✅ *(complete)*
-- Added `BinSpec` / `BinTable` side-table (`binLo`, `binHi`) keyed by histogram path in [LowerBatch.agda](../src/HEP/MLIR/LowerBatch.agda).
+- Added `BinSpec` / `BinTable` side-table (`binLo`, `binHi`) keyed by histogram path in `LowerBatch` (since merged).
 - Added SoA columnar batch ops over `tensor<Bxf64>` / `tensor<Bxi1>` (`splatF64`, `splatI1`, `addVecF64`, `mulVecF64`, `selectVecF64`, `cmpGeVecF64`, `andVecI1`, `notVecI1`, `loadBatch`, `histAccumBatch`) plus `eqHEP` clauses in [Sig.agda](../src/HEP/MLIR/Sig.agda).
-- Implemented `compileBatchProg` / `emitBatchKernelMLIR` in [LowerBatch.agda](../src/HEP/MLIR/LowerBatch.agda) lowering `Analysis` over `nChunks` batches of width `B` via `Codegen.Prog`.
+- Implemented `compileBatchProg` / `emitBatchKernelMLIR` in `LowerBatch` (since merged) lowering `Analysis` over `nChunks` batches of width `B` via `Codegen.Prog`.
 - *Follow-up:* lower elementwise ops and small fixed-`nBins` one-hot accumulation directly through `Signature.Linalg` / `vector` ops instead of `@hep_hist_accum_batch_B`.
 
-### Step 4 — End-to-End Compilation & Runtime Harness ✅ *(complete — runtime ready; `mlir-opt` pending install)*
-- Added C11 runtime ABI [hep_rt.h](../runtime/hep_rt.h) / [hep_rt.c](../runtime/hep_rt.c) implementing `hep_hist_zero`, `hep_bin_index_range`, `hep_bin_index`, `hep_hist_accum`, `hep_hist_accum_batch_8`, and `hep_hist_dump_csv`.
-- Added `rt-test` and `mlir-compile` targets to [Makefile](../Makefile).
+### Step 4 — End-to-End Compilation & Runtime Harness ✅ *(partial: histogram runtime only, see `backends.md`)*
+- Added C11 runtime ABI [hep_rt.h](../runtime/hep_rt.h) / `hep_rt.c` implementing `hep_hist_zero`, `hep_bin_index_range`, `hep_bin_index`, `hep_hist_accum`, `hep_hist_accum_batch_8`, and `hep_hist_dump_csv`.
+- Added `rt-test` and `mlir-compile` targets to `Makefile`.
 - *Note:* `mlir-opt` and `mlir-translate` are not currently installed in this environment, so `mlir-compile` is wired and ready once LLVM/MLIR tools are available.
 
 ### Step 5 — Equivalence Testing vs. Reference Evaluator ✅ *(complete)*
-- Added [test_equiv.c](../runtime/test_equiv.c) executing both scalar (`hep_hist_accum`) and width-8 batch (`hep_hist_accum_batch_8`) paths on an 8-event synthetic batch matching `demoAnalysis` and asserting exact agreement on `(sumw, sumw2, sumwx)`.
+- Added `test_equiv.c` executing both scalar (`hep_hist_accum`) and width-8 batch (`hep_hist_accum_batch_8`) paths on an 8-event synthetic batch matching `demoAnalysis` and asserting exact agreement on `(sumw, sumw2, sumwx)`.
 - Added matching `refl`-checked `evalStream oracleAnalysis oracleEvents` assertion in [MLIRTests.agda](../test/MLIRTests.agda) confirming exact agreement with the Agda reference evaluator.

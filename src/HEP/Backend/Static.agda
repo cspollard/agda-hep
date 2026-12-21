@@ -3,7 +3,7 @@
 -- Static-analysis backend algebra (`Const M` Selective homomorphism).
 --
 -- Walks the entire `Analysis` AST WITHOUT executing any event and reports:
---   * all reachable histograms and bin counts (static output tensor schema),
+--   * all reachable histograms and their axes (static output tensor schema),
 --   * all systematic variation IDs touched (for sharing / dependency graphs),
 --   * all scale-factor slot IDs touched,
 --   * whether any SF slot is applied twice along a single execution path.
@@ -11,23 +11,24 @@
 --     weight context, so siblings may freely use the same slot (each histogram
 --     sees the SF once). Double counting is NESTING: `withSF k (… withSF k …)`.
 --     `branch` arms are mutually exclusive, so they may share a slot too.
---   * `hasHistConflict`: two histograms with the same path but different bin
---     counts (they would alias one tensor slot).
+--   * `hasHistConflict`: two histograms with the same path but different axes
+--     (they would alias one tensor slot).
 --   * `hasNestedVar`: a `withVar` inside another `withVar`. Rule: nested
---     variation scopes are an ERROR (Eval/Kernel/Batch use the innermost one,
+--     variation scopes are an ERROR (Eval and the MLIR kernels use the innermost one,
 --     so the outer tag would silently be dropped for those fills).
 module HEP.Backend.Static where
 
-open import Data.Bool.Base using (Bool; true; false; _∨_; _∧_; not)
+open import Data.Bool.Base using (Bool; true; false; _∨_; not; if_then_else_)
 open import Data.Bool.ListAction using (any)
 open import Data.List.Base using (List; []; _∷_; _++_; map; null)
-open import Data.Nat.Base using (ℕ; _⊔_)
+open import Data.Nat.Base using (ℕ; _≤ᵇ_)
 open import Data.Nat.Properties using (_≟_)
 open import Data.Product using (_×_; _,_)
-open import Data.String.Base using (String) renaming (_++_ to _++ₛ_)
+open import Data.String.Base using (String)
 import Data.String.Properties as StrP
 open import Relation.Nullary.Decidable using (yes; no; does)
 
+open import HEP.DSL.Types using (Axis; nBins; sameAxis; joinPath)
 open import HEP.DSL.Analysis using (Analysis)
 open import HEP.DSL.Algebra using (AnalysisAlg; foldAnalysis)
 
@@ -44,30 +45,35 @@ private
   unionℕ []       ys = ys
   unionℕ (x ∷ xs) ys = insertUnique x (unionℕ xs ys)
 
-insertUniqueHist : (String × ℕ) → List (String × ℕ) → List (String × ℕ)
-insertUniqueHist h []               = h ∷ []
-insertUniqueHist (k , n) ((nm , m) ∷ xs) with k StrP.≟ nm
-... | yes _ = (nm , n ⊔ m) ∷ xs
-... | no  _ = (nm , m) ∷ insertUniqueHist (k , n) xs
+-- On a clash (flagged separately) the axis with more bins is kept, so the
+-- allocated tensor is large enough for both.
+widerAxis : Axis → Axis → Axis
+widerAxis x y = if nBins x ≤ᵇ nBins y then y else x
 
-unionHists : List (String × ℕ) → List (String × ℕ) → List (String × ℕ)
+insertUniqueHist : (String × Axis) → List (String × Axis) → List (String × Axis)
+insertUniqueHist h []               = h ∷ []
+insertUniqueHist (k , x) ((nm , y) ∷ xs) with k StrP.≟ nm
+... | yes _ = (nm , widerAxis x y) ∷ xs
+... | no  _ = (nm , y) ∷ insertUniqueHist (k , x) xs
+
+unionHists : List (String × Axis) → List (String × Axis) → List (String × Axis)
 unionHists []       ys = ys
 unionHists (x ∷ xs) ys = insertUniqueHist x (unionHists xs ys)
 
--- Same name, different bin count.
-histClash : (String × ℕ) → List (String × ℕ) → Bool
+-- Same name, different axis.
+histClash : (String × Axis) → List (String × Axis) → Bool
 histClash _ [] = false
-histClash (k , n) ((nm , m) ∷ xs) with k StrP.≟ nm
-... | yes _ = not (does (n ≟ m)) ∨ histClash (k , n) xs
-... | no  _ = histClash (k , n) xs
+histClash (k , x) ((nm , y) ∷ xs) with k StrP.≟ nm
+... | yes _ = not (sameAxis x y) ∨ histClash (k , x) xs
+... | no  _ = histClash (k , x) xs
 
-histConflict : List (String × ℕ) → List (String × ℕ) → Bool
+histConflict : List (String × Axis) → List (String × Axis) → Bool
 histConflict xs ys = any (λ h → histClash h ys) xs
 
 record StaticReport : Set where
   constructor mkReport
   field
-    hists          : List (String × ℕ)
+    hists          : List (String × Axis)
     sfSlots        : List ℕ
     varIds         : List ℕ
     hasDuplicateSF : Bool
@@ -103,7 +109,7 @@ mergeBranch a b = mkReport
 
 prefixHists : String → StaticReport → StaticReport
 prefixHists p r = record r
-  { hists = map (λ (name , n) → (p ++ₛ "/" ++ₛ name , n)) (hists r) }
+  { hists = map (λ (name , x) → (joinPath p name , x)) (hists r) }
 
 addSF : ℕ → StaticReport → StaticReport
 addSF k r = record r
@@ -118,7 +124,7 @@ addVar v r = record r
   }
 
 -- The Static analysis backend as an `AnalysisAlg`.
-staticAlg : AnalysisAlg StaticReport
+staticAlg : ∀ {Γ} → AnalysisAlg Γ StaticReport
 staticAlg = record
   { onEmpty  = emptyReport
   ; onPar    = mergePar
@@ -127,8 +133,8 @@ staticAlg = record
   ; onBranch = λ _ t f → mergeBranch t f
   ; onSF     = λ k _ r → addSF k r
   ; onVar    = λ v r → addVar v r
-  ; onHist1D = λ name nBins _ → mkReport ((name , nBins) ∷ []) [] [] false false false
+  ; onHist1D = λ name x _ → mkReport ((name , x) ∷ []) [] [] false false false
   }
 
-analyze : Analysis → StaticReport
+analyze : ∀ {Γ} → Analysis Γ → StaticReport
 analyze = foldAnalysis staticAlg

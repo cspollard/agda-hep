@@ -1,61 +1,219 @@
 {-# OPTIONS --without-K --safe #-}
 
--- Lowers `HEP.DSL.Analysis` expressions directly into `agda-mlir`'s
--- `Syntax.Free ΣHEP` and emits real SSA-named MLIR functions via `Codegen.Emit`.
+-- Lowers `HEP.DSL` expressions and analyses into `agda-mlir`'s
+-- `Syntax.Free ΣHEP` / `Syntax.Prog ΣHEP` and emits SSA-named MLIR.
+--
+-- One lowering serves both kernels: it is parameterized by the lane `Width`
+-- (`one` event per iteration, or a `batch B` of them). The output tensor shape
+-- and all histogram/variation indices come from `HEP.Backend.Plan`. The update
+-- is printed with `agda-mlir`'s CSE and block printer inside our own function
+-- header and loop.
 module HEP.MLIR.LowerAnalysis where
 
-open import Data.Bool.Base using (true; false)
-open import Data.List.Base using ([]; _∷_)
-open import Data.String.Base using (String)
+open import Data.Bool.Base using (Bool; true; if_then_else_)
+open import Data.List.Base using (List; []; _∷_) renaming (map to mapˡ; _++_ to _++ˡ_)
+open import Data.Maybe.Base using (Maybe; just; nothing)
+open import Data.Nat.Base using (ℕ; zero; suc)
+open import Data.Nat.Show using (show)
+open import Data.Product.Base using (_,_)
+open import Data.Rational.Base using (_≤ᵇ_)
+open import Data.String.Base using (String; _++_; unlines)
+open import Function.Base using (case_of_)
 
-open import Syntax.Ty using (Obj; _×_)
-open import Codegen.Emit using (module Emit)
+open import Syntax.Ty using (Obj; ‵_; _,_) renaming (_×_ to _×ₒ_)
+open import Codegen.Emit using (Names; module Emit)
 
-open import HEP.DSL.Analysis using (Expr)
-open import HEP.DSL.Algebra using (ExprAlg; foldExpr)
+open import HEP.DSL.Types
+open import HEP.DSL.Analysis using (Expr; Analysis)
+open import HEP.DSL.Algebra using (ExprAlg; foldExpr; AnalysisAlg; foldAnalysis)
+open import HEP.Backend.Plan
 open import HEP.MLIR.Sig
-  using (ΣHEP; F64; I1; printHEP; constF64; constI1;
-         addF64; mulF64; selectF64; cmpGeF64; andI1; notI1)
-open import Syntax.Free ΣHEP using (_⇒_; id; _∘_; gen; !; π₁; π₂; ⟨_,_⟩)
+open import Syntax.Free ΣHEP using (_⇒_; _∘_; gen; !; π₁; π₂; ⟨_,_⟩)
+open import Codegen.Block ΣHEP using (ext; ε)
+open import Codegen.Functor ΣHEP using (emit)
+open import Codegen.CSE ΣHEP eqHEP using (cseC)
 
-open Emit printHEP using (func; render)
+open Emit printHEP using (func; render; printBlockWith)
 
--- Event input object for lowering `HEP.DSL.Analysis.Expr`:
---   (pt, njets, passTrig, isBarrel) : F64 × F64 × I1 × I1
-EventObj : Obj
-EventObj = F64 × F64 × I1 × I1
+------------------------------------------------------------------------
+-- Expressions: functions of the event (or chunk) index
+------------------------------------------------------------------------
 
--- Compile any `Expr` to a real `agda-mlir` `Free ΣHEP` morphism!
-lowerExprAlg : ExprAlg (EventObj ⇒ F64)
-lowerExprAlg = record
-  { onLitN   = λ n → gen (constF64 n) ∘ !
-  ; onPt     = π₁
-  ; onNJets  = π₁ ∘ π₂
-  ; onAdd    = λ a b → gen addF64 ∘ ⟨ a , b ⟩
-  ; onMul    = λ a b → gen mulF64 ∘ ⟨ a , b ⟩
-  ; onLitB   = λ { true  → gen (constF64 1) ∘ !
-                 ; false → gen (constF64 0) ∘ ! }
-  ; onTrig   = gen selectF64 ∘ ⟨ π₁ ∘ π₂ ∘ π₂ , ⟨ gen (constF64 1) ∘ ! , gen (constF64 0) ∘ ! ⟩ ⟩
-  ; onBarrel = gen selectF64 ∘ ⟨ π₂ ∘ π₂ ∘ π₂ , ⟨ gen (constF64 1) ∘ ! , gen (constF64 0) ∘ ! ⟩ ⟩
-  ; onGe     = λ a b →
-                 let cmp = gen cmpGeF64 ∘ ⟨ a , b ⟩
-                 in gen selectF64 ∘ ⟨ cmp , ⟨ gen (constF64 1) ∘ ! , gen (constF64 0) ∘ ! ⟩ ⟩
-  ; onEqN    = λ a b →
-                 let ge1 = gen cmpGeF64 ∘ ⟨ a , b ⟩
-                     ge2 = gen cmpGeF64 ∘ ⟨ b , a ⟩
-                     eq  = gen andI1 ∘ ⟨ ge1 , ge2 ⟩
-                 in gen selectF64 ∘ ⟨ eq , ⟨ gen (constF64 1) ∘ ! , gen (constF64 0) ∘ ! ⟩ ⟩
-  ; onAnd    = λ a b → gen mulF64 ∘ ⟨ a , b ⟩
-  ; onNot    = λ a →
-                 let isZ = gen cmpGeF64 ∘ ⟨ gen (constF64 0) ∘ ! , a ⟩
-                 in gen selectF64 ∘ ⟨ isZ , ⟨ gen (constF64 1) ∘ ! , gen (constF64 0) ∘ ! ⟩ ⟩
-  ; onIte    = λ c t f →
-                 let cNZ = gen notI1 ∘ (gen cmpGeF64 ∘ ⟨ gen (constF64 0) ∘ ! , c ⟩)
-                 in gen selectF64 ∘ ⟨ cNZ , ⟨ t , f ⟩ ⟩
+ValObj : Width → BTy → Obj
+ValObj w num  = NumObj w
+ValObj w bool = MaskObj w
+
+private
+  loadCol : (w : Width) (τ : BTy) → String → IDX ⇒ ValObj w τ
+  loadCol w num  name = gen (loadNum w name)
+  loadCol w bool name = gen (loadMask w name)
+
+  select : (w : Width) (τ : BTy)
+         → IDX ⇒ MaskObj w → IDX ⇒ ValObj w τ → IDX ⇒ ValObj w τ → IDX ⇒ ValObj w τ
+  select w num  c t f = gen (selectF w) ∘ ⟨ c , ⟨ t , f ⟩ ⟩
+  select w bool c t f = gen (selectI w) ∘ ⟨ c , ⟨ t , f ⟩ ⟩
+
+lowerExpr : ∀ {Γ τ} (w : Width) → Expr Γ τ → IDX ⇒ ValObj w τ
+lowerExpr {Γ} w = go
+  where
+    open Expr
+    go : ∀ {τ} → Expr Γ τ → IDX ⇒ ValObj w τ
+    go (col {τ} r)     = loadCol w τ (refName r)
+    go (lit d)         = gen (constF w d) ∘ !
+    go (litB b)        = gen (constB w b) ∘ !
+    go (add a b)       = gen (addF w) ∘ ⟨ go a , go b ⟩
+    go (mul a b)       = gen (mulF w) ∘ ⟨ go a , go b ⟩
+    go (ge a b)        = gen (cmpGeF w) ∘ ⟨ go a , go b ⟩
+    go (eqN a b)       = gen (cmpEqF w) ∘ ⟨ go a , go b ⟩
+    go (andB a b)      = gen (andI w) ∘ ⟨ go a , go b ⟩
+    go (orB a b)       = gen (orI w) ∘ ⟨ go a , go b ⟩
+    go (notB a)        = gen (notI w) ∘ go a
+    go (ite {τ} c t f) = select w τ (go c) (go t) (go f)
+
+-- A scalar expression as a function of the event index.
+emitExprMLIR : ∀ {Γ} → String → Expr Γ num → String
+emitExprMLIR name e = render (func name IDX F64 (lowerExpr one e) ∷ [])
+
+------------------------------------------------------------------------
+-- Analyses: masked, branchless updates of the histogram tensor
+------------------------------------------------------------------------
+
+record KernelCtx (w : Width) : Set where
+  constructor mkKCtx
+  field
+    kChanPath : String
+    kVarId    : Maybe ℕ
+    kMask     : IDX ⇒ MaskObj w
+    kWeight   : IDX ⇒ NumObj w
+
+open KernelCtx
+
+-- The histogram tensor of a plan.
+HistObj : Plan → Obj
+HistObj p = HistTensor (nVarSlots p) (nHistSlots p) (nBinSlots p)
+
+-- A lowered fragment transforms the histogram tensor given the current index.
+KernelFn : Plan → Set
+KernelFn p = (IDX ×ₒ HistObj p) ⇒ HistObj p
+
+KernelM : Width → Plan → Set
+KernelM w p = KernelCtx w → KernelFn p
+
+private
+  idxC : ∀ {A} → ℕ → A ⇒ IDX
+  idxC n = gen (constIdx n) ∘ !
+
+  f64C : ∀ {A} → Decimal → A ⇒ F64
+  f64C d = gen (constF one d) ∘ !
+
+  -- Accumulate one fill (or one batch of fills) into slot `(v, h)`.
+  -- A degenerate axis fills nothing (no bins) or only bin 0 (`hi ≤ lo`),
+  -- matching `HEP.Backend.Eval.binOf`.
+  accum : (w : Width) (p : Plan) (v h : ℕ) → Axis
+        → IDX ⇒ MaskObj w → IDX ⇒ NumObj w → IDX ⇒ NumObj w → KernelFn p
+  accum w p v h (mkAxis zero    _  _)  _    _   _   = π₂
+  accum w p v h (mkAxis (suc n) lo hi) mask wgt obs = go w mask wgt obs
+    where
+      -- With a single bin the range is irrelevant.
+      degenerate : Bool
+      degenerate = toℚ hi ≤ᵇ toℚ lo
+      bins : ℕ
+      bins = if degenerate then 1 else suc n
+      hi′ : Decimal
+      hi′ = if degenerate then natD 1 else hi
+      lo′ : Decimal
+      lo′ = if degenerate then natD 0 else lo
+
+      go : (w : Width)
+         → IDX ⇒ MaskObj w → IDX ⇒ NumObj w → IDX ⇒ NumObj w → KernelFn p
+      go one mask wgt obs =
+        let o   = obs ∘ π₁
+            bin = gen binIndex ∘ ⟨ o , ⟨ f64C (natD bins) , ⟨ f64C lo′ , f64C hi′ ⟩ ⟩ ⟩
+        in gen (histAccum (nVarSlots p) (nHistSlots p) (nBinSlots p))
+             ∘ ⟨ π₂ , ⟨ idxC v , ⟨ idxC h , ⟨ bin , ⟨ mask ∘ π₁ , ⟨ wgt ∘ π₁ , o ⟩ ⟩ ⟩ ⟩ ⟩ ⟩
+      go (batch B) mask wgt obs =
+        gen (histAccumBatch B (nVarSlots p) (nHistSlots p) (nBinSlots p))
+          ∘ ⟨ π₂ , ⟨ idxC v , ⟨ idxC h , ⟨ mask ∘ π₁ , ⟨ wgt ∘ π₁ , ⟨ obs ∘ π₁
+              , ⟨ f64C (natD bins) , ⟨ f64C lo′ , f64C hi′ ⟩ ⟩ ⟩ ⟩ ⟩ ⟩ ⟩ ⟩
+
+lowerAnalysisAlg : ∀ {Γ} (w : Width) (p : Plan) → AnalysisAlg Γ (KernelM w p)
+lowerAnalysisAlg w p = record
+  { onEmpty  = λ _ → π₂
+  ; onPar    = λ a b ctx → b ctx ∘ ⟨ π₁ , a ctx ⟩
+  ; onChan   = λ label body ctx →
+                 body (record ctx { kChanPath = joinPath (kChanPath ctx) label })
+  ; onWhen   = λ cond body ctx →
+                 body (record ctx { kMask = and (kMask ctx) (lowerExpr w cond) })
+  ; onBranch = λ cond t f ctx →
+                 let c  = lowerExpr w cond
+                     ht = t (record ctx { kMask = and (kMask ctx) c })
+                     mf = and (kMask ctx) (gen (notI w) ∘ c)
+                 in f (record ctx { kMask = mf }) ∘ ⟨ π₁ , ht ⟩
+  ; onSF     = λ _ wExpr body ctx →
+                 body (record ctx
+                   { kWeight = gen (mulF w) ∘ ⟨ kWeight ctx , lowerExpr w wExpr ⟩ })
+  ; onVar    = λ v body ctx → body (record ctx { kVarId = just v })
+  ; onHist1D = λ name x obs ctx →
+                 accum w p
+                   (findVarIdx (kVarId ctx) (planVars p))
+                   (findHistIdx (joinPath (kChanPath ctx) name) (planHists p))
+                   x (kMask ctx) (kWeight ctx) (lowerExpr w obs)
   }
+  where
+    and : IDX ⇒ MaskObj w → IDX ⇒ MaskObj w → IDX ⇒ MaskObj w
+    and a b = gen (andI w) ∘ ⟨ a , b ⟩
 
-lowerExpr : Expr → (EventObj ⇒ F64)
-lowerExpr = foldExpr lowerExprAlg
+------------------------------------------------------------------------
+-- The kernel function
+------------------------------------------------------------------------
 
-emitExprMLIR : String → Expr → String
-emitExprMLIR name e = render (func name EventObj F64 (lowerExpr e) ∷ [])
+private
+  -- The per-event (or per-chunk) histogram update for analysis `a`.
+  updateOf : ∀ {Γ} (w : Width) (a : Analysis Γ) → KernelFn (planOf a)
+  updateOf w a =
+    foldAnalysis (lowerAnalysisAlg w (planOf a)) a
+      (mkKCtx "" nothing (gen (constB w true) ∘ !) (gen (loadWeight w)))
+
+  memrefTy : BTy → String
+  memrefTy num  = "memref<?xf64>"
+  memrefTy bool = "memref<?xi8>"
+
+  columnArgs : Schema → String
+  columnArgs []            = ""
+  columnArgs ((n ∶ τ) ∷ Γ) = "%col_" ++ n ++ ": " ++ memrefTy τ ++ ", " ++ columnArgs Γ
+
+-- `@name(columns…, %weight, %begin, %end, %hist)`: a single fused `scf.for`
+-- over indices `[begin, end)` that ADDS its fills into `%hist` (so results from
+-- different calls merge, and the caller zeroes it first). An index is an event
+-- for `w = one` and a chunk of `B` events for `w = batch B`.
+-- Column names must be valid MLIR identifiers.
+emitKernel : ∀ {Γ} → Width → String → Analysis Γ → String
+emitKernel {Γ} w name a =
+  let p  = planOf a
+      ty = histShapeStr (nVarSlots p) (nHistSlots p) (nBinSlots p)
+      mr = "memref<" ++ show (nVarSlots p) ++ "x" ++ show (nHistSlots p) ++ "x"
+             ++ show (nBinSlots p) ++ "x3xf64>"
+      input : Names (IDX ×ₒ HistObj p)
+      input = ‵ "%i" , ‵ "%h"
+  in case printBlockWith "%v" (cseC (emit (updateOf w a))) (ext ε input) 0 of λ where
+       (body , ‵ result) → unlines
+         ( ("func.func @" ++ name ++ "(" ++ columnArgs Γ
+              ++ "%weight: memref<?xf64>, %begin: index, %end: index, %hist: " ++ mr
+              ++ ") attributes {llvm.emit_c_interface} {")
+         ∷ "  %step = arith.constant 1 : index"
+         ∷ ("  %init = bufferization.to_tensor %hist restrict writable : " ++ mr ++ " to " ++ ty)
+         ∷ ("  %out = scf.for %i = %begin to %end step %step iter_args(%h = %init) -> (" ++ ty ++ ") {")
+         ∷ mapˡ (λ l → "    " ++ l) body
+           ++ˡ ("    scf.yield " ++ result ++ " : " ++ ty)
+             ∷ "  }"
+             ∷ ("  bufferization.materialize_in_destination %out in restrict writable %hist : ("
+                  ++ ty ++ ", " ++ mr ++ ") -> ()")
+             ∷ "  return"
+             ∷ "}"
+             ∷ [] )
+
+emitAnalysisKernelMLIR : ∀ {Γ} → String → Analysis Γ → String
+emitAnalysisKernelMLIR = emitKernel one
+
+emitBatchKernelMLIR : ∀ {Γ} → (B : ℕ) → String → Analysis Γ → String
+emitBatchKernelMLIR B = emitKernel (batch B)

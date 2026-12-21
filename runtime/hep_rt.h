@@ -1,74 +1,50 @@
+/* C view of the kernels emitted by `HEP.MLIR.LowerAnalysis`, after lowering
+ * with `llvm.emit_c_interface`: every memref argument is passed as a pointer
+ * to a strided descriptor.
+ *
+ *   void _mlir_ciface_<name>(column_1*, ..., column_n*, hep_col_f64 *weight,
+ *                            int64_t begin, int64_t end, hep_hist *hist);
+ *
+ * Columns follow schema order (hep_col_f64 for num, hep_col_u8 for bool).
+ * The kernel adds into `hist`, laid out [vars][hists][bins][3] with the last
+ * axis (sumw, sumw2, sumwx). `begin`/`end` count events for a scalar kernel
+ * and chunks of B events for a batched one. */
 #ifndef HEP_RT_H
 #define HEP_RT_H
 
-#include <stddef.h>
 #include <stdint.h>
-#include <stdio.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
-/* Dense histogram buffer laid out as [n_vars][n_hists][n_bins][3] of double,
- * where the innermost axis stores (sumw, sumw2, sumwx). */
 typedef struct {
-  size_t n_vars;
-  size_t n_hists;
-  size_t n_bins;
-  double *data;
-} hep_hist_t;
+  double *allocated, *aligned;
+  int64_t offset, size[1], stride[1];
+} hep_col_f64;
 
-/* Structure-of-Arrays (SoA) columnar event buffer matching `EventObj`. */
 typedef struct {
-  size_t n_events;
-  const double  *weight;
-  const double  *pt;
-  const double  *njets;
-  const uint8_t *pass_trig;
-  const uint8_t *is_barrel;
-} hep_events_t;
+  uint8_t *allocated, *aligned;
+  int64_t offset, size[1], stride[1];
+} hep_col_u8;
 
-/* Flat index into `hep_hist_t.data` for moment m in {0: sumw, 1: sumw2, 2: sumwx}. */
-static inline size_t hep_hist_offset(const hep_hist_t *h,
-                                     size_t var_idx,
-                                     size_t hist_idx,
-                                     size_t bin_idx,
-                                     size_t moment) {
-  return (((var_idx * h->n_hists + hist_idx) * h->n_bins) + bin_idx) * 3u + moment;
+typedef struct {
+  double *allocated, *aligned;
+  int64_t offset, size[4], stride[4];
+} hep_hist;
+
+static inline hep_col_f64 hep_f64(const double *data, int64_t n) {
+  hep_col_f64 c = {(double *)data, (double *)data, 0, {n}, {1}};
+  return c;
 }
 
-void hep_hist_zero(hep_hist_t *h);
-
-/* Uniform linear binning over [lo, hi], clamped to [0, n_bins - 1]. */
-size_t hep_bin_index_range(double obs, size_t n_bins, double lo, double hi);
-
-/* Scalar ABI matching `@hep_bin_index` and `@hep_hist_accum` in `HEP.MLIR.Sig`. */
-size_t hep_bin_index(double obs, size_t n_bins);
-
-void hep_hist_accum(hep_hist_t *h,
-                    size_t var_idx,
-                    size_t hist_idx,
-                    size_t bin_idx,
-                    uint8_t mask,
-                    double weight,
-                    double obs);
-
-/* Vectorized width-8 batch ABI matching `@hep_hist_accum_batch_8` in `HEP.MLIR.Sig`. */
-void hep_hist_accum_batch_8(hep_hist_t *h,
-                            size_t var_idx,
-                            size_t hist_idx,
-                            const uint8_t mask[8],
-                            const double  weight[8],
-                            const double  obs[8],
-                            size_t n_bins,
-                            double lo,
-                            double hi);
-
-/* Dump non-empty bins as CSV: var,hist,bin,sumw,sumw2,sumwx. */
-void hep_hist_dump_csv(const hep_hist_t *h, FILE *out);
-
-#ifdef __cplusplus
+static inline hep_col_u8 hep_u8(const uint8_t *data, int64_t n) {
+  hep_col_u8 c = {(uint8_t *)data, (uint8_t *)data, 0, {n}, {1}};
+  return c;
 }
-#endif
+
+static inline hep_hist hep_hist_of(double *data, int64_t vars, int64_t hists,
+                                   int64_t bins) {
+  hep_hist h = {data, data, 0,
+                {vars, hists, bins, 3},
+                {hists * bins * 3, bins * 3, 3, 1}};
+  return h;
+}
 
 #endif /* HEP_RT_H */

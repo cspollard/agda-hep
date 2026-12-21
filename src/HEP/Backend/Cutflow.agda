@@ -9,15 +9,16 @@
 -- composable via a pointwise commutative monoid.
 module HEP.Backend.Cutflow where
 
-open import Data.Bool.Base using (Bool; true; false)
-open import Data.List.Base using (List; []; _∷_; _++_; map)
-open import Data.Nat.Base using (ℕ; _+_; _*_)
-open import Data.String.Base using (String) renaming (_++_ to _++ₛ_)
+open import Data.Bool.Base using (Bool; true; false; if_then_else_)
+open import Data.List.Base using (List; []; _∷_; _++_)
+open import Data.Nat.Base as ℕ using (ℕ)
+open import Data.Rational.Base using (ℚ; 0ℚ; _+_; _*_)
+open import Data.String.Base using (String)
 
-open import HEP.DSL.Types using (Event; weight)
-open import HEP.DSL.Analysis using (Expr; Analysis)
+open import HEP.DSL.Types using (Schema; Event; Row; row; weight; joinPath)
+open import HEP.DSL.Analysis using (Analysis)
 open import HEP.DSL.Algebra using (AnalysisAlg; foldAnalysis)
-open import HEP.Backend.Eval using (evalExpr; asBool; asNat)
+open import HEP.Backend.Eval using (evalExpr)
 
 -- Pass/fail weighted and unweighted counts at a cut or channel.
 record CutEntry : Set where
@@ -26,32 +27,28 @@ record CutEntry : Set where
     cutPath : String
     passN   : ℕ
     failN   : ℕ
-    passW   : ℕ
-    failW   : ℕ
+    passW   : ℚ
+    failW   : ℚ
 
 open CutEntry public
 
--- Context carried through cutflow evaluation: (event, channel path, weight).
-record CutCtx : Set where
+-- Context carried through cutflow evaluation: (row, channel path, weight).
+record CutCtx (Γ : Schema) : Set where
   constructor mkCutCtx
   field
-    cEvent  : Event ℕ
+    cRow    : Row Γ
     cPath   : String
-    cWeight : ℕ
+    cWeight : ℚ
 
 open CutCtx public
 
-CutflowM : Set
-CutflowM = CutCtx → List CutEntry
+CutflowM : Schema → Set
+CutflowM Γ = CutCtx Γ → List CutEntry
 
 private
-  joinPath : String → String → String
-  joinPath "" name = name
-  joinPath p  name = p ++ₛ "/" ++ₛ name
-
-  ifBool : ∀ {A : Set} → Bool → A → A → A
-  ifBool true  x _ = x
-  ifBool false _ y = y
+  cutEntry : String → Bool → ℚ → CutEntry
+  cutEntry path p w =
+    if p then mkCutEntry path 1 0 w 0ℚ else mkCutEntry path 0 1 0ℚ w
 
 -- Cutflow backend algebra:
 --   * `onBranch` records the condition's pass/fail like `onWhen` (pass = the
@@ -60,42 +57,35 @@ private
 --     and (pass=0, fail=1, passW=0, failW=w) when the cut fails — preserving
 --     the accumulated SF weight `w` even on failure!
 --   * `onSF` updates the running weight before descending into children.
-cutflowAlg : AnalysisAlg CutflowM
+cutflowAlg : ∀ {Γ} → AnalysisAlg Γ (CutflowM Γ)
 cutflowAlg = record
   { onEmpty  = λ _ → []
   ; onPar    = λ a b ctx → a ctx ++ b ctx
   ; onChan   = λ label body ctx →
                  body (record ctx { cPath = joinPath (cPath ctx) label })
   ; onWhen   = λ cond body ctx →
-                 let w = cWeight ctx
-                     p = asBool (evalExpr (cEvent ctx) cond)
-                     entry = ifBool p
-                       (mkCutEntry (cPath ctx) 1 0 w 0)
-                       (mkCutEntry (cPath ctx) 0 1 0 w)
-                 in entry ∷ ifBool p (body ctx) []
+                 let p = evalExpr (cRow ctx) cond
+                 in cutEntry (cPath ctx) p (cWeight ctx)
+                      ∷ (if p then body ctx else [])
   ; onBranch = λ cond t f ctx →
-                 let w = cWeight ctx
-                     p = asBool (evalExpr (cEvent ctx) cond)
-                     entry = ifBool p
-                       (mkCutEntry (cPath ctx) 1 0 w 0)
-                       (mkCutEntry (cPath ctx) 0 1 0 w)
-                 in entry ∷ ifBool p (t ctx) (f ctx)
+                 let p = evalExpr (cRow ctx) cond
+                 in cutEntry (cPath ctx) p (cWeight ctx)
+                      ∷ (if p then t ctx else f ctx)
   ; onSF     = λ _ wExpr body ctx →
-                 let sfVal = asNat (evalExpr (cEvent ctx) wExpr)
-                 in body (record ctx { cWeight = cWeight ctx * sfVal })
+                 body (record ctx { cWeight = cWeight ctx * evalExpr (cRow ctx) wExpr })
   ; onVar    = λ _ body ctx → body ctx
   ; onHist1D = λ _ _ _ _ → []
   }
 
-evalCutflow : Analysis → Event ℕ → List CutEntry
-evalCutflow a e = foldAnalysis cutflowAlg a (mkCutCtx e "" (weight e))
+evalCutflow : ∀ {Γ} → Analysis Γ → Event Γ → List CutEntry
+evalCutflow a e = foldAnalysis cutflowAlg a (mkCutCtx (row e) "" (weight e))
 
 -- Merge two aligned cutflow entries pointwise (same associative-commutative
 -- monoid pattern as `mergeHist` / `hadd`).
 mergeCutEntry : CutEntry → CutEntry → CutEntry
 mergeCutEntry a b = mkCutEntry
   (cutPath a)
-  (passN a + passN b)
-  (failN a + failN b)
+  (passN a ℕ.+ passN b)
+  (failN a ℕ.+ failN b)
   (passW a + passW b)
   (failW a + failW b)

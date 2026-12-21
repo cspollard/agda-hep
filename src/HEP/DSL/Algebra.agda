@@ -2,85 +2,81 @@
 
 -- Backend Algebra interface (initial-algebra semantics / catamorphism).
 --
--- Every backend for `agda-hep` is simply an `AnalysisAlg R` — an algebra over
--- the DSL constructors. This guarantees clean separation between analysis
--- specification and backend interpretation:
---   * `HEP.Backend.Static`   — `Const M` Selective algebra (schema/SF/var audit)
+-- Every backend for `agda-hep` is simply an `AnalysisAlg Γ R` — an algebra over
+-- the DSL constructors. This separates analysis specification from backend
+-- interpretation:
+--   * `HEP.Backend.Static`   — schema/SF/variation audit
 --   * `HEP.Backend.Eval`     — reference pure-Agda execution algebra
---   * `HEP.Backend.VectorIR` — lowering algebra to a vectorized MLIR-like IR
---
--- Future backends (real MLIR text emission, C++/SIMD, GPU kernels, proof
--- checkers) plug into the exact same interface.
+--   * `HEP.Backend.Cutflow`  — cut efficiencies
+--   * `HEP.DSL.Show`         — pretty printer
+--   * `HEP.MLIR.LowerAnalysis` — scalar and batched MLIR kernels
 module HEP.DSL.Algebra where
 
 open import Data.Bool.Base using (Bool)
 open import Data.Nat.Base using (ℕ)
 open import Data.String.Base using (String)
 
-open import HEP.DSL.Analysis using (Expr; Analysis)
+open import HEP.DSL.Types using (Schema; BTy; num; bool; Ref; Decimal; Axis)
+open import HEP.DSL.Analysis
 
--- Algebra over observable/predicate expressions.
-record ExprAlg (E : Set) : Set where
+-- Algebra over typed expressions: a carrier `F τ` for every value type.
+record ExprAlg (Γ : Schema) (F : BTy → Set) : Set where
   field
-    onLitN    : ℕ → E
-    onPt      : E
-    onNJets   : E
-    onAdd     : E → E → E
-    onMul     : E → E → E
-    onLitB    : Bool → E
-    onTrig    : E
-    onBarrel  : E
-    onGe      : E → E → E
-    onEqN     : E → E → E
-    onAnd     : E → E → E
-    onNot     : E → E
-    onIte     : E → E → E → E
+    onCol  : ∀ {τ} → Ref Γ τ → F τ
+    onLit  : Decimal → F num
+    onLitB : Bool → F bool
+    onAdd  : F num → F num → F num
+    onMul  : F num → F num → F num
+    onGe   : F num → F num → F bool
+    onEqN  : F num → F num → F bool
+    onAnd  : F bool → F bool → F bool
+    onOr   : F bool → F bool → F bool
+    onNot  : F bool → F bool
+    onIte  : ∀ {τ} → F bool → F τ → F τ → F τ
 
 -- Catamorphism (fold) over `Expr`.
-foldExpr : ∀ {E : Set} → ExprAlg E → Expr → E
-foldExpr {E} alg = go
+foldExpr : ∀ {Γ F} → ExprAlg Γ F → ∀ {τ} → Expr Γ τ → F τ
+foldExpr {Γ} {F} alg = go
   where
     open ExprAlg alg
-    go : Expr → E
-    go (Expr.litN n)    = onLitN n
-    go Expr.varPt       = onPt
-    go Expr.varNJets    = onNJets
-    go (Expr.add a b)   = onAdd (go a) (go b)
-    go (Expr.mul a b)   = onMul (go a) (go b)
-    go (Expr.litB b)    = onLitB b
-    go Expr.varTrig     = onTrig
-    go Expr.varBarrel   = onBarrel
-    go (Expr.ge a b)    = onGe (go a) (go b)
-    go (Expr.eqN a b)   = onEqN (go a) (go b)
-    go (Expr.andB a b)  = onAnd (go a) (go b)
-    go (Expr.notB a)    = onNot (go a)
-    go (Expr.ite c t f) = onIte (go c) (go t) (go f)
+    go : ∀ {τ} → Expr Γ τ → F τ
+    go (col r)     = onCol r
+    go (lit d)     = onLit d
+    go (litB b)    = onLitB b
+    go (add a b)   = onAdd (go a) (go b)
+    go (mul a b)   = onMul (go a) (go b)
+    go (ge a b)    = onGe (go a) (go b)
+    go (eqN a b)   = onEqN (go a) (go b)
+    go (andB a b)  = onAnd (go a) (go b)
+    go (orB a b)   = onOr (go a) (go b)
+    go (notB a)    = onNot (go a)
+    go (ite c t f) = onIte (go c) (go t) (go f)
 
 -- Algebra over the `Analysis` DSL.
--- Note how `onWhen` and `onBranch` correspond directly to `Selective`
--- (`whenS` / `ifS`), and `onEmpty` / `onPar` correspond to the SMC product.
-record AnalysisAlg (R : Set) : Set where
+-- `onWhen` and `onBranch` correspond to `Selective` (`whenS` / `ifS`), and
+-- `onEmpty` / `onPar` to the SMC product.
+record AnalysisAlg (Γ : Schema) (R : Set) : Set where
   field
     onEmpty  : R
     onPar    : R → R → R
     onChan   : String → R → R
-    onWhen   : Expr → R → R
-    onBranch : Expr → R → R → R
-    onSF     : ℕ → Expr → R → R
+    onWhen   : Expr Γ bool → R → R
+    onBranch : Expr Γ bool → R → R → R
+    onSF     : ℕ → Expr Γ num → R → R
     onVar    : ℕ → R → R
-    onHist1D : String → ℕ → Expr → R
+    onHist1D : String → Axis → Expr Γ num → R
 
 -- Catamorphism (fold) over `Analysis`.
-foldAnalysis : ∀ {R : Set} → AnalysisAlg R → Analysis → R
-foldAnalysis {R} alg = go
+foldAnalysis : ∀ {Γ R} → AnalysisAlg Γ R → Analysis Γ → R
+foldAnalysis {Γ} {R} alg = go
   where
     open AnalysisAlg alg
-    go : Analysis → R
-    go Analysis.empty          = onEmpty
-    go (a Analysis.∥ b)        = onPar (go a) (go b)
-    go (Analysis.channel s a)  = onChan s (go a)
-    go (Analysis.when c a)     = onWhen c (go a)
-    go (Analysis.branch c t f) = onBranch c (go t) (go f)
-    go (Analysis.withSF k w a) = onSF k w (go a)
-    go (Analysis.withVar v a)  = onVar v (go a)
-    go (Analysis.hist1D s n e) = onHist1D s n e
+    go : Analysis Γ → R
+    go empty          = onEmpty
+    go (a ∥ b)        = onPar (go a) (go b)
+    go (channel s a)  = onChan s (go a)
+    go (when c a)     = onWhen c (go a)
+    go (branch c t f) = onBranch c (go t) (go f)
+    go (withSF k w a) = onSF k w (go a)
+    go (withVar v a)  = onVar v (go a)
+    go (hist1D s x e) = onHist1D s x e

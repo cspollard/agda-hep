@@ -1,13 +1,13 @@
-# Backends: Static, Eval & VectorIR
+# Backends: Static, Eval, Cutflow & MLIR
 
-`agda-hep` currently includes five backend / transformation modules built around `AnalysisAlg`:
+Every backend is an `AnalysisAlg` (see [`dsl-and-algebras.md`](dsl-and-algebras.md)):
 
-- [`HEP.Backend.Static`](../src/HEP/Backend/Static.agda)
+- [`HEP.Backend.Static`](../src/HEP/Backend/Static.agda), with the tensor layout in [`HEP.Backend.Plan`](../src/HEP/Backend/Plan.agda)
 - [`HEP.Backend.Eval`](../src/HEP/Backend/Eval.agda)
 - [`HEP.Backend.Cutflow`](../src/HEP/Backend/Cutflow.agda)
-- [`HEP.Backend.VectorIR`](../src/HEP/Backend/VectorIR.agda)
-- [`HEP.Backend.MLIRBridge`](../src/HEP/Backend/MLIRBridge.agda)
-- [`HEP.Transform.Optimize`](../src/HEP/Transform/Optimize.agda)
+- [`HEP.MLIR.LowerAnalysis`](../src/HEP/MLIR/LowerAnalysis.agda)
+
+plus the verified pass [`HEP.Transform.Optimize`](../src/HEP/Transform/Optimize.agda).
 
 ---
 
@@ -15,24 +15,26 @@
 
 `staticAlg : AnalysisAlg StaticReport` is the `Const M`-style `Selective` homomorphism. Without running a single event, `analyze` extracts:
 
-- `hists : List (String × ℕ)` — all reachable histograms and bin counts.
+- `hists : List (String × Axis)` — all reachable histograms and their axes.
 - `sfSlots : List ℕ` — all referenced scale-factor slot IDs.
 - `varIds : List ℕ` — all referenced systematic variation IDs.
 - `hasDuplicateSF : Bool` — duplicate-SF detection. Double counting means **nesting**: `withSF k (… withSF k …)`.
   - Sibling `_∥_` analyses see the same event and weight context, so they may share a slot (fan-out is **not** flagged).
   - Mutually exclusive `branch` arms may share a slot (e.g., barrel vs. endcap SF).
-- `hasHistConflict : Bool` — two histograms with the same path but different bin counts.
+- `hasHistConflict : Bool` — two histograms with the same path but different axes.
 - `hasNestedVar : Bool` — a `withVar` nested in another `withVar` (an error: backends use the innermost scope).
 
-Both cases are checked by `refl` in [`test/Tests.agda`](../test/Tests.agda).
+These are checked by `refl` in [`test/Tests.agda`](../test/Tests.agda). They are reported, not rejected: the lowering does not refuse a flagged analysis.
+
+`planOf : Analysis Γ → Plan` turns the report into the tensor layout `[nVars × nHists × nBins × 3]` (variation slot 0 is nominal) and the histogram and variation indices. [`StaticProofs`](../src/HEP/Backend/StaticProofs.agda) proves the histogram lookup the lowering uses is in bounds.
 
 ---
 
 ## 2. Reference Evaluation Oracle (`HEP.Backend.Eval`)
 
-`evalAlg : AnalysisAlg EvalM` executes an `Analysis` over `Event ℕ` using exact `ℕ` arithmetic, producing a list of `FillRecord`s (`histPath`, `varId`, `nBins`, `value`, `fillWgt`).
+`evalAlg : AnalysisAlg Γ (EvalM Γ)` executes an `Analysis Γ` over `Event Γ` (a weight and one row of the schema) in exact `ℚ` arithmetic, producing a list of `FillRecord`s (`histPath`, `varId`, `fillAxis`, `value`, `fillWgt`). `binOf : Axis → ℚ → ℕ` is the reference binning: uniform bins on `[lo, hi]`, with under- and overflow clamped into the edge bins.
 
-Using exact `ℕ` arithmetic keeps the oracle `--without-K --safe` and lets tests verify trigger short-circuiting, barrel/endcap SF multiplication, and variation tagging purely by `refl`. It serves as the semantic specification that optimized backends should agree with.
+Exact arithmetic lets tests check trigger short-circuiting, fractional scale factors and variation tagging by `refl`. It is the specification the compiled backends should agree with.
 
 ---
 
@@ -42,41 +44,46 @@ Using exact `ℕ` arithmetic keeps the oracle `--without-K --safe` and lets test
 
 ---
 
-## 4. Vectorized IR Backend & `agda-MLIR` Bridge (`VectorIR`, `MLIRBridge`)
+## 4. Verified Optimization Passes (`HEP.Transform.Optimize`)
 
-`vectorIRAlg : AnalysisAlg LowerM` lowers an `Analysis` into a minimal `VecStmt` IR representing a single fused event loop (`scf.for`):
-
-- `empty` → `nop`
-- `_∥_` → `seq` (fused statements inside one pass)
-- `when` / `branch` → `ifStmt` (`scf.if`, or `arith.select` for `ite` expressions)
-- `withSF` → `mulSF` (scalar register multiply, zero hash maps)
-- `hist1D` → `histAccum` (dense histogram tensor accumulation)
-
-`emitKernel` renders `VecStmt` as readable MLIR-inspired pseudocode (see [`exe/Main.agda`](../exe/Main.agda)).
-
-`HEP.Backend.MLIRBridge` mirrors `agda-MLIR`'s `Syntax.Ty.Scalar` (`toMLIRScalar`), derives a static `TensorPlan` from `StaticReport`, and packages everything in `MLIRBundle` via `compileToBundle`.
-
----
-
-## 5. Verified Optimization Passes (`HEP.Transform.Optimize`)
-
-`deadBranchElim : Analysis → Analysis` performs context-directed expression simplification (`simpNat` for numeric positions, `simpBool` for boolean positions), dead-branch elimination on `Selective` `when`/`branch`, and monoidal identity cleanup (`empty ∥ a → a`, empty scopes).
-
-It comes with a machine-checked soundness theorem against `evalEvent`:
+`deadBranchElim : Analysis Γ → Analysis Γ` performs expression simplification (`simp`), dead-branch elimination on `when`/`branch`, and monoidal identity cleanup (`empty ∥ a → a`, empty scopes). Both passes have machine-checked soundness theorems:
 
 ```agda
+simp-sound          : ∀ e r → evalExpr r (simp e) ≡ evalExpr r e
 deadBranchElim-sound : ∀ a e → evalEvent (deadBranchElim a) e ≡ evalEvent a e
 ```
 
 ---
 
-## 6. Real MLIR Backends (`HEP.MLIR.*`) & C11 Runtime
+## 5. MLIR Backend (`HEP.MLIR.*`) & C11 Runtime
 
-Beyond the `VecStmt` sketch, `agda-hep` lowers directly into `deps/agda-mlir`'s `Syntax.Prog ΣHEP` and `Codegen.Prog`:
+`agda-hep` lowers into `deps/agda-mlir`'s `Syntax.Prog ΣHEP` and `Codegen.Prog`:
 
-- [`HEP.MLIR.Sig`](../src/HEP/MLIR/Sig.agda) — defines `ΣHEP`, `printHEP`, `eqHEP : Dec₂ ΣHEP` (enabling `Codegen.CSE`), static-shape `HistTensor`, and SoA batch types `BatchF64 B` / `BatchI1 B`.
-- [`HEP.MLIR.LowerKernel`](../src/HEP/MLIR/LowerKernel.agda) — lowers full `Analysis` values to a single fused `scf.for` loop with static `(varIdx, histIdx)` indices from `StaticReport`, branchless masked cuts, and register-level SFs.
-- [`HEP.MLIR.LowerBatch`](../src/HEP/MLIR/LowerBatch.agda) — lowers full `Analysis` values over width-`B` SoA chunks (`tensor<Bxf64>` / `tensor<Bxi1>`) with static `(lo, hi)` bounds from `BinTable`.
-- [`runtime/hep_rt.h`](../runtime/hep_rt.h) / [`runtime/hep_rt.c`](../runtime/hep_rt.c) & [`runtime/test_equiv.c`](../runtime/test_equiv.c) — C11 runtime ABI and a differential test against `HEP.Backend.Eval` on hand-chosen events (`make rt-test`). This is testing, not verification: the oracle is exact `ℕ`, the kernel is `f64`, and booleans are encoded as 0/1.
+- [`HEP.MLIR.Sig`](../src/HEP/MLIR/Sig.agda) — `ΣHEP`, `printHEP` and `eqHEP : Dec₂ ΣHEP` (enabling `Codegen.CSE`). Elementwise ops are indexed by a lane `Width` (`one` or `batch B`).
+- [`HEP.MLIR.LowerAnalysis`](../src/HEP/MLIR/LowerAnalysis.agda) — one lowering for both widths: a single fused `scf.for` loop with branchless masked cuts, register-level scale factors, typed column loads, and axes and indices fixed at compile time.
+- [`runtime/hep_rt.h`](../runtime/hep_rt.h) — the C view of a kernel: one buffer per column, the weights, an index range, and the histogram buffer it adds into.
+- [`exe/Emit.agda`](../exe/Emit.agda) and [`runtime/test_kernel.c`](../runtime/test_kernel.c) — the differential test (`make rt-test`).
 
-See [`TensorPlan.md`](TensorPlan.md) for the staged plan and [`Tutorial.lagda.md`](Tutorial.lagda.md) for a worked literate Agda example.
+### The kernel
+
+`emitAnalysisKernelMLIR name a` (or `emitBatchKernelMLIR B name a`) prints one function:
+
+```
+@name(%col_<name>..., %weight, %begin, %end, %hist: memref<nVars × nHists × nBins × 3>)
+```
+
+It needs no runtime library: binning is inline arithmetic and accumulation is `tensor.extract` / `tensor.insert`, which bufferizes in place. It **adds** into `%hist`, so calls over different ranges merge. Batched kernels use `vector<Bxf64>` for loads, cuts and weights, and accumulate lane by lane; the caller runs the scalar kernel on the tail.
+
+### Testing
+
+`make rt-test` (needs `mlir-opt`, `mlir-translate` and `clang` from one LLVM release; tested with 23) compiles the kernels and compares every histogram cell with `HEP.Backend.Eval` on about a thousand pseudo-random events, for the demo analysis and one covering the other operators. The expected values are generated from Agda, not copied.
+
+This is differential testing, not verification. The oracle is exact `ℚ` and the kernel is `f64`: test values are multiples of 0.25 so that inputs and bin edges are exact, and sums are compared to a relative `1e-12`. Arbitrary inputs near a bin edge may bin differently.
+
+### Current limits
+
+- `HEP.MLIR.LowerStats` / `StatsAD` still emit calls to `@hep_neg_log_*` symbols that nothing implements.
+- A flagged analysis (duplicate SF, histogram conflict, nested variation) is still lowered.
+- Column names must be valid MLIR identifiers.
+
+See [`Tutorial.lagda.md`](Tutorial.lagda.md) for a worked literate Agda example and [`TensorPlan.md`](TensorPlan.md) for the earlier staged plan.

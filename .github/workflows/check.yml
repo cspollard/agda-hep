@@ -31,5 +31,12 @@ jobs:
         run: |
           export PATH="$HOME/.cabal/bin:$PATH"
           make check RAMLIMIT=0
-      - name: C runtime differential test
-        run: make rt-test
+      - name: Install LLVM and MLIR
+        run: |
+          wget -q https://apt.llvm.org/llvm.sh
+          sudo bash llvm.sh 23
+          sudo apt-get install -y libmlir-23-dev mlir-23-tools
+      - name: Kernel differential test
+        run: |
+          export PATH="$HOME/.cabal/bin:$PATH"
+          make rt-test LLVM_BIN=/usr/lib/llvm-23/bin RAMLIMIT=0

@@ -2,14 +2,14 @@
 
 -- Machine-checked soundness proofs for `HEP.Backend.Static`:
 --
---   1. `findHistIdx-inBounds`: any histogram path present in a schema list
+--   1. `findHistIdx-inBounds` (for the lookup the lowering uses): any histogram path present in a schema list
 --      resolves to a strictly in-bounds tensor index `< length xs`.
 --   2. `unionHists-memˡ` / `unionHists-memʳ`: deduplicating histogram schemas
 --      never loses any reachable histogram path.
 --   3. `insertUniqueHist-unique` / `unionHists-unique`: `unionHists` guarantees
 --      no duplicate histogram names exist in `hists (analyze a)`.
 --
--- These invariants guarantee that `LowerKernel` / `LowerBatch` never allocate
+-- These invariants guarantee that the lowered kernels never allocate
 -- duplicate histogram slots and never compute an out-of-bounds histogram index.
 module HEP.Backend.StaticProofs where
 
@@ -26,14 +26,16 @@ open import Relation.Binary.PropositionalEquality using (_≡_; refl; sym)
 open import Relation.Nullary.Decidable using (yes; no; does)
 open import Relation.Nullary.Negation using (¬_)
 
+open import HEP.DSL.Types using (Axis)
 open import HEP.Backend.Static using (insertUniqueHist; unionHists)
+open import HEP.Backend.Plan using (findHistIdx)
 
 -- Predicate: `k` is a histogram name appearing in `xs`.
-MemHist : String → List (String × ℕ) → Set
+MemHist : String → List (String × Axis) → Set
 MemHist k xs = Any (λ h → k ≡ proj₁ h) xs
 
 -- Predicate: all histogram names in `xs` are pairwise distinct.
-data UniqueHists : List (String × ℕ) → Set where
+data UniqueHists : List (String × Axis) → Set where
   uh-[] : UniqueHists []
   uh-∷  : ∀ {k n xs} → ¬ MemHist k xs → UniqueHists xs → UniqueHists ((k , n) ∷ xs)
 
@@ -114,12 +116,6 @@ unionHists-unique {(nm , n) ∷ xs} {ys} uys =
 ------------------------------------------------------------------------
 -- 3. In-bounds theorem for static histogram index lookup
 ------------------------------------------------------------------------
-
-findHistIdx : String → List (String × ℕ) → ℕ
-findHistIdx _ []               = 0
-findHistIdx k ((nm , _) ∷ xs)  with k StrP.≟ nm
-... | yes _ = 0
-... | no  _ = suc (findHistIdx k xs)
 
 findHistIdx-inBounds
   : ∀ {k xs} → MemHist k xs → findHistIdx k xs < length xs

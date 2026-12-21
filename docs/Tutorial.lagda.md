@@ -18,45 +18,58 @@ module Tutorial where
 open import Data.Bool.Base using (true; false)
 open import Data.List.Base using (List; []; _∷_)
 open import Data.Maybe.Base using (just; nothing)
-open import Data.Nat.Base using (ℕ)
 open import Data.Product using (_,_)
 open import Data.String.Base using (String)
 open import Relation.Binary.PropositionalEquality using (_≡_; refl)
 
-open import HEP.DSL.Types using (Event; mkEvent)
-open import HEP.DSL.Analysis using (Analysis; varPt; varNJets; varTrig; varBarrel; litN; andB; ge)
+open import HEP.DSL.Types
+open import HEP.DSL.Analysis using (Analysis; #_; litN; andB; ge)
 open import HEP.DSL.Surface
   using (buildAnalysis; inChannel; require; applyCondSF; fillHist; fillVar; _>>_; _>>=_)
 open import HEP.Backend.Static
   using (StaticReport; analyze; hists; sfSlots; varIds; hasDuplicateSF)
-open import HEP.Backend.Eval using (FillRecord; mkFill; evalStream)
-open import HEP.MLIR.LowerKernel using (emitAnalysisKernelMLIR)
-open import HEP.MLIR.LowerBatch using (BinTable; mkBinSpec; emitBatchKernelMLIR)
+open import HEP.Backend.Eval using (mkFill; evalStream)
+open import HEP.MLIR.LowerAnalysis using (emitAnalysisKernelMLIR; emitBatchKernelMLIR)
 ```
 
 ---
 
-## 1. Define the Analysis
+## 1. Declare the Columns and Define the Analysis
 
-We use the exact same `demoAnalysis` as [`exe/Main.agda`](../exe/Main.agda) and [`runtime/test_equiv.c`](../runtime/test_equiv.c):
+A **schema** lists the columns an analysis may read, with their types:
+
+```agda
+Cols : Schema
+Cols = "pt" ∶ num ∷ "njets" ∶ num ∷ "pass_trig" ∶ bool ∷ "is_barrel" ∶ bool ∷ []
+```
+
+Histogram **axes** are part of the analysis itself:
+
+```agda
+ptAxis nJetsAxis : Axis
+ptAxis    = axis 30 0 300
+nJetsAxis = axis 10 0 10
+```
+
+We use the same analysis as `demoAnalysis` in [`HEP.Examples.Toy`](../src/HEP/Examples/Toy.agda) (also run by [`exe/Main.agda`](../exe/Main.agda) and compiled by `make rt-test`):
 
 - Select events passing the trigger **and** $p_T \ge 25$ inside the `"signal"` channel.
 - Apply a conditional barrel/endcap scale factor in slot `0` (`2` if barrel, `3` if endcap).
 - Fill two histograms in a single fused pass:
-  - `signal/pt` (30 bins, nominal)
-  - `signal/njets` (10 bins, systematic variation `1`)
+  - `signal/pt` (nominal)
+  - `signal/njets` (systematic variation `1`)
 
 ```agda
-demo : Analysis
+demo : Analysis Cols
 demo = buildAnalysis do
   inChannel "signal"
-  require (andB varTrig (ge varPt (litN 25)))
-  applyCondSF varBarrel 0 (litN 2) (litN 3)
-  fillHist "pt" 30 varPt
-  fillVar 1 "njets" 10 varNJets
+  require (andB (# "pass_trig") (ge (# "pt") (litN 25)))
+  applyCondSF (# "is_barrel") 0 (litN 2) (litN 3)
+  fillHist "pt" ptAxis (# "pt")
+  fillVar 1 "njets" nJetsAxis (# "njets")
 ```
 
-Notice that `demo` uses Agda's built-in `do`-notation over `GStep` (from [`HEP.DSL.Surface`](../src/HEP/DSL/Surface.agda)) and still compiles to a pure first-order `Analysis` AST — no runtime hash maps, no mutable histogram pointers, and no hidden side effects.
+`# "pt"` looks the column up at type-checking time: a misspelled name, or using a `bool` column as a number, does not typecheck. `demo` uses Agda's `do`-notation over `GStep` (from [`HEP.DSL.Surface`](../src/HEP/DSL/Surface.agda)) and is a pure first-order `Analysis` AST.
 
 ---
 
@@ -70,7 +83,7 @@ Because the two branches of `condSF` are mutually exclusive (`Selective` branchi
 report : StaticReport
 report = analyze demo
 
-_ : hists report ≡ ("signal/njets" , 10) ∷ ("signal/pt" , 30) ∷ []
+_ : hists report ≡ ("signal/njets" , nJetsAxis) ∷ ("signal/pt" , ptAxis) ∷ []
 _ = refl
 
 _ : sfSlots report ≡ 0 ∷ []
@@ -89,39 +102,43 @@ _ = refl
 
 ## 3. Reference Oracle Evaluation (`HEP.Backend.Eval`)
 
-Next we construct an 8-event synthetic batch (matching [`runtime/test_equiv.c`](../runtime/test_equiv.c)):
+Next we construct an 8-event synthetic batch:
 
 ```agda
-events : List (Event ℕ)
+event : (w pt nj : _) → (trig barrel : _) → Event Cols
+event w pt nj tr br =
+  mkEvent (fromℕℚ w) (fromℕℚ pt ∷ fromℕℚ nj ∷ tr ∷ br ∷ [])
+
+events : List (Event Cols)
 events =
-    mkEvent 1 10 0 2 true  true   -- fails pt >= 25
-  ∷ mkEvent 1 30 0 3 false true   -- fails trig
-  ∷ mkEvent 1 30 0 2 true  true   -- PASS, barrel SF = 2
-  ∷ mkEvent 1 35 1 2 true  false  -- PASS, endcap SF = 3
-  ∷ mkEvent 1 60 0 5 true  true   -- PASS, barrel SF = 2
-  ∷ mkEvent 1 20 1 4 true  false  -- fails pt >= 25
-  ∷ mkEvent 1 90 1 1 true  false  -- PASS, endcap SF = 3
-  ∷ mkEvent 1 25 1 2 false false  -- fails trig
+    event 1 10 2 true  true    -- fails pt >= 25
+  ∷ event 1 30 3 false true    -- fails trig
+  ∷ event 1 30 2 true  true    -- PASS, barrel SF = 2
+  ∷ event 1 35 2 true  false   -- PASS, endcap SF = 3
+  ∷ event 1 60 5 true  true    -- PASS, barrel SF = 2
+  ∷ event 1 20 4 true  false   -- fails pt >= 25
+  ∷ event 1 90 1 true  false   -- PASS, endcap SF = 3
+  ∷ event 1 25 2 false false   -- fails trig
   ∷ []
 ```
 
-Evaluating `demo` over `events` produces the exact list of weighted fills, checked at compile time by `refl`:
+Evaluating `demo` over `events` produces the exact list of weighted fills (in `ℚ`), checked at compile time by `refl`:
 
 ```agda
+pt-fill njets-fill : _ → _ → _
+pt-fill    x w = mkFill "signal/pt"    nothing  ptAxis    (fromℕℚ x) (fromℕℚ w)
+njets-fill x w = mkFill "signal/njets" (just 1) nJetsAxis (fromℕℚ x) (fromℕℚ w)
+
 _ : evalStream demo events ≡
-      mkFill "signal/pt"    nothing  30 30 2
-    ∷ mkFill "signal/njets" (just 1) 10  2 2
-    ∷ mkFill "signal/pt"    nothing  30 35 3
-    ∷ mkFill "signal/njets" (just 1) 10  2 3
-    ∷ mkFill "signal/pt"    nothing  30 60 2
-    ∷ mkFill "signal/njets" (just 1) 10  5 2
-    ∷ mkFill "signal/pt"    nothing  30 90 3
-    ∷ mkFill "signal/njets" (just 1) 10  1 3
+      pt-fill 30 2 ∷ njets-fill 2 2
+    ∷ pt-fill 35 3 ∷ njets-fill 2 3
+    ∷ pt-fill 60 2 ∷ njets-fill 5 2
+    ∷ pt-fill 90 3 ∷ njets-fill 1 3
     ∷ []
 _ = refl
 ```
 
-Accumulating these fills with `lo = 0, hi = 300` for `pt` and `lo = 0, hi = 10` for `njets` gives:
+Accumulating these fills on the two axes gives:
 
 | Histogram | Var | Bin | `(sumw, sumw2, sumwx)` |
 | --- | ---: | ---: | --- |
@@ -136,41 +153,32 @@ Accumulating these fills with `lo = 0, hi = 300` for `pt` and `lo = 0, hi = 10` 
 
 ## 4. Lower to Real MLIR (`agda-mlir`)
 
-`HEP.MLIR.LowerKernel` lowers `demo` to a single fused `scf.for` loop over `8` events using static `(varIdx, histIdx)` indices from `report` and CSE enabled via `eqHEP`:
+`HEP.MLIR.LowerAnalysis` lowers `demo` to a kernel function with one fused `scf.for` loop. Its arguments are the schema's columns, the event weights, an index range and the histogram buffer it adds into. Tensor shape and histogram/variation indices come from [`HEP.Backend.Plan`](../src/HEP/Backend/Plan.agda), and CSE (via `eqHEP`) shares repeated column loads and cuts:
 
 ```agda
 scalarMLIR : String
-scalarMLIR = emitAnalysisKernelMLIR 8 demo
+scalarMLIR = emitAnalysisKernelMLIR "demo_scalar" demo
 ```
 
-For vectorized SoA execution over width-8 chunks (`tensor<8xf64>` / `tensor<8xi1>`), supply a `BinTable` with `(lo, hi)` bounds and call `emitBatchKernelMLIR`:
+The same lowering at batch width 8 (`vector<8xf64>` / `vector<8xi1>`) gives the vectorized kernel. Bin ranges come from the axes in the AST:
 
 ```agda
-bins : BinTable
-bins = ("signal/pt" , mkBinSpec 0 300)
-     ∷ ("signal/njets" , mkBinSpec 0 10)
-     ∷ []
-
 batchMLIR : String
-batchMLIR = emitBatchKernelMLIR 8 1 bins demo
+batchMLIR = emitBatchKernelMLIR 8 "demo_batch" demo
 ```
-
-Both emit real SSA-named MLIR via `deps/agda-mlir`'s `Codegen.Prog.program` with zero placeholder codegen.
 
 ---
 
-## 5. Run the C11 Runtime Equivalence Check
-
-From `agda-hep/`, you can typecheck this tutorial and run the C11 runtime equivalence test against the exact table above:
+## 5. Compile and Run
 
 ```bash
 cd agda-hep
 
-# Typecheck this literate tutorial with --safe
-agda --library-file=libraries -i src -i test -i docs --safe docs/Tutorial.lagda.md
+# Typecheck everything, including this tutorial
+make RAMLIMIT=4G check
 
-# Compile & run runtime/test_equiv.c (scalar and width-8 batch paths)
+# Compile the emitted kernels with MLIR/LLVM and compare them with `Eval`
 make rt-test
 ```
 
-When `mlir-opt` and `mlir-translate` are installed, `make mlir-compile MLIR_IN=out.mlir` lowers emitted MLIR to LLVM IR and links it directly against [`runtime/hep_rt.c`](../runtime/hep_rt.c).
+`make rt-test` runs [`exe/Emit.agda`](../exe/Emit.agda), which writes the kernels and the oracle's histograms, then compiles and runs them from [`runtime/test_kernel.c`](../runtime/test_kernel.c). See [`backends.md`](backends.md) for the kernel's calling convention and what the test does and does not show.

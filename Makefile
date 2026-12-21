@@ -14,7 +14,7 @@ AGDA_FILES := $(shell find src test exe -name '*.agda')
 TEST_MODULES := $(basename $(notdir $(wildcard test/*Tests.agda)))
 LAGDA_MODULES := $(basename $(basename $(notdir $(wildcard docs/*.lagda.md))))
 
-.PHONY: check layout html htmlserve rt-test mlir-compile clean libraries everything
+.PHONY: check layout html htmlserve rt-test clean libraries everything
 
 # Generate the machine-specific Agda library file. Usage:
 #   make libraries STDLIB=/path/to/agda-stdlib CATEGORIES=/path/to/agda-categories
@@ -29,21 +29,25 @@ libraries:
 	   echo "agda-hep.agda-lib"; } > $(LIBS)
 	@echo "wrote $(LIBS)"
 
-# Build and run the C11 runtime equivalence test against the HEP.Backend.Eval oracle.
-rt-test:
-	@mkdir -p _build
-	clang -std=c11 -O2 -Wall -Wextra -I runtime runtime/hep_rt.c runtime/test_equiv.c -lm -o _build/test_equiv
-	./_build/test_equiv
+# Compile the emitted kernels and compare them with the HEP.Backend.Eval oracle.
+# LLVM_BIN must hold mlir-opt, mlir-translate and clang from one LLVM release
+# (tested with LLVM 23; MLIR syntax is not stable across releases).
+LLVM_BIN ?= $(shell brew --prefix llvm 2>/dev/null)/bin
+MLIR_PIPELINE := --one-shot-bufferize=bufferize-function-boundaries --canonicalize \
+  --convert-scf-to-cf --convert-vector-to-llvm --finalize-memref-to-llvm \
+  --convert-arith-to-llvm --convert-func-to-llvm --convert-cf-to-llvm \
+  --convert-index-to-llvm --reconcile-unrealized-casts
 
-# Lower an emitted MLIR file to LLVM IR and link against runtime/hep_rt.c (requires mlir-opt & mlir-translate).
-MLIR_IN ?= out.mlir
-mlir-compile:
-	@command -v mlir-opt >/dev/null 2>&1 || { echo "mlir-opt not found in PATH"; exit 1; }
-	@command -v mlir-translate >/dev/null 2>&1 || { echo "mlir-translate not found in PATH"; exit 1; }
-	@mkdir -p _build
-	mlir-opt $(MLIR_IN) --one-shot-bufferize --convert-linalg-to-loops --convert-scf-to-cf --convert-arith-to-llvm --convert-func-to-llvm --reconcile-unrealized-casts \
-	  | mlir-translate --mlir-to-llvmir -o _build/kernel.ll
-	clang -O2 -I runtime _build/kernel.ll runtime/hep_rt.c -lm -o _build/kernel
+rt-test:
+	@mkdir -p _build/rt
+	$(AGDA) $(AGDA_FLAGS) --compile --compile-dir=_build/rt/hs exe/Emit.agda
+	./_build/rt/hs/Emit
+	$(LLVM_BIN)/mlir-opt _build/rt/kernels.mlir $(MLIR_PIPELINE) -o _build/rt/kernels.llvm.mlir
+	$(LLVM_BIN)/mlir-translate --mlir-to-llvmir _build/rt/kernels.llvm.mlir -o _build/rt/kernels.ll
+	$(LLVM_BIN)/clang -O2 -Wno-override-module -c _build/rt/kernels.ll -o _build/rt/kernels.o
+	$(LLVM_BIN)/clang -std=c11 -O2 -Wall -Wextra -I runtime -I _build/rt -c runtime/test_kernel.c -o _build/rt/test_kernel.o
+	cc _build/rt/kernels.o _build/rt/test_kernel.o -lm -o _build/rt/test_kernel
+	./_build/rt/test_kernel
 
 # Regenerate src/HEP/Everything.agda (every library module except itself).
 everything:
@@ -60,10 +64,11 @@ _build/AllTests.agda: $(wildcard test/*Tests.agda) $(wildcard docs/*.lagda.md)
 	@{ echo '{-# OPTIONS --safe --without-K #-}'; echo 'module AllTests where'; echo 'import HEP.Everything'; \
 	   for m in $(TEST_MODULES) $(LAGDA_MODULES); do echo "import $$m"; done; } > $@
 
-# Full check: module boundaries, library + tests + tutorial in one Agda run, then exe/Main.
+# Full check: module boundaries, library + tests + tutorial in one Agda run, then the executables.
 check: layout everything _build/AllTests.agda
 	$(AGDA) $(AGDA_FLAGS) $(AGDA_RTS) --safe _build/AllTests.agda
 	$(AGDA) $(AGDA_FLAGS) $(AGDA_RTS) exe/Main.agda
+	$(AGDA) $(AGDA_FLAGS) $(AGDA_RTS) exe/Emit.agda
 
 # Render browsable HTML docs from src/HEP/Everything.agda.
 html: $(AGDA_FILES)
@@ -79,7 +84,7 @@ clean:
 # Layout guard: core modules must not import submodule namespaces directly.
 CORE_DIRS := src/HEP/Variation.agda src/HEP/ScaleFactor.agda \
              src/HEP/Category src/HEP/DSL src/HEP/Backend \
-             src/HEP/Transform src/HEP/Physics src/HEP/Stats
+             src/HEP/Transform src/HEP/Physics src/HEP/Stats src/HEP/Examples
 layout:
 	@if grep -rnE '^[[:space:]]*(open[[:space:]]+)?import[[:space:]]+(Syntax\.|Codegen\.|Data\.Real\.|Algebra\.OrderedHeytingField|Jet\.|QBS\.)' $(CORE_DIRS); then \
 	  echo "layout: core modules must not import submodule namespaces directly (use HEP.MLIR/Reals/Jet/QBS)"; \

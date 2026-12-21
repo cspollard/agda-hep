@@ -6,24 +6,22 @@ module HEP.Everything where
 
 import HEP.Backend.Cutflow
 import HEP.Backend.Eval
-import HEP.Backend.MLIRBridge
+import HEP.Backend.Plan
 import HEP.Backend.Static
 import HEP.Backend.StaticProofs
-import HEP.Backend.VectorIR
 import HEP.Category.Fold
 import HEP.Category.Moore
 import HEP.Category.Selective
 import HEP.DSL.Algebra
 import HEP.DSL.Analysis
+import HEP.DSL.Show
 import HEP.DSL.Surface
-import HEP.DSL.TypedExpr
 import HEP.DSL.Types
+import HEP.Examples.Toy
 import HEP.Jet.Adapter
 import HEP.Jet.Bishop
 import HEP.Jet.FromReals
 import HEP.MLIR.LowerAnalysis
-import HEP.MLIR.LowerBatch
-import HEP.MLIR.LowerKernel
 import HEP.MLIR.LowerStats
 import HEP.MLIR.Sig
 import HEP.MLIR.StatsAD

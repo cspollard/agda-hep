@@ -1,6 +1,6 @@
 {-# OPTIONS --without-K --safe #-}
 
--- Deep-embedded HEP Analysis DSL.
+-- Deep-embedded HEP Analysis DSL, indexed by a column `Schema`.
 --
 -- Design goals (from docs/Design-notes.md):
 --   1. No opaque host closures: every expression and branch is inspectable AST.
@@ -14,56 +14,63 @@
 --      of this initial syntax!
 module HEP.DSL.Analysis where
 
-open import Data.Bool.Base using (Bool)
+open import Data.Bool.Base using (Bool; T)
+open import Data.Maybe.Base using (is-just)
 open import Data.Nat.Base using (ℕ)
 open import Data.String.Base using (String)
 
--- First-order observable / predicate expression AST.
--- Keeping expressions inspectable allows lowering to vectorized MLIR `arith` ops.
-data Expr : Set where
-  -- Numeric expressions (using ℕ constants for clean --safe proofs; a
-  -- production frontend can generalize literals to Float/Fixed).
-  litN     : ℕ → Expr
-  varPt    : Expr
-  varNJets : Expr
-  add      : Expr → Expr → Expr
-  mul      : Expr → Expr → Expr
-  -- Boolean / predicate expressions.
-  litB     : Bool → Expr
-  varTrig  : Expr
-  varBarrel : Expr
-  ge       : Expr → Expr → Expr
-  eqN      : Expr → Expr → Expr
-  andB     : Expr → Expr → Expr
-  notB     : Expr → Expr
+open import HEP.DSL.Types
+
+-- The one expression language: typed, first-order, reading columns of `Γ`.
+data Expr (Γ : Schema) : BTy → Set where
+  col   : ∀ {τ} → Ref Γ τ → Expr Γ τ
+  lit   : Decimal → Expr Γ num
+  litB  : Bool → Expr Γ bool
+  add   : Expr Γ num → Expr Γ num → Expr Γ num
+  mul   : Expr Γ num → Expr Γ num → Expr Γ num
+  ge    : Expr Γ num → Expr Γ num → Expr Γ bool
+  eqN   : Expr Γ num → Expr Γ num → Expr Γ bool
+  andB  : Expr Γ bool → Expr Γ bool → Expr Γ bool
+  orB   : Expr Γ bool → Expr Γ bool → Expr Γ bool
+  notB  : Expr Γ bool → Expr Γ bool
   -- Branchless conditional (lowers to MLIR `arith.select`).
-  ite      : Expr → Expr → Expr → Expr
+  ite   : ∀ {τ} → Expr Γ bool → Expr Γ τ → Expr Γ τ → Expr Γ τ
+
+litN : ∀ {Γ} → ℕ → Expr Γ num
+litN n = lit (natD n)
+
+-- Column access by name: `# "pt"`. A missing column or a type mismatch is a
+-- type error. The schema must be known from the context.
+infix 10 #_
+
+#_ : ∀ {Γ τ} (name : String) {_ : T (is-just (findRef name τ Γ))} → Expr Γ τ
+#_ {Γ} {τ} name {p} = col (fromIsJust (findRef name τ Γ) p)
 
 -- Composable Analysis DSL (free SMC + Selective + scoped SF/Var effects).
-data Analysis : Set where
+data Analysis (Γ : Schema) : Set where
   -- Applicative / monoidal unit and fan-out (shares one event stream!).
-  empty    : Analysis
-  _∥_      : Analysis → Analysis → Analysis
+  empty    : Analysis Γ
+  _∥_      : Analysis Γ → Analysis Γ → Analysis Γ
   -- Named channel scoping (corresponds to `channelWithLabel`).
-  channel  : String → Analysis → Analysis
+  channel  : String → Analysis Γ → Analysis Γ
   -- Selective control flow: no opaque `A → Analysis` continuation!
-  when     : Expr → Analysis → Analysis
-  branch   : Expr → Analysis → Analysis → Analysis
+  when     : Expr Γ bool → Analysis Γ → Analysis Γ
+  branch   : Expr Γ bool → Analysis Γ → Analysis Γ → Analysis Γ
   -- Named scale-factor slot application (slot id + weight expression).
-  withSF   : ℕ → Expr → Analysis → Analysis
+  withSF   : ℕ → Expr Γ num → Analysis Γ → Analysis Γ
   -- Systematic variation dependency scope (variation id).
-  withVar  : ℕ → Analysis → Analysis
-  -- Leaf reduction: 1D histogram fill (name, nBins, observable expr).
-  hist1D   : String → ℕ → Expr → Analysis
+  withVar  : ℕ → Analysis Γ → Analysis Γ
+  -- Leaf reduction: 1D histogram fill (name, axis, observable).
+  hist1D   : String → Axis → Expr Γ num → Analysis Γ
 
 infixr 4 _∥_
 
 -- Convenience combinator matching `channelsWithLabels` in haskell-atlas.
-channelWithCut : String → Expr → Analysis → Analysis
+channelWithCut : ∀ {Γ} → String → Expr Γ bool → Analysis Γ → Analysis Γ
 channelWithCut label pred body = channel label (when pred body)
 
 -- Convenience combinator for conditional scale factors (e.g. barrel vs. endcap).
-condSF : Expr → ℕ → Expr → Expr → Analysis → Analysis
+condSF : ∀ {Γ} → Expr Γ bool → ℕ → Expr Γ num → Expr Γ num → Analysis Γ → Analysis Γ
 condSF cond slotId thenW elseW body =
   branch cond
     (withSF slotId thenW body)

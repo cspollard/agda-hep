@@ -1,0 +1,156 @@
+{-# OPTIONS --guardedness #-}
+
+-- Writes what `make rt-test` needs into `_build/rt/`:
+--   * `kernels.mlir`: scalar and batched kernels for two analyses,
+--   * `expected.h`:   pseudo-random events and the histograms the reference
+--                     evaluator (`HEP.Backend.Eval`) fills from them.
+-- The C harness `runtime/test_kernel.c` runs the compiled kernels on the same
+-- events and compares. So the expected values are never copied by hand.
+module Emit where
+
+open import IO
+open import Data.Bool.Base using (Bool; true; false; if_then_else_)
+open import Data.Integer.Show renaming (show to showℤ)
+open import Data.List.Base
+  using (List; []; _∷_; map; foldl; applyUpTo; concatMap) renaming (_++_ to _++ˡ_)
+open import Data.Nat.Base using (ℕ; zero; suc; _+_; _*_; _∸_; _%_; _/_; _≡ᵇ_)
+open import Data.Nat.Show using (show)
+open import Data.Product.Base using (_×_; _,_; proj₁; proj₂)
+open import Data.Rational.Base using (ℚ; 0ℚ; ↥_; ↧ₙ_) renaming (_+_ to _+ℚ_; _*_ to _*ℚ_)
+open import Data.String.Base using (String; _++_; intersperse)
+
+open import HEP.DSL.Types
+open import HEP.DSL.Analysis
+open import HEP.Backend.Plan
+open import HEP.Backend.Eval
+open import HEP.Examples.Toy
+open import HEP.MLIR.LowerAnalysis
+
+-- A second analysis exercising what the demo does not: `branch` without SFs,
+-- `orB`, `eqN`, `ite`, `mul`, fractional weights, a negative axis, two
+-- variations and repeated fills of one histogram.
+edgeAnalysis : Analysis Toy
+edgeAnalysis =
+  withSF 1 (lit (dec 95 2))
+    (branch (orB (eqN (# "njets") (litN 2)) (notB (# "pass_trig")))
+      (channel "a" (withVar 3 (hist1D "d" (mkAxis 5 (negD 25 1) (dec 25 1))
+                                  (add (mul (# "njets") (lit (dec 5 1))) (lit (negD 2 0))))))
+      (channel "b" (hist1D "x" ptAxis (ite (# "is_barrel") (# "pt") (lit (dec 3050 1))))
+        ∥ channel "b" (withVar 7 (hist1D "x" ptAxis (# "pt")))
+        ∥ channel "b" (hist1D "x" ptAxis (# "pt"))))
+
+------------------------------------------------------------------------
+-- Pseudo-random events. All values are multiples of 0.25, so exact in f64,
+-- and many fall exactly on bin edges.
+------------------------------------------------------------------------
+
+private
+  next : ℕ → ℕ
+  next s = (s * 1103515245 + 12345) % 2147483648
+
+  draw : ℕ → ℕ → ℕ × ℕ            -- state, bound ↦ value, state
+  draw s zero    = 0 , next s
+  draw s (suc b) = ((s / 65536) % suc b) , next s
+
+  quarter : ℕ → ℚ
+  quarter n = fromℕℚ n *ℚ toℚ (dec 25 2)
+
+  events : ℕ → ℕ → List (Event Toy)
+  events zero    _  = []
+  events (suc k) s₀ =
+    let w  , s₁ = draw s₀ 8
+        pt , s₂ = draw s₁ 1400     -- 0 … 350 in steps of 0.25
+        nj , s₃ = draw s₂ 12
+        tr , s₄ = draw s₃ 4
+        br , s₅ = draw s₄ 2
+    in mkEvent (quarter (suc w))
+         (quarter pt ∷ fromℕℚ nj ∷ not0 tr ∷ not0 br ∷ [])
+       ∷ events k s₅
+    where
+      not0 : ℕ → Bool
+      not0 zero = false
+      not0 _    = true
+
+  nEvents : ℕ
+  nEvents = 1003      -- not a multiple of 8: the batched run has a scalar tail
+
+------------------------------------------------------------------------
+-- The reference histogram, laid out like the kernel's tensor
+------------------------------------------------------------------------
+
+private
+  Cells : Set
+  Cells = List ℚ
+
+  addAt : ℕ → ℚ → Cells → Cells
+  addAt _       _ []       = []
+  addAt zero    v (x ∷ xs) = (x +ℚ v) ∷ xs
+  addAt (suc n) v (x ∷ xs) = x ∷ addAt n v xs
+
+  size : Plan → ℕ
+  size p = nVarSlots p * nHistSlots p * nBinSlots p * 3
+
+  fill : Plan → Cells → FillRecord → Cells
+  fill p cells (mkFill path var x v w) =
+    if nBins x ≡ᵇ 0 then cells else
+    let base = ((findVarIdx var (planVars p) * nHistSlots p
+                  + findHistIdx path (planHists p)) * nBinSlots p
+                  + binOf x v) * 3
+    in addAt base w (addAt (base + 1) (w *ℚ w) (addAt (base + 2) (w *ℚ v) cells))
+
+  reference : Analysis Toy → List (Event Toy) → Cells
+  reference a es =
+    let p = planOf a
+    in foldl (fill p) (applyUpTo (λ _ → 0ℚ) (size p)) (evalStream a es)
+
+------------------------------------------------------------------------
+-- C output
+------------------------------------------------------------------------
+
+private
+  cNum : ℚ → String
+  cNum q = showℤ (↥ q) ++ ".0/" ++ show (↧ₙ q) ++ ".0"
+
+  cBool : Bool → String
+  cBool true  = "1"
+  cBool false = "0"
+
+  cArray : String → String → List String → String
+  cArray ty name xs =
+    "static const " ++ ty ++ " " ++ name ++ "[] = {\n" ++ intersperse ",\n" xs ++ "\n};\n"
+
+  cShape : String → Analysis Toy → String
+  cShape name a =
+    let p = planOf a
+    in "#define " ++ name ++ "_VARS " ++ show (nVarSlots p) ++ "\n"
+    ++ "#define " ++ name ++ "_HISTS " ++ show (nHistSlots p) ++ "\n"
+    ++ "#define " ++ name ++ "_BINS " ++ show (nBinSlots p) ++ "\n"
+
+  header : String
+  header =
+    let es = events nEvents 2026
+        column : ∀ {τ} → Ref Toy τ → List ⟦ τ ⟧ᵀ
+        column r = map (λ e → lookupRow (row e) r) es
+    in "/* Generated by exe/Emit.agda. */\n#include <stdint.h>\n"
+    ++ "#define N_EVENTS " ++ show nEvents ++ "\n"
+    ++ cArray "double" "ev_pt" (map cNum (column here))
+    ++ cArray "double" "ev_njets" (map cNum (column (there here)))
+    ++ cArray "uint8_t" "ev_pass_trig" (map cBool (column (there (there here))))
+    ++ cArray "uint8_t" "ev_is_barrel" (map cBool (column (there (there (there here)))))
+    ++ cArray "double" "ev_weight" (map (λ e → cNum (weight e)) es)
+    ++ cShape "DEMO" demoAnalysis
+    ++ cArray "double" "demo_expected" (map cNum (reference demoAnalysis es))
+    ++ cShape "EDGE" edgeAnalysis
+    ++ cArray "double" "edge_expected" (map cNum (reference edgeAnalysis es))
+
+  kernels : String
+  kernels =
+       emitAnalysisKernelMLIR "demo_scalar" demoAnalysis
+    ++ emitBatchKernelMLIR 8 "demo_batch" demoAnalysis
+    ++ emitAnalysisKernelMLIR "edge_scalar" edgeAnalysis
+    ++ emitBatchKernelMLIR 8 "edge_batch" edgeAnalysis
+
+main : Main
+main = run do
+  writeFile "_build/rt/kernels.mlir" kernels
+  writeFile "_build/rt/expected.h" header

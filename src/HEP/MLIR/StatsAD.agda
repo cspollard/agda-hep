@@ -19,7 +19,8 @@ open import Codegen.Emit using (module Emit)
 
 open import HEP.Physics.Kinematics using (RingOps)
 open import HEP.Stats.Model using (LikelihoodOps; profileNLL)
-open import HEP.MLIR.Sig using (ΣHEP; F64; printHEP; constF64; addF64; subF64; mulF64; negLogPois; negLogGauss)
+open import HEP.MLIR.Sig using (ΣHEP; F64; printHEP; one; constF; addF; subF; mulF; negLogPois; negLogGauss)
+open import HEP.DSL.Types using (natD)
 open import Syntax.Free ΣHEP using (_⇒_; _∘_; gen; !; π₁; π₂; ⟨_,_⟩)
 open import HEP.MLIR.LowerStats using (ExampleStatsIn)
 open import Data.Vec.Base using ([]; _∷_)
@@ -33,16 +34,16 @@ Dual Γ = (Γ ⇒ F64) ×ₛ (Γ ⇒ F64)
 
 private
   c₀ : ∀ {Γ} → ℕ → Γ ⇒ F64
-  c₀ n = gen (constF64 n) ∘ !
+  c₀ n = gen (constF one (natD n)) ∘ !
 
   _+f_ : ∀ {Γ} → Γ ⇒ F64 → Γ ⇒ F64 → Γ ⇒ F64
-  a +f b = gen addF64 ∘ ⟨ a , b ⟩
+  a +f b = gen (addF one) ∘ ⟨ a , b ⟩
 
   _-f_ : ∀ {Γ} → Γ ⇒ F64 → Γ ⇒ F64 → Γ ⇒ F64
-  a -f b = gen subF64 ∘ ⟨ a , b ⟩
+  a -f b = gen (subF one) ∘ ⟨ a , b ⟩
 
   _*f_ : ∀ {Γ} → Γ ⇒ F64 → Γ ⇒ F64 → Γ ⇒ F64
-  a *f b = gen mulF64 ∘ ⟨ a , b ⟩
+  a *f b = gen (mulF one) ∘ ⟨ a , b ⟩
 
 dualRing : ∀ {Γ : Obj} → RingOps (Dual Γ)
 dualRing = record

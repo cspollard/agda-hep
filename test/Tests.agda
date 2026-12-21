@@ -12,6 +12,7 @@ open import Data.Product using (_×_; _,_)
 open import Data.Sum.Base using (inj₁; inj₂)
 open import Data.Unit.Base using (tt)
 open import Data.Vec.Base using (Vec; []; _∷_; lookup)
+open import Data.Rational.Base using (ℚ)
 open import Relation.Binary.PropositionalEquality using (_≡_; refl)
 
 open import HEP
@@ -108,111 +109,141 @@ _ : sumw2 (lookup hScaled zero) ≡ 52
 _ = refl
 
 ------------------------------------------------------------------------
--- 4. Example Analysis DSL program
+-- 4. Static analysis of the example program (`HEP.Examples.Toy`)
 ------------------------------------------------------------------------
 
-exampleAnalysis : Analysis
-exampleAnalysis =
-  channelWithCut "signal" (andB varTrig (ge varPt (litN 25)))
-    (condSF varBarrel 0 (litN 2) (litN 3)
-      ( hist1D "pt" 30 varPt
-      ∥ withVar 1 (hist1D "njets" 10 varNJets)
-      ))
+q : ℕ → ℚ
+q = fromℕℚ
 
--- Static analysis checks:
-_ : hasDuplicateSF (analyze exampleAnalysis) ≡ false
+_ : hasDuplicateSF (analyze demoAnalysis) ≡ false
 _ = refl
 
-_ : sfSlots (analyze exampleAnalysis) ≡ 0 ∷ []
+_ : sfSlots (analyze demoAnalysis) ≡ 0 ∷ []
 _ = refl
 
-_ : varIds (analyze exampleAnalysis) ≡ 1 ∷ []
+_ : varIds (analyze demoAnalysis) ≡ 1 ∷ []
 _ = refl
 
 -- Two distinct histograms (`signal/pt`, `signal/njets`), deduplicated across both branches of `condSF`.
-_ : length (hists (analyze exampleAnalysis)) ≡ 2
+_ : length (hists (analyze demoAnalysis)) ≡ 2
 _ = refl
 
 -- Fan-out with the same SF slot in sibling analyses is fine: each histogram
 -- sees the SF once.
-fanOutSF : Analysis
+fanOutSF : Analysis Toy
 fanOutSF =
-  withSF 0 (litN 2) (hist1D "a" 10 varPt)
-  ∥ withSF 0 (litN 3) (hist1D "b" 10 varPt)
+  withSF 0 (litN 2) (hist1D "a" ptAxis (# "pt"))
+  ∥ withSF 0 (litN 3) (hist1D "b" ptAxis (# "pt"))
 
 _ : hasDuplicateSF (analyze fanOutSF) ≡ false
 _ = refl
 
 -- Nesting the same slot IS a double count and is caught statically.
-badAnalysis : Analysis
-badAnalysis =
-  withSF 0 (litN 2) (withSF 0 (litN 3) (hist1D "a" 10 varPt))
+badAnalysis : Analysis Toy
+badAnalysis = withSF 0 (litN 2) (withSF 0 (litN 3) ptH)
 
 _ : hasDuplicateSF (analyze badAnalysis) ≡ true
 _ = refl
 
 -- A channel body containing an SF, duplicated into channels, is not flagged.
-chanSF : Analysis
-chanSF = channel "a" (withSF 0 (litN 2) (hist1D "h" 10 varPt))
-       ∥ channel "b" (withSF 0 (litN 2) (hist1D "h" 10 varPt))
+chanSF : Analysis Toy
+chanSF = channel "a" (withSF 0 (litN 2) ptH)
+       ∥ channel "b" (withSF 0 (litN 2) ptH)
 
 _ : hasDuplicateSF (analyze chanSF) ≡ false
 _ = refl
 
--- Same histogram path with different bin counts is reported.
-clashAnalysis : Analysis
-clashAnalysis = hist1D "pt" 10 varPt ∥ hist1D "pt" 20 varPt
+-- Same histogram path with a different bin count or range is reported.
+clashAnalysis : Analysis Toy
+clashAnalysis = ptH ∥ hist1D "pt" (axis 20 0 300) (# "pt")
 
 _ : hasHistConflict (analyze clashAnalysis) ≡ true
 _ = refl
 
-_ : hasHistConflict (analyze exampleAnalysis) ≡ false
+_ : hasHistConflict (analyze (ptH ∥ hist1D "pt" (axis 30 0 500) (# "pt"))) ≡ true
+_ = refl
+
+_ : hasHistConflict (analyze demoAnalysis) ≡ false
 _ = refl
 
 -- Nested variation scopes are reported.
-nestedVar : Analysis
-nestedVar = withVar 1 (withVar 2 (hist1D "pt" 10 varPt))
+nestedVar : Analysis Toy
+nestedVar = withVar 1 (withVar 2 ptH)
 
 _ : hasNestedVar (analyze nestedVar) ≡ true
 _ = refl
 
-_ : hasNestedVar (analyze exampleAnalysis) ≡ false
+_ : hasNestedVar (analyze demoAnalysis) ≡ false
+_ = refl
+
+-- The tensor plan shared by the backends.
+_ : nVarSlots (planOf demoAnalysis) ≡ 2
+_ = refl
+
+_ : nHistSlots (planOf demoAnalysis) ≡ 2
+_ = refl
+
+_ : nBinSlots (planOf demoAnalysis) ≡ 30
 _ = refl
 
 ------------------------------------------------------------------------
 -- 5. Reference evaluation oracle tests
 ------------------------------------------------------------------------
 
-evtBarrel : Event ℕ
-evtBarrel = mkEvent 1 40 0 3 true true
+evtBarrel : Event Toy
+evtBarrel = toyEvent 1 40 3 true true
 
-evtEndcap : Event ℕ
-evtEndcap = mkEvent 2 50 1 2 true false
+evtEndcap : Event Toy
+evtEndcap = toyEvent 2 50 2 true false
 
-evtFailTrig : Event ℕ
-evtFailTrig = mkEvent 1 60 0 4 false true
+evtFailTrig : Event Toy
+evtFailTrig = toyEvent 1 60 4 false true
 
 -- Trigger fail → short-circuited, 0 fills.
-_ : evalEvent exampleAnalysis evtFailTrig ≡ []
+_ : evalEvent demoAnalysis evtFailTrig ≡ []
 _ = refl
 
 -- Barrel event: weight 1 * SF 2 = 2.
-_ : evalEvent exampleAnalysis evtBarrel
-  ≡ mkFill "signal/pt" nothing 30 40 2
-  ∷ mkFill "signal/njets" (just 1) 10 3 2
+_ : evalEvent demoAnalysis evtBarrel
+  ≡ mkFill "signal/pt" nothing ptAxis (q 40) (q 2)
+  ∷ mkFill "signal/njets" (just 1) nJetsAxis (q 3) (q 2)
   ∷ []
 _ = refl
 
 -- Endcap event: weight 2 * SF 3 = 6.
-_ : evalEvent exampleAnalysis evtEndcap
-  ≡ mkFill "signal/pt" nothing 30 50 6
-  ∷ mkFill "signal/njets" (just 1) 10 2 6
+_ : evalEvent demoAnalysis evtEndcap
+  ≡ mkFill "signal/pt" nothing ptAxis (q 50) (q 6)
+  ∷ mkFill "signal/njets" (just 1) nJetsAxis (q 2) (q 6)
   ∷ []
 _ = refl
 
+-- Fractional scale factors are exact: 2 * 0.95 = 1.9.
+_ : evalEvent (withSF 0 (lit (dec 95 2)) ptH) evtEndcap
+  ≡ mkFill "pt" nothing ptAxis (q 50) (toℚ (dec 19 1)) ∷ []
+_ = refl
+
+-- Reference binning: interior, on an edge, under- and overflow.
+_ : binOf ptAxis (q 35) ≡ 3
+_ = refl
+
+_ : binOf ptAxis (q 30) ≡ 3
+_ = refl
+
+_ : binOf ptAxis (q 0) ≡ 0
+_ = refl
+
+_ : binOf ptAxis (q 900) ≡ 29
+_ = refl
+
+-- Negative and fractional edges, e.g. a pseudorapidity axis.
+_ : binOf (mkAxis 5 (negD 25 1) (dec 25 1)) (toℚ (negD 6 1)) ≡ 1
+_ = refl
+
+_ : showDec (negD 5 2) ≡ "-0.05"
+_ = refl
+
 ------------------------------------------------------------------------
--- 6. Phase 1 tests: decidable SF disjointness, TypedExpr, Surface DSL,
---    and MLIRBridge tensor plan
+-- 6. Schemas, Surface DSL and pretty printer
 ------------------------------------------------------------------------
 
 -- Ergonomic auto-checked SF combination (no manual proof needed!):
@@ -222,22 +253,23 @@ sfAuto = combineSF! _*_ {refl} sf0 sf1
 _ : runSF _*_ 1 sfAuto ≡ 15
 _ = refl
 
--- TypedExpr with local `letIn` value-passing and `ite` (`arith.select`):
-letExpr : TExpr (scalar ∷ index ∷ []) scalar
-letExpr =
-  letIn (var here)
-    (ite (geI (var (there (there here))) (litI 2))
-         (addS (var here) (litS 10))
-         (var here))
+-- A user-defined schema, with `ite` and `orB` over its columns.
+Mu : Schema
+Mu = "pt" ∶ num ∷ "eta" ∶ num ∷ "tight" ∶ bool ∷ []
 
-_ : evalTExpr natOps (λ n → n) (25 ∷ 3 ∷ []) letExpr ≡ 35
-_ = refl
+muEvent : Event Mu
+muEvent = mkEvent (q 1) (q 20 ∷ toℚ (negD 12 1) ∷ false ∷ [])
 
-_ : evalTExpr natOps (λ n → n) (25 ∷ 1 ∷ []) letExpr ≡ 25
+muAnalysis : Analysis Mu
+muAnalysis =
+  when (orB (# "tight") (ge (# "pt") (litN 10)))
+    (hist1D "x" (axis 10 0 100) (ite (# "tight") (# "eta") (add (# "pt") (litN 5))))
+
+_ : evalEvent muAnalysis muEvent ≡ mkFill "x" nothing (axis 10 0 100) (q 25) (q 1) ∷ []
 _ = refl
 
 -- Ergonomic `do`-notation pipeline using `GStep`:
-doPipeline : Analysis
+doPipeline : Analysis Toy
 doPipeline = runPipeline
   (do
     inChannel "sr"
@@ -250,19 +282,13 @@ _ : hasDuplicateSF (analyze doPipeline) ≡ false
 _ = refl
 
 _ : evalEvent doPipeline evtBarrel
-  ≡ mkFill "sr/pt" nothing 30 40 2
-  ∷ mkFill "sr/njets" nothing 10 3 2
+  ≡ mkFill "sr/pt" nothing ptAxis (q 40) (q 2)
+  ∷ mkFill "sr/njets" nothing nJetsAxis (q 3) (q 2)
   ∷ []
 _ = refl
 
--- MLIRBridge tensor plan derived from StaticReport:
-_ : nVariations (tensorPlan (compileToBundle exampleAnalysis)) ≡ 2
-_ = refl
-
-_ : nHists (tensorPlan (compileToBundle exampleAnalysis)) ≡ 2
-_ = refl
-
-_ : momentsPerBin (tensorPlan (compileToBundle exampleAnalysis)) ≡ 3
+_ : showAnalysis doPipeline
+  ≡ "channel sr\n  when (pass_trig && (pt >= 25.0))\n    sf 0 2.0\n      hist pt [30, 0.0, 300.0] pt\n      hist njets [10, 0.0, 10.0] njets\n"
 _ = refl
 
 ------------------------------------------------------------------------
@@ -270,32 +296,32 @@ _ = refl
 ------------------------------------------------------------------------
 
 -- When trigger fails, the cutflow STILL preserves the SF weight!
-sfThenCut : Analysis
-sfThenCut = withSF 0 (litN 3) (channelWithCut "sr" varTrig ptH)
+sfThenCut : Analysis Toy
+sfThenCut = withSF 0 (litN 3) (channelWithCut "sr" (# "pass_trig") ptH)
 
 _ : evalCutflow sfThenCut evtFailTrig
-  ≡ mkCutEntry "sr" 0 1 0 3 ∷ []
+  ≡ mkCutEntry "sr" 0 1 (q 0) (q 3) ∷ []
 _ = refl
 
 _ : evalCutflow sfThenCut evtBarrel
-  ≡ mkCutEntry "sr" 1 0 3 0 ∷ []
+  ≡ mkCutEntry "sr" 1 0 (q 3) (q 0) ∷ []
 _ = refl
 
 -- `branch` records its condition too, so the failing arm's weight is kept.
-branchCut : Analysis
-branchCut = withSF 0 (litN 3) (channel "b" (branch varBarrel ptH ptH))
+branchCut : Analysis Toy
+branchCut = withSF 0 (litN 3) (channel "b" (branch (# "is_barrel") ptH ptH))
 
-_ : evalCutflow branchCut evtBarrel ≡ mkCutEntry "b" 1 0 3 0 ∷ []
+_ : evalCutflow branchCut evtBarrel ≡ mkCutEntry "b" 1 0 (q 3) (q 0) ∷ []
 _ = refl
 
 -- Dead-branch elimination simplifies `when (litB false)` to `empty`
--- and `when (andB (litB true) varTrig)` to `when varTrig`.
-messyAnalysis : Analysis
+-- and `when (andB (litB true) trig)` to `when trig`.
+messyAnalysis : Analysis Toy
 messyAnalysis =
   (when (litB false) ptH)
-  ∥ (when (andB (litB true) varTrig) (hist1D "pt" 30 (add (litN 0) varPt)))
+  ∥ (when (andB (litB true) (# "pass_trig")) (hist1D "pt" ptAxis (add (litN 0) (# "pt"))))
 
-_ : deadBranchElim messyAnalysis ≡ when varTrig (hist1D "pt" 30 varPt)
+_ : deadBranchElim messyAnalysis ≡ when (# "pass_trig") ptH
 _ = refl
 
 -- Verified soundness holds for every event:

@@ -11,8 +11,7 @@ MAlonzo/
 html/
 latex/
 
-# C runtime build products
-out.mlir
+
 
 # Editor & OS files
 .DS_Store

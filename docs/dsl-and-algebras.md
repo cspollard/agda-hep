@@ -3,47 +3,48 @@
 This document covers the deep-embedded analysis language and its initial-algebra interface:
 
 - [`HEP.DSL.Types`](../src/HEP/DSL/Types.agda)
-- [`HEP.DSL.TypedExpr`](../src/HEP/DSL/TypedExpr.agda)
 - [`HEP.DSL.Analysis`](../src/HEP/DSL/Analysis.agda)
 - [`HEP.DSL.Surface`](../src/HEP/DSL/Surface.agda)
 - [`HEP.DSL.Algebra`](../src/HEP/DSL/Algebra.agda)
+- [`HEP.DSL.Show`](../src/HEP/DSL/Show.agda)
+- [`HEP.Examples.Toy`](../src/HEP/Examples/Toy.agda)
 
 ---
 
-## 1. First-Order Types & `DataKind` (`HEP.DSL.Types`)
+## 1. Schemas, Literals and Axes (`HEP.DSL.Types`)
 
-- **`DataKind`** (`Data | MC`) finishes the unused stub in `src/Atlas/DataMC.hs` so Data and MC can be kept distinct at the type level.
-- **`Ty`** defines first-order DSL types (`scalar`, `bool`, `unit`, `_⊗_`, `_⊕_`) with standard semantics `⟦_⟧ᵀ`. No higher-order closures appear in the core data model.
-- **`Event W`** provides a minimal columnar event record (`weight`, `pt`, `etaBin`, `nJets`, `passTrig`, `isBarrel`) for tests and demos.
+- **`Schema`** is a list of typed columns, e.g. `"pt" ∶ num ∷ "pass_trig" ∶ bool ∷ []`. `BTy` is `num` or `bool`.
+- **`Event Γ`** is a `weight : ℚ` and a `Row Γ`.
+- **`Decimal`** literals (`natD 25`, `dec 95 2` = 0.95, `negD 25 1` = −2.5) have an exact `ℚ` value and an exact MLIR `f64` spelling.
+- **`Axis`** is `(nBins, lo, hi)`; `axis 30 0 300` is the integer-edged shorthand.
+- **`DataKind`** (`Data | MC`) is declared but does not yet restrict the DSL.
 
 ---
 
 ## 2. The Analysis DSL (`HEP.DSL.Analysis`)
 
-The DSL is divided into two inspectable syntax trees:
+Both syntax trees are indexed by the schema `Γ`:
 
-1. **`Expr`** — observable and predicate expressions (`litN`, `varPt`, `varNJets`, `add`, `mul`, `litB`, `varTrig`, `varBarrel`, `ge`, `eqN`, `andB`, `notB`, and branchless `ite`).
-2. **`Analysis`** — composable analysis graphs combining:
+1. **`Expr Γ τ`** — the single, typed expression language: `col`, `lit`, `litB`, `add`, `mul`, `ge`, `eqN`, `andB`, `orB`, `notB` and branchless `ite`. `# "pt"` looks a column up by name; a missing column or a type mismatch is a type error.
+2. **`Analysis Γ`** — composable analysis graphs:
    - **Applicative / SMC fan-out:** `empty`, `_∥_` (shares a single event stream).
    - **Channel scoping:** `channel` (and helper `channelWithCut`).
-   - **`Selective` control flow:** `when`, `branch` (and helper `condSF` for conditional barrel/endcap SFs).
-   - **Effect & systematic scopes:** `withSF` (named slot ID + weight expression) and `withVar` (systematic variation ID).
-   - **Leaf reductions:** `hist1D` (name, bin count, observable expression).
+   - **`Selective` control flow:** `when`, `branch` (and helper `condSF`).
+   - **Effect & systematic scopes:** `withSF` (slot ID + weight expression) and `withVar` (variation ID).
+   - **Leaf reductions:** `hist1D` (name, axis, observable).
 
-Because every constructor is plain syntax—with **no opaque host functions**—every backend can fully inspect the analysis before running any event.
+Every constructor is plain syntax, with no host functions, so every backend can inspect the analysis before running any event. Jagged collections are not supported yet.
 
 ---
 
 ## 3. Backends as Algebras (`HEP.DSL.Algebra`)
 
-Instead of hard-coding an evaluator or code generator inside the DSL, every backend is simply an **algebra** over the DSL constructors:
-
-- **`ExprAlg E`** with catamorphism `foldExpr : ExprAlg E → Expr → E`.
-- **`AnalysisAlg R`** with catamorphism `foldAnalysis : AnalysisAlg R → Analysis → R`:
+- **`ExprAlg Γ F`** with `foldExpr : ExprAlg Γ F → Expr Γ τ → F τ`.
+- **`AnalysisAlg Γ R`** with `foldAnalysis : AnalysisAlg Γ R → Analysis Γ → R`:
   - `onEmpty`, `onPar` — monoidal fan-out
   - `onChan` — channel label scoping
   - `onWhen`, `onBranch` — `Selective` conditionals
   - `onSF`, `onVar` — SF slot & variation scopes
   - `onHist1D` — leaf histogram reduction
 
-Adding a new backend (e.g., emitting real MLIR text, C++/SIMD kernels, or a proof checker) requires only supplying a new `AnalysisAlg` record—no changes to the DSL or user analyses.
+A new backend is a new algebra; neither the DSL nor user analyses change. `HEP.DSL.Show` (the pretty printer) is the smallest example.
