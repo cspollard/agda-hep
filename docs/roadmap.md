@@ -47,10 +47,11 @@
 2. ✅ Added **`HEP.Transform.Optimize`** (`src/HEP/Transform/Optimize.agda`) with `simpNat`, `simpBool`, `deadBranchElim`, and machine-checked soundness proof `deadBranchElim-sound`.
 3. ⬜ Next: systematic hoisting/sharing (lifting unaffected computations out of `withVar` scopes) and cost-guided selection between `scf.if` and `arith.select`.
 
-### Phase 3 — Domain Physics: `agda-reals` + `agda-jet`
-1. Parameterize Lorentz 4-vector kinematics (`pt`, `eta`, `phi`, `mass`, `deltaR`) over an ordered Heyting field from `agda-reals` for exact specification/proof semantics (while still compiling to IEEE `f64` via `agda-MLIR`).
-2. Evaluate any internal categorical logic DSLs in `agda-reals` for expressing cut/predicate specifications with constructive soundness.
-3. Plug in `agda-jet` as a DSL primitive carrying an **IRC-safety witness**, enabling end-to-end proofs that an analysis composed of IRC-safe clustering + observables is itself IRC-safe.
+### Phase 3 — Domain Physics: `agda-reals` + `agda-jet` *(In Progress — Core Interfaces Complete)*
+1. ✅ Added ring-parameterized Lorentz 4-vector kinematics **`HEP.Physics.Kinematics`** (`LVec`, `dotMinkowski`, `mass2`, `pt2`, `invMass2`, `deltaR2`) with exact `intRing` tests.
+2. ✅ Added abstract IRC-safety certificate interface **`HEP.Physics.IRCSafety`** (`IRCRel`, `IRCSafeAlg`, `IRCSafeObs`, `composeIRC`).
+3. ⬜ Next: add adapter modules instantiating `RingOps` with `agda-reals` (plus `sqrt`/`log` for `eta`, `phi`, `mass`, `deltaR`) and `IRCSafeAlg` with `agda-jet` ($e^+e^-$ $k_t$, hadron $k_t$, C/A, anti-$k_t$).
+4. ⬜ Evaluate internal categorical logic DSLs in `agda-reals` for constructive cut/predicate specifications.
 
 ### Phase 4 — Statistical Inference: `qbs` + `agda-MLIR` AD
 1. Interpret completed dense `Hist` + `Variation` tensors in `qbs` as statistical models (Poisson likelihoods, nuisance parameters, unbiased estimators, entropy/KL divergence for binning and observable sensitivity).

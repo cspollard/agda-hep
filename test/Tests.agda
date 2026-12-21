@@ -257,3 +257,57 @@ _ = refl
 _ : evalEvent (deadBranchElim messyAnalysis) evtBarrel
   ≡ evalEvent messyAnalysis evtBarrel
 _ = deadBranchElim-sound messyAnalysis evtBarrel
+
+------------------------------------------------------------------------
+-- 8. Phase 3 tests: Lorentz 4-vector kinematics & IRC-safety composition
+------------------------------------------------------------------------
+
+open import Data.Integer.Base as ℤ using (ℤ; +_; -[1+_])
+
+-- Back-to-back massless pair along x-axis with E = 50 GeV:
+--   p₁ = (50, +50, 0, 0),  p₂ = (50, -50, 0, 0)
+--   m₁² = 0,  m₂² = 0,  m₁₂² = 100² = 10000.
+p1 : LVec ℤ
+p1 = mkLVec (+ 50) (+ 50) (+ 0) (+ 0)
+
+p2 : LVec ℤ
+p2 = mkLVec (+ 50) (-[1+ 49 ]) (+ 0) (+ 0)
+
+_ : mass2 intRing p1 ≡ + 0
+_ = refl
+
+_ : mass2 intRing p2 ≡ + 0
+_ = refl
+
+_ : pt2 intRing p1 ≡ + 2500
+_ = refl
+
+_ : invMass2 intRing p1 p2 ≡ + 10000
+_ = refl
+
+-- Trivial discrete IRCRel sanity test demonstrating `composeIRC`:
+exactIRC : IRCRel ℤ
+exactIRC = record
+  { SoftEmit       = _≡_
+  ; CollinearSplit = _≡_
+  ; _≈jets_        = _≡_
+  }
+
+idJetAlg : IRCSafeAlg exactIRC
+idJetAlg = record
+  { cluster = λ xs → xs
+  ; ir-safe = λ p → p
+  ; c-safe  = λ p → p
+  }
+
+nJetsObs : IRCSafeObs exactIRC _≡_
+nJetsObs = record
+  { obs    = length
+  ; obs-ir = λ { refl → refl }
+  }
+
+endToEndNJets : EndToEndIRC exactIRC _≡_
+endToEndNJets = composeIRC idJetAlg nJetsObs
+
+_ : EndToEndIRC.evalObs endToEndNJets (p1 ∷ p2 ∷ []) ≡ 2
+_ = refl

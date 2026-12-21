@@ -51,6 +51,8 @@ agda --library-file="$HOME/.agda/libraries" -i src -i test -i exe exe/Main.agda
 | [`src/HEP/Backend/VectorIR.agda`](src/HEP/Backend/VectorIR.agda) | Vectorized MLIR-like IR lowering & printer |
 | [`src/HEP/Backend/MLIRBridge.agda`](src/HEP/Backend/MLIRBridge.agda) | `agda-MLIR` type mirror, `TensorPlan`, and `compileToBundle` |
 | [`src/HEP/Transform/Optimize.agda`](src/HEP/Transform/Optimize.agda) | Verified `deadBranchElim` pass with `deadBranchElim-sound` proof |
+| [`src/HEP/Physics/Kinematics.agda`](src/HEP/Physics/Kinematics.agda) | Ring-parameterized `LVec`, `mass2`, `pt2`, `invMass2`, `deltaR2` |
+| [`src/HEP/Physics/IRCSafety.agda`](src/HEP/Physics/IRCSafety.agda) | Abstract IRC-safety certificate interface & `composeIRC` (`agda-jet` seam) |
 | [`exe/Main.agda`](exe/Main.agda) | Demo printing a static report and lowered kernel |
 | [`test/Tests.agda`](test/Tests.agda) | `refl`-checked proofs and unit tests |
 | [`Agda.md`](Agda.md) | Original design review and roadmap notes |
@@ -61,4 +63,5 @@ agda --library-file="$HOME/.agda/libraries" -i src -i test -i exe exe/Main.agda
 - [Streaming Folds: Moore Machines & Dense Histograms](docs/moore-and-histograms.md)
 - [DSL & Backend Algebras](docs/dsl-and-algebras.md)
 - [Backends: Static, Eval & VectorIR](docs/backends.md)
+- [Domain Physics: Kinematics & IRC Safety](docs/physics.md)
 - [Roadmap & Ecosystem Integration Plan (`agda-MLIR`, `agda-reals`, `agda-jet`, `qbs`)](docs/roadmap.md)

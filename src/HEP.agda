@@ -19,3 +19,5 @@ open import HEP.Backend.Cutflow    public
 open import HEP.Backend.VectorIR   public
 open import HEP.Backend.MLIRBridge public
 open import HEP.Transform.Optimize public hiding (mkSF)
+open import HEP.Physics.Kinematics public
+open import HEP.Physics.IRCSafety  public
