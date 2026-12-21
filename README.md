@@ -2,7 +2,7 @@
 
 A prototype Agda library (`--without-K --safe`) exploring a **categorical, statically analyzable HEP analysis DSL** designed to lower cleanly to high-performance backends (e.g., vectorized MLIR).
 
-> **Current status:** Core interfaces and proofs are implemented with zero external dependencies beyond `standard-library-2.3` and `agda-categories`. `VectorIR` / `MLIRBridge` emit MLIR-like pseudocode, and `HEP.Stats.Model` is an abstract specification (not yet lowered to real MLIR). Wiring up the concrete `agda-mlir`, `agda-reals`, `agda-jet`, and `qbs` adapter packages is the next phase—see [`docs/roadmap.md`](docs/roadmap.md).
+> **Current status:** All four submodule pillars are wired into the module hierarchy (`HEP.MLIR.*`, `HEP.Reals.*`, `HEP.Jet.*`, `HEP.QBS.*`) under `deps/` with a repo-local [`libraries`](libraries) manifest. `HEP.MLIR.*` lowers both `HEP.DSL.Analysis.Expr` and `HEP.Stats.Model.profileNLL` verbatim through `agda-mlir`'s `Codegen.Functor.emit` + `Codegen.Emit.render`. See [`docs/roadmap.md`](docs/roadmap.md) for deeper integrations (`AD.Full` gradients, concrete `agda-jet` algorithm instances, and `qbs` distributions).
 
 It is inspired by [`haskell-atlas`](..) and replaces dynamic hash-map monad transformer stacks (`MaybeT (WriterT SF (Variation (StrictMap T.Text)))`) with statically indexed families, `Selective` branching, Moore-machine folds, and **backends modeled as algebras** (catamorphisms out of a deep-embedded DSL).
 
@@ -56,6 +56,14 @@ agda --library-file="$HOME/.agda/libraries" -i src -i test -i exe exe/Main.agda
 | [`src/HEP/Physics/Kinematics.agda`](src/HEP/Physics/Kinematics.agda) | Ring-parameterized `LVec`, `mass2`, `pt2`, `invMass2`, `deltaR2` |
 | [`src/HEP/Physics/IRCSafety.agda`](src/HEP/Physics/IRCSafety.agda) | Abstract IRC-safety certificate interface & `composeIRC` (`agda-jet` seam) |
 | [`src/HEP/Stats/Model.agda`](src/HEP/Stats/Model.agda) | `StatTemplate`, `linearTemplate`, `profileNLL`, and `InfoMetrics` (`qbs` / AD seam) |
+| [`src/HEP/MLIR/Sig.agda`](src/HEP/MLIR/Sig.agda) | `ΣHEP : Sig` and `printHEP` plugged into `deps/agda-mlir` |
+| [`src/HEP/MLIR/LowerAnalysis.agda`](src/HEP/MLIR/LowerAnalysis.agda) | Lowers `Expr` to `Free ΣHEP` → real SSA MLIR via `agda-mlir` |
+| [`src/HEP/MLIR/LowerStats.agda`](src/HEP/MLIR/LowerStats.agda) | Lowers `profileNLL` verbatim to `Free ΣHEP` → real SSA MLIR via `agda-mlir` |
+| [`src/HEP/Reals/Kinematics.agda`](src/HEP/Reals/Kinematics.agda) | `OrderedHeytingField` (`deps/agda-reals`) → `RingOps` / constructive `LVec` |
+| [`src/HEP/Jet/Adapter.agda`](src/HEP/Jet/Adapter.agda) | Packages `(collinearSafe × infraredSafe)` (`deps/agda-jet` shape) into `IRCSafeAlg` |
+| [`src/HEP/QBS/Adapter.agda`](src/HEP/QBS/Adapter.agda) | `QBSStatsKernel` seam connecting `deps/qbs` to `profileNLL` & KL |
+| [`test/MLIRTests.agda`](test/MLIRTests.agda) | Verifies real `agda-mlir` lowering (`--without-K --safe`) |
+| [`test/PillarTests.agda`](test/PillarTests.agda) | Verifies `HEP.Reals.*`, `HEP.Jet.*`, and `HEP.QBS.*` (`--without-K --safe`) |
 | [`exe/Main.agda`](exe/Main.agda) | Demo printing a static report and lowered kernel |
 | [`test/Tests.agda`](test/Tests.agda) | `refl`-checked proofs and unit tests |
 | [`Agda.md`](Agda.md) | Original design review and roadmap notes |
