@@ -11,11 +11,11 @@
 module HEP.MLIR.LowerAnalysis where
 
 open import Data.Bool.Base using (Bool; true; if_then_else_)
-open import Data.List.Base using (List; []; _∷_) renaming (map to mapˡ; _++_ to _++ˡ_)
+open import Data.List.Base using (List; []; _∷_; concat; length; upTo) renaming (map to mapˡ; _++_ to _++ˡ_)
 open import Data.Maybe.Base using (Maybe; just; nothing)
 open import Data.Nat.Base using (ℕ; zero; suc)
 open import Data.Nat.Show using (show)
-open import Data.Product.Base using (_,_)
+open import Data.Product.Base using (_×_; _,_)
 open import Data.Rational.Base using (_≤ᵇ_)
 open import Data.String.Base using (String; _++_; unlines)
 open import Function.Base using (case_of_)
@@ -27,6 +27,7 @@ open import HEP.DSL.Types
 open import HEP.DSL.Analysis using (Expr; Analysis)
 open import HEP.DSL.Algebra using (ExprAlg; foldExpr; AnalysisAlg; foldAnalysis)
 open import HEP.DSL.Variations using (Universe; universes)
+open import HEP.DSL.Dependence using (reaches)
 open import HEP.Backend.Eval using (active)
 open import HEP.Backend.Plan
 open import HEP.MLIR.Sig
@@ -141,8 +142,10 @@ private
           ∘ ⟨ π₂ , ⟨ idxC v , ⟨ idxC h , ⟨ mask ∘ π₁ , ⟨ wgt ∘ π₁ , ⟨ obs ∘ π₁
               , ⟨ f64C (natD bins) , ⟨ f64C lo′ , f64C hi′ ⟩ ⟩ ⟩ ⟩ ⟩ ⟩ ⟩ ⟩
 
-lowerAnalysisAlg : ∀ {Γ} (w : Width) (p : Plan) → AnalysisAlg Γ (KernelM w p)
-lowerAnalysisAlg w p = record
+-- `needed u h`: must histogram `h` be filled in universe `u`?
+lowerAnalysisAlg : ∀ {Γ} (w : Width) (p : Plan) → (Universe → String → Bool)
+                 → AnalysisAlg Γ (KernelM w p)
+lowerAnalysisAlg w p needed = record
   { onEmpty  = λ _ → π₂
   ; onPar    = λ a b ctx → b ctx ∘ ⟨ π₁ , a ctx ⟩
   ; onChan   = λ label body ctx →
@@ -158,10 +161,14 @@ lowerAnalysisAlg w p = record
                  body (record ctx
                    { kWeight = gen (mulF w) ∘ ⟨ kWeight ctx , lowerExpr w (kUniverse ctx) wExpr ⟩ })
   ; onHist1D = λ name x obs ctx →
-                 accum w p
-                   (findVarIdx (kUniverse ctx) (planVars p))
-                   (findHistIdx (joinPath (kChanPath ctx) name) (planHists p))
-                   x (kMask ctx) (kWeight ctx) (lowerExpr w (kUniverse ctx) obs)
+                 let path = joinPath (kChanPath ctx) name
+                 in if needed (kUniverse ctx) path
+                    then accum w p
+                           (findVarIdx (kUniverse ctx) (planVars p))
+                           (findHistIdx path (planHists p))
+                           x (kMask ctx) (kWeight ctx)
+                           (lowerExpr w (kUniverse ctx) obs)
+                    else π₂
   }
   where
     and : IDX ⇒ MaskObj w → IDX ⇒ MaskObj w → IDX ⇒ MaskObj w
@@ -178,9 +185,15 @@ private
     where
       p = planOf a
 
+      -- Slots a variation does not reach are copied from nominal afterwards
+      -- (`emitFinalize`).
+      needed : Universe → String → Bool
+      needed nothing  _ = true
+      needed (just v) h = reaches a v h
+
       inUniverse : Universe → KernelFn p
       inUniverse u =
-        foldAnalysis (lowerAnalysisAlg w p) a
+        foldAnalysis (lowerAnalysisAlg w p needed) a
           (mkKCtx "" u (gen (constB w true) ∘ !) (gen (loadWeight w)))
 
       -- One update per universe, threading the histogram through them. CSE
@@ -226,6 +239,56 @@ emitKernel {Γ} w name a =
              ∷ "  return"
              ∷ "}"
              ∷ [] )
+
+-- `@name(%hist)`: copies the nominal slot into every `(variation, histogram)`
+-- slot the kernels leave empty (`Plan.nominalCopies`). Call it after filling
+-- and merging, before reading `%hist`. It overwrites, so calling it twice, or
+-- merging finalised histograms and calling it again, is harmless.
+emitFinalize : ∀ {Γ} → String → Analysis Γ → String
+emitFinalize name a =
+  let p  = planOf a
+      mr = "memref<" ++ show (nVarSlots p) ++ "x" ++ show (nHistSlots p) ++ "x"
+             ++ show (nBinSlots p) ++ "x3xf64>"
+      copies = nominalCopies a
+  in unlines
+       ( ("func.func @" ++ name ++ "(%hist: " ++ mr
+            ++ ") attributes {llvm.emit_c_interface} {")
+       ∷ "  %zero = arith.constant 0 : index"
+       ∷ "  %one = arith.constant 1 : index"
+       ∷ "  %three = arith.constant 3 : index"
+       ∷ ("  %bins = arith.constant " ++ show (nBinSlots p) ++ " : index")
+       ∷ concat (mapˡ constants (upTo (length copies)) )
+       ++ˡ "  scf.for %b = %zero to %bins step %one {"
+         ∷ "    scf.for %m = %zero to %three step %one {"
+         ∷ concat (mapˡ copy (upTo (length copies)))
+       ++ˡ "    }"
+         ∷ "  }"
+         ∷ "  return"
+         ∷ "}"
+         ∷ [] )
+  where
+    at : ℕ → List (ℕ × ℕ) → ℕ × ℕ
+    at _       []       = 0 , 0
+    at zero    (c ∷ _)  = c
+    at (suc n) (_ ∷ cs) = at n cs
+
+    constants : ℕ → List String
+    constants k =
+      let (v , h) = at k (nominalCopies a)
+      in ("  %v" ++ show k ++ " = arith.constant " ++ show v ++ " : index")
+       ∷ ("  %h" ++ show k ++ " = arith.constant " ++ show h ++ " : index")
+       ∷ []
+
+    copy : ℕ → List String
+    copy k =
+      let p  = planOf a
+          mr = "memref<" ++ show (nVarSlots p) ++ "x" ++ show (nHistSlots p) ++ "x"
+                 ++ show (nBinSlots p) ++ "x3xf64>"
+          x  = "%x" ++ show k
+          h  = "%h" ++ show k
+      in ("      " ++ x ++ " = memref.load %hist[%zero, " ++ h ++ ", %b, %m] : " ++ mr)
+       ∷ ("      memref.store " ++ x ++ ", %hist[%v" ++ show k ++ ", " ++ h ++ ", %b, %m] : " ++ mr)
+       ∷ []
 
 emitAnalysisKernelMLIR : ∀ {Γ} → String → Analysis Γ → String
 emitAnalysisKernelMLIR = emitKernel one

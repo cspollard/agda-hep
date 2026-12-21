@@ -8,7 +8,11 @@
  * Columns follow schema order (hep_col_f64 for num, hep_col_u8 for bool).
  * The kernel adds into `hist`, laid out [vars][hists][bins][3] with the last
  * axis (sumw, sumw2, sumwx). `begin`/`end` count events for a scalar kernel
- * and chunks of B events for a batched one. */
+ * and chunks of B events for a batched one.
+ *
+ * After filling and merging, call the analysis's finalize function
+ *   void _mlir_ciface_<finalize>(hep_hist *hist);
+ * which copies the nominal slot into the variation slots the kernel skips. */
 #ifndef HEP_RT_H
 #define HEP_RT_H
 

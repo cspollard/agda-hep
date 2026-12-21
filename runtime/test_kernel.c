@@ -17,6 +17,13 @@ KERNEL(demo_scalar);
 KERNEL(demo_batch);
 KERNEL(edge_scalar);
 KERNEL(edge_batch);
+KERNEL(split_scalar);
+KERNEL(split_batch);
+void _mlir_ciface_demo_finalize(hep_hist *hist);
+void _mlir_ciface_edge_finalize(hep_hist *hist);
+void _mlir_ciface_split_finalize(hep_hist *hist);
+
+typedef void finalizer(hep_hist *);
 
 typedef void kernel(hep_col_f64 *, hep_col_f64 *, hep_col_u8 *, hep_col_u8 *,
                     hep_col_f64 *, int64_t, int64_t, hep_hist *);
@@ -41,9 +48,26 @@ static int compare(const char *name, const double *got, const double *want,
   return bad != 0;
 }
 
+/* The kernels must leave the slots listed in `nominalCopies` empty, and
+ * `finalize` must fill them. */
+static int finish(const char *label, finalizer *finalize, hep_hist *h,
+                  const double *got, const double *want, size_t cells,
+                  int copies) {
+  size_t differ = 0;
+  for (size_t k = 0; k < cells; ++k)
+    differ += fabs(got[k] - want[k]) > 1e-12 * (1.0 + fabs(want[k]));
+  if ((differ != 0) != (copies != 0)) {
+    fprintf(stderr, "FAIL %s: %zu cells differ before finalize, %d slots to copy\n",
+            label, differ, copies);
+    return 1;
+  }
+  finalize(h);
+  return compare(label, got, want, cells);
+}
+
 static int check(const char *name, kernel *scalar, kernel *batch,
-                 const double *want, int64_t vars, int64_t hists,
-                 int64_t bins) {
+                 finalizer *finalize, const double *want, int64_t vars,
+                 int64_t hists, int64_t bins, int copies) {
   hep_col_f64 pt = hep_f64(ev_pt, N_EVENTS), nj = hep_f64(ev_njets, N_EVENTS),
               w = hep_f64(ev_weight, N_EVENTS);
   hep_col_u8 tr = hep_u8(ev_pass_trig, N_EVENTS),
@@ -56,7 +80,7 @@ static int check(const char *name, kernel *scalar, kernel *batch,
 
   scalar(&pt, &nj, &tr, &br, &w, 0, N_EVENTS, &h);
   snprintf(label, sizeof label, "%s scalar", name);
-  fails += compare(label, got, want, cells);
+  fails += finish(label, finalize, &h, got, want, cells, copies);
 
   /* Whole chunks with the batched kernel, the remainder with the scalar one,
    * accumulating into the same histogram. */
@@ -64,7 +88,7 @@ static int check(const char *name, kernel *scalar, kernel *batch,
   batch(&pt, &nj, &tr, &br, &w, 0, N_EVENTS / 8, &h);
   scalar(&pt, &nj, &tr, &br, &w, N_EVENTS / 8 * 8, N_EVENTS, &h);
   snprintf(label, sizeof label, "%s batch8+tail", name);
-  fails += compare(label, got, want, cells);
+  fails += finish(label, finalize, &h, got, want, cells, copies);
 
   free(got);
   return fails;
@@ -72,9 +96,12 @@ static int check(const char *name, kernel *scalar, kernel *batch,
 
 int main(void) {
   int fails = 0;
-  fails += check("demo", _mlir_ciface_demo_scalar, _mlir_ciface_demo_batch,
-                 demo_expected, DEMO_VARS, DEMO_HISTS, DEMO_BINS);
-  fails += check("edge", _mlir_ciface_edge_scalar, _mlir_ciface_edge_batch,
-                 edge_expected, EDGE_VARS, EDGE_HISTS, EDGE_BINS);
+#define CHECK(name, NAME)                                                   \
+  check(#name, _mlir_ciface_##name##_scalar, _mlir_ciface_##name##_batch,   \
+        _mlir_ciface_##name##_finalize, name##_expected, NAME##_VARS,       \
+        NAME##_HISTS, NAME##_BINS, NAME##_COPIES)
+  fails += CHECK(demo, DEMO);
+  fails += CHECK(edge, EDGE);
+  fails += CHECK(split, SPLIT);
   return fails != 0;
 }

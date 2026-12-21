@@ -10,13 +10,18 @@
 --   * `HEP.Backend.Cutflow`  — cut efficiencies
 --   * `HEP.DSL.Show`         — pretty printer
 --   * `HEP.MLIR.LowerAnalysis` — scalar and batched MLIR kernels
+--
+-- A `ValueAlg` is an algebra that sees expressions only through their values,
+-- which is all that running an analysis on an event needs. What holds of every
+-- such fold under systematic variations is in `HEP.Semantics.Dependence`.
 module HEP.DSL.Algebra where
 
 open import Data.Bool.Base using (Bool)
 open import Data.Nat.Base using (ℕ)
+open import Data.Rational.Base using (ℚ)
 open import Data.String.Base using (String)
 
-open import HEP.DSL.Types using (Schema; BTy; num; bool; Ref; Decimal; Axis)
+open import HEP.DSL.Types using (Schema; BTy; num; bool; ⟦_⟧ᵀ; Ref; Decimal; Axis)
 open import HEP.DSL.Analysis
 
 -- Algebra over typed expressions: a carrier `F τ` for every value type.
@@ -80,3 +85,30 @@ foldAnalysis {Γ} {R} alg = go
     go (branch c t f) = onBranch c (go t) (go f)
     go (withSF k w a) = onSF k w (go a)
     go (hist1D s x e) = onHist1D s x e
+
+-- A fold over an analysis that is told what each expression evaluated to. It
+-- also gets the expression itself, for labels: the syntax is the same under
+-- every variation, so only the value can carry a variation into the result.
+-- State threaded from the root (path, weight, ...) goes in the carrier `S`.
+record ValueAlg (Γ : Schema) (S : Set) : Set where
+  field
+    vEmpty  : S
+    vPar    : S → S → S
+    vChan   : String → S → S
+    vWhen   : Expr Γ bool → Bool → S → S
+    vBranch : Expr Γ bool → Bool → S → S → S
+    vSF     : ℕ → Expr Γ num → ℚ → S → S
+    vHist1D : String → Axis → Expr Γ num → ℚ → S
+
+-- The `AnalysisAlg` it becomes once we know how to evaluate expressions.
+reading : ∀ {Γ S} → ValueAlg Γ S → (∀ {τ} → Expr Γ τ → ⟦ τ ⟧ᵀ) → AnalysisAlg Γ S
+reading φ val = record
+  { onEmpty  = vEmpty
+  ; onPar    = vPar
+  ; onChan   = vChan
+  ; onWhen   = λ c body → vWhen c (val c) body
+  ; onBranch = λ c t f → vBranch c (val c) t f
+  ; onSF     = λ k w body → vSF k w (val w) body
+  ; onHist1D = λ n x e → vHist1D n x e (val e)
+  }
+  where open ValueAlg φ

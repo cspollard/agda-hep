@@ -13,6 +13,7 @@ open import HEP.DSL.Analysis       public
 open import HEP.DSL.Surface        public
 open import HEP.DSL.Algebra        public
 open import HEP.DSL.Variations     public
+open import HEP.DSL.Dependence     public
 open import HEP.DSL.Show           public
 open import HEP.Examples.Toy       public
 open import HEP.Backend.Static     public

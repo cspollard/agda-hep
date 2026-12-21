@@ -27,7 +27,7 @@ Nothing is implemented yet. Intended shape (Audit §10.4), to be designed rather
 
 ## Open items from earlier phases
 
-- **Variations** ([`Semantics.md`](Semantics.md) §1): shifted values must be computed by an expression or read from another column via `varied`; `Cutflow` is nominal only; kernels run the whole analysis once per variation slot, without restricting a slot to the histograms that depend on it; the output is not yet connected to `Stats.Model`'s templates.
+- **Variations** ([`Semantics.md`](Semantics.md) §1): shifted values must be computed by an expression or read from another column via `varied`; kernels skip histograms a variation cannot reach, but still redo the bin computation for weight-only variations; cutflows exist only in Agda, not in kernels; the output is not yet connected to `Stats.Model`'s templates.
 - **Scale-factor invariant.** No theorem connects `Static.hasDuplicateSF` to the evaluator. `HEP.ScaleFactor` (type-level slots) is not used by the DSL.
 - **Flagged analyses are still lowered** (duplicate SF, histogram conflict).
 - **Stats kernels do not link** (`@hep_neg_log_*` is unimplemented). Verified tensor reverse-mode AD through `agda-mlir` (`AD.Full`) is not wired up.

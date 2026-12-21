@@ -14,6 +14,7 @@ import HEP.Category.Moore
 import HEP.Category.Selective
 import HEP.DSL.Algebra
 import HEP.DSL.Analysis
+import HEP.DSL.Dependence
 import HEP.DSL.Equality
 import HEP.DSL.Show
 import HEP.DSL.Surface
@@ -34,6 +35,7 @@ import HEP.Reals.Bishop
 import HEP.Reals.Kinematics
 import HEP.ScaleFactor
 import HEP.Semantics
+import HEP.Semantics.Dependence
 import HEP.Semantics.Laws
 import HEP.Stats.Model
 import HEP.Transform.Optimize

@@ -5,17 +5,19 @@
 -- variation in it. Backends consume this instead of recomputing it.
 module HEP.Backend.Plan where
 
-open import Data.List.Base using (List; []; _∷_; length; foldr)
+open import Data.Bool.Base using (not)
+open import Data.List.Base using (List; []; _∷_; length; foldr; map; concatMap; filterᵇ)
 open import Data.Maybe.Base using (Maybe; just; nothing)
 open import Data.Nat.Base using (ℕ; zero; suc; _⊔_)
 open import Data.Nat.Properties using (_≟_)
-open import Data.Product using (_×_; _,_; proj₂)
+open import Data.Product using (_×_; _,_; proj₁; proj₂)
 open import Data.String.Base using (String)
 import Data.String.Properties as StrP
 open import Relation.Nullary.Decidable.Core using (yes; no)
 
 open import HEP.DSL.Types using (Axis; nBins)
 open import HEP.DSL.Analysis using (Analysis)
+open import HEP.DSL.Dependence using (reaches; selects)
 open import HEP.Backend.Static using (analyze; hists; varIds)
 
 record Plan : Set where
@@ -52,3 +54,30 @@ findVarIdx (just v) xs = suc (go xs)
     go (x ∷ ys) with v ≟ x
     ... | yes _ = 0
     ... | no  _ = suc (go ys)
+
+------------------------------------------------------------------------
+-- What each variation has to recompute
+------------------------------------------------------------------------
+
+-- For every histogram, the variations that can change it.
+histVariations : ∀ {Γ} → Analysis Γ → List (String × List ℕ)
+histVariations a =
+  map (λ h → proj₁ h , filterᵇ (λ v → reaches a v (proj₁ h)) (planVars p))
+      (planHists p)
+  where p = planOf a
+
+-- The variations that can change the cutflow: those some cut or scale factor
+-- depends on. Under any other, the cutflow is the nominal one.
+cutVariations : ∀ {Γ} → Analysis Γ → List ℕ
+cutVariations a = filterᵇ (λ v → selects v a) (planVars (planOf a))
+
+-- Tensor slots `(variation, histogram)` that no variation reaches: they equal
+-- the nominal slot (`HEP.Semantics.Dependence`), so kernels leave them empty
+-- and copy them afterwards.
+nominalCopies : ∀ {Γ} → Analysis Γ → List (ℕ × ℕ)
+nominalCopies a =
+  concatMap (λ v → map (λ h → findVarIdx (just v) (planVars p)
+                             , findHistIdx (proj₁ h) (planHists p))
+                       (filterᵇ (λ h → not (reaches a v (proj₁ h))) (planHists p)))
+            (planVars p)
+  where p = planOf a

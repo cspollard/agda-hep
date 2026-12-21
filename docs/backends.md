@@ -27,7 +27,7 @@ These are checked by `refl` in [`test/Tests.agda`](../test/Tests.agda). They are
 
 `planOf : Analysis Γ → Plan` turns the report into the tensor layout `[nVars × nHists × nBins × 3]` (variation slot 0 is nominal) and the histogram and variation indices. [`StaticProofs`](../src/HEP/Backend/StaticProofs.agda) proves the histogram lookup the lowering uses is in bounds.
 
-The lowering emits one update per variation slot inside the same loop. Which side of each `varied` to take is decided when the kernel is generated, so there is no run-time select, and CSE shares what does not vary. The work per event still grows with the number of variations: nothing yet restricts a slot to the histograms that depend on it.
+The lowering emits one update per variation slot inside the same loop, only for the histograms the variation reaches. Which side of each `varied` to take is decided when the kernel is generated, so there is no run-time select, and CSE shares what does not vary. A variation that does reach a histogram costs a fill of it per event, even if it changes only the weight.
 
 ---
 
@@ -41,7 +41,7 @@ Exact arithmetic lets tests check trigger short-circuiting, fractional scale fac
 
 ## 3. Cutflow & Inefficiency SF Backend (`HEP.Backend.Cutflow`)
 
-`cutflowAlg : AnalysisAlg CutflowM` tracks **both** `passN`/`passW` and `failN`/`failW` at every `when` cut and `branch` condition. Even when an event fails a cut, its accumulated scale-factor weight is preserved in `failW`—closing the inefficiency-SF `TODO`s from `haskell-atlas` (`physObjH` and `collapsePO`). `mergeCutEntry` provides the pointwise monoid merge matching `mergeHist`.
+`cutflowAlg : AnalysisAlg CutflowM` tracks **both** `passN`/`passW` and `failN`/`failW` at every `when` cut and `branch` condition, separately for each variation. Entries (`cutVar`, `cutPath`, `cutName`, counts) come in the order the cuts are written, with zeros where an outer cut failed, so `cutflowStream` can add them up over events. Even when an event fails a cut, its accumulated scale-factor weight is preserved in `failW`—closing the inefficiency-SF `TODO`s from `haskell-atlas` (`physObjH` and `collapsePO`). `mergeCutEntry` provides the pointwise monoid merge matching `mergeHist`.
 
 ---
 
@@ -67,17 +67,25 @@ deadBranchElim-sound : ∀ a vs e → evalUnder vs (deadBranchElim a) e ≡ eval
 
 ### The kernel
 
-`emitAnalysisKernelMLIR name a` (or `emitBatchKernelMLIR B name a`) prints one function:
+`emitAnalysisKernelMLIR name a` (or `emitBatchKernelMLIR B name a`) prints one kernel:
 
 ```
 @name(%col_<name>..., %weight, %begin, %end, %hist: memref<nVars × nHists × nBins × 3>)
 ```
 
+and `emitFinalize name a` prints the function that completes its histograms:
+
+```
+@name(%hist)
+```
+
+**Call finalize after filling and merging, before reading the histograms.** For each variation, the kernel only fills the histograms that variation can change (`Plan.histVariations`); the other slots stay zero until finalize copies the nominal ones into them (`Plan.nominalCopies`). It overwrites, so calling it again is harmless.
+
 It needs no runtime library: binning is inline arithmetic and accumulation is `tensor.extract` / `tensor.insert`, which bufferizes in place. It **adds** into `%hist`, so calls over different ranges merge. Batched kernels use `vector<Bxf64>` for loads, cuts and weights, and accumulate lane by lane; the caller runs the scalar kernel on the tail.
 
 ### Testing
 
-`make rt-test` (needs `mlir-opt`, `mlir-translate` and `clang` from one LLVM release; tested with 23) compiles the kernels and compares every histogram cell with `HEP.Backend.Eval` on about a thousand pseudo-random events, for the demo analysis and one covering the other operators. The expected values are generated from Agda, not copied.
+`make rt-test` (needs `mlir-opt`, `mlir-translate` and `clang` from one LLVM release; tested with 23) compiles the kernels and compares every histogram cell with `HEP.Backend.Eval` on about a thousand pseudo-random events, for the demo analysis, one covering the other operators and one whose variations each reach only some histograms. It also checks that unreached slots are empty before finalize. The expected values are generated from Agda, not copied.
 
 This is differential testing, not verification. The oracle is exact `ℚ` and the kernel is `f64`: test values are multiples of 0.25 so that inputs and bin edges are exact, and sums are compared to a relative `1e-12`. Arbitrary inputs near a bin edge may bin differently.
 

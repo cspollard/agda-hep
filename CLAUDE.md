@@ -28,6 +28,8 @@ make rt-test             # compile kernels with LLVM/MLIR 23 and compare with Ev
 
 - Without K, matching two indexed values (e.g. two `Ref Γ τ`) can fail to unify; compare at different indices and recover equality with UIP on the index (see `HEP.DSL.Equality`).
 - `HEP` (the umbrella) clashes with `IO`: hide `when`, `_>>=_`, `_>>_` as appropriate.
+- A fold that runs over events should be a `ValueAlg` (or be proved equal to one), so the variation guarantees in `HEP.Semantics.Dependence` apply to it.
+- Kernels leave variation slots they do not reach empty; `emitFinalize` fills them. A new backend or harness must call it.
 - MLIR text: a scalar boolean constant is `arith.constant true` with no type. Batched values print as `vector<Bxt>` although their `agda-mlir` object type says `tensor`.
 - Kernels are printed by `emitKernel` using `agda-mlir`'s block printer and CSE, not `Codegen.Prog`, which cannot take function arguments.
 - `runtime/test_kernel.c` and `exe/Emit.agda` hard-code the four columns of `HEP.Examples.Toy`; a new column or schema needs both.

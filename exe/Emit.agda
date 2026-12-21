@@ -1,7 +1,7 @@
 {-# OPTIONS --guardedness #-}
 
 -- Writes what `make rt-test` needs into `_build/rt/`:
---   * `kernels.mlir`: scalar and batched kernels for two analyses,
+--   * `kernels.mlir`: scalar, batched and finalize functions for three analyses,
 --   * `expected.h`:   pseudo-random events and the histograms the reference
 --                     evaluator (`HEP.Backend.Eval`) fills from them.
 -- The C harness `runtime/test_kernel.c` runs the compiled kernels on the same
@@ -12,7 +12,7 @@ open import IO hiding (when)
 open import Data.Bool.Base using (Bool; true; false; if_then_else_)
 open import Data.Integer.Show renaming (show to showℤ)
 open import Data.List.Base
-  using (List; []; _∷_; map; foldl; applyUpTo; concatMap) renaming (_++_ to _++ˡ_)
+  using (List; []; _∷_; map; foldl; applyUpTo; concatMap; length) renaming (_++_ to _++ˡ_)
 open import Data.Nat.Base using (ℕ; zero; suc; _+_; _*_; _∸_; _%_; _/_; _≡ᵇ_)
 open import Data.Nat.Show using (show)
 open import Data.Product.Base using (_×_; _,_; proj₁; proj₂)
@@ -42,6 +42,15 @@ edgeAnalysis =
                                  (# "pt") (lit (dec 3050 1))))
         ∥ channel "b" (hist1D "x" ptAxis (varied 7 (# "pt") (mul (# "pt") (lit (dec 75 2)))))
         ∥ channel "b" (when (ge ptScaled (litN 100)) (hist1D "x" ptAxis (# "pt")))))
+
+-- Variations that each reach only some histograms, so most slots are copied
+-- from nominal. `c/njets` is filled twice and only one fill depends on 3.
+splitAnalysis : Analysis Toy
+splitAnalysis =
+    channel "a" (hist1D "pt" ptAxis ptScaled)
+  ∥ channel "b" (withSF 0 (varied 2 (litN 2) (litN 3)) ptH)
+  ∥ channel "c" (when (varied 3 (# "pass_trig") (# "is_barrel")) nJetsH)
+  ∥ channel "c" nJetsH
 
 ------------------------------------------------------------------------
 -- Pseudo-random events. All values are multiples of 0.25, so exact in f64,
@@ -129,6 +138,7 @@ private
     in "#define " ++ name ++ "_VARS " ++ show (nVarSlots p) ++ "\n"
     ++ "#define " ++ name ++ "_HISTS " ++ show (nHistSlots p) ++ "\n"
     ++ "#define " ++ name ++ "_BINS " ++ show (nBinSlots p) ++ "\n"
+    ++ "#define " ++ name ++ "_COPIES " ++ show (length (nominalCopies a)) ++ "\n"
 
   header : String
   header =
@@ -146,6 +156,8 @@ private
     ++ cArray "double" "demo_expected" (map cNum (reference demoAnalysis es))
     ++ cShape "EDGE" edgeAnalysis
     ++ cArray "double" "edge_expected" (map cNum (reference edgeAnalysis es))
+    ++ cShape "SPLIT" splitAnalysis
+    ++ cArray "double" "split_expected" (map cNum (reference splitAnalysis es))
 
   kernels : String
   kernels =
@@ -153,6 +165,11 @@ private
     ++ emitBatchKernelMLIR 8 "demo_batch" demoAnalysis
     ++ emitAnalysisKernelMLIR "edge_scalar" edgeAnalysis
     ++ emitBatchKernelMLIR 8 "edge_batch" edgeAnalysis
+    ++ emitAnalysisKernelMLIR "split_scalar" splitAnalysis
+    ++ emitBatchKernelMLIR 8 "split_batch" splitAnalysis
+    ++ emitFinalize "demo_finalize" demoAnalysis
+    ++ emitFinalize "edge_finalize" edgeAnalysis
+    ++ emitFinalize "split_finalize" splitAnalysis
 
 main : Main
 main = run do

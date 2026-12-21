@@ -24,6 +24,10 @@ private
   showNats (x ∷ []) = show x
   showNats (x ∷ xs) = show x ++ ", " ++ showNats xs
 
+  showDeps : List (String × List ℕ) → String
+  showDeps []             = ""
+  showDeps ((h , vs) ∷ xs) = "  - " ++ h ++ ": [" ++ showNats vs ++ "]\n" ++ showDeps xs
+
   showBool : Bool → String
   showBool true  = "true"
   showBool false = "false"
@@ -35,6 +39,8 @@ main = run do
   putStrLn ("Histograms:\n" ++ showHists (hists rep))
   putStrLn ("SF slots used: [" ++ showNats (sfSlots rep) ++ "]")
   putStrLn ("Variation IDs: [" ++ showNats (varIds rep) ++ "]")
+  putStrLn ("Variations reaching each histogram:\n" ++ showDeps (histVariations demoAnalysis))
+  putStrLn ("Variations reaching the cutflow: [" ++ showNats (cutVariations demoAnalysis) ++ "]")
   putStrLn ("Duplicate SF detected: " ++ showBool (hasDuplicateSF rep))
   putStrLn ""
   putStrLn "=== Analysis ==="

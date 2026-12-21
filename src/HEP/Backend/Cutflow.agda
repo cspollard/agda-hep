@@ -5,13 +5,17 @@
 -- Closes the `TODO`s in `haskell-atlas` (`src/Atlas/Histogramming.hs` and
 -- `src/Atlas/PhysObj.hs`) where failing a cut dropped inefficiency scale
 -- factors. Every `when` / `branch` records BOTH `passW` and `failW` (plus
--- unweighted `passN` / `failN` counts), making cutflow efficiencies exact and
--- composable via a pointwise commutative monoid. Cutflows are NOMINAL only:
--- every `varied` takes its nominal value.
+-- unweighted `passN` / `failN` counts).
+--
+-- There is one cutflow per variation, as for histograms. Every event yields the
+-- same list of entries, one per cut in the analysis and in the order written
+-- (all zero where an outer cut was not passed), so cutflows of different events
+-- merge entry by entry and different variations can be compared line by line.
 module HEP.Backend.Cutflow where
 
-open import Data.Bool.Base using (Bool; true; false; if_then_else_)
-open import Data.List.Base using (List; []; _∷_; _++_)
+open import Data.Bool.Base using (Bool; true; false; _∧_; not; if_then_else_)
+open import Data.List.Base
+  using (List; []; _∷_; _++_; map; concatMap; foldl; zipWith; filterᵇ)
 open import Data.Maybe.Base using (nothing)
 open import Data.Nat.Base as ℕ using (ℕ)
 open import Data.Rational.Base using (ℚ; 0ℚ; _+_; _*_)
@@ -20,13 +24,17 @@ open import Data.String.Base using (String)
 open import HEP.DSL.Types using (Schema; Event; Row; row; weight; joinPath)
 open import HEP.DSL.Analysis using (Analysis)
 open import HEP.DSL.Algebra using (AnalysisAlg; foldAnalysis)
+open import HEP.DSL.Show using (showExpr)
+open import HEP.DSL.Variations using (Universe; universes; variations)
 open import HEP.Backend.Eval using (evalExpr)
 
--- Pass/fail weighted and unweighted counts at a cut or channel.
+-- Pass/fail weighted and unweighted counts at one cut, in one universe.
 record CutEntry : Set where
   constructor mkCutEntry
   field
-    cutPath : String
+    cutVar  : Universe
+    cutPath : String    -- channel path
+    cutName : String    -- the condition, as printed by `showExpr`
     passN   : ℕ
     failN   : ℕ
     passW   : ℚ
@@ -34,30 +42,42 @@ record CutEntry : Set where
 
 open CutEntry public
 
--- Context carried through cutflow evaluation: (row, channel path, weight).
+-- Context carried through cutflow evaluation.
 record CutCtx (Γ : Schema) : Set where
   constructor mkCutCtx
   field
-    cRow    : Row Γ
-    cPath   : String
-    cWeight : ℚ
+    cRow     : Row Γ
+    cPath    : String
+    cWeight  : ℚ
+    cVar     : Universe
+    cReached : Bool      -- did the event pass every enclosing cut?
 
 open CutCtx public
 
 CutflowM : Schema → Set
 CutflowM Γ = CutCtx Γ → List CutEntry
 
+-- The line one event contributes at one cut: it counts only if every enclosing
+-- cut was passed (`reached`), and then as a pass or a fail.
+cutEntry : Universe → String → String → ℚ → Bool → Bool → CutEntry
+cutEntry u path name w reached p =
+  if reached
+  then (if p then mkCutEntry u path name 1 0 w 0ℚ else mkCutEntry u path name 0 1 0ℚ w)
+  else mkCutEntry u path name 0 0 0ℚ 0ℚ
+
 private
-  cutEntry : String → Bool → ℚ → CutEntry
-  cutEntry path p w =
-    if p then mkCutEntry path 1 0 w 0ℚ else mkCutEntry path 0 1 0ℚ w
+  entryAt : ∀ {Γ} → CutCtx Γ → String → Bool → CutEntry
+  entryAt ctx name =
+    cutEntry (cVar ctx) (cPath ctx) name (cWeight ctx) (cReached ctx)
+
+  below : ∀ {Γ} → Bool → CutCtx Γ → CutCtx Γ
+  below p ctx = record ctx { cReached = cReached ctx ∧ p }
 
 -- Cutflow backend algebra:
---   * `onBranch` records the condition's pass/fail like `onWhen` (pass = the
---     then-arm was taken) and then descends into the selected arm.
---   * `onWhen` records (pass=1, fail=0, passW=w, failW=0) when the cut passes,
---     and (pass=0, fail=1, passW=0, failW=w) when the cut fails — preserving
---     the accumulated SF weight `w` even on failure!
+--   * `onWhen` records pass or fail, preserving the accumulated SF weight even
+--     on failure, then visits the body (which counts only if the cut passed).
+--   * `onBranch` records its condition likewise (pass = the then-arm) and
+--     visits both arms.
 --   * `onSF` updates the running weight before descending into children.
 cutflowAlg : ∀ {Γ} → AnalysisAlg Γ (CutflowM Γ)
 cutflowAlg = record
@@ -66,27 +86,41 @@ cutflowAlg = record
   ; onChan   = λ label body ctx →
                  body (record ctx { cPath = joinPath (cPath ctx) label })
   ; onWhen   = λ cond body ctx →
-                 let p = evalExpr nothing (cRow ctx) cond
-                 in cutEntry (cPath ctx) p (cWeight ctx)
-                      ∷ (if p then body ctx else [])
+                 let p = evalExpr (cVar ctx) (cRow ctx) cond
+                 in entryAt ctx (showExpr cond) p ∷ body (below p ctx)
   ; onBranch = λ cond t f ctx →
-                 let p = evalExpr nothing (cRow ctx) cond
-                 in cutEntry (cPath ctx) p (cWeight ctx)
-                      ∷ (if p then t ctx else f ctx)
+                 let p = evalExpr (cVar ctx) (cRow ctx) cond
+                 in entryAt ctx (showExpr cond) p
+                      ∷ (t (below p ctx) ++ f (below (not p) ctx))
   ; onSF     = λ _ wExpr body ctx →
-                 body (record ctx { cWeight = cWeight ctx * evalExpr nothing (cRow ctx) wExpr })
+                 body (record ctx
+                   { cWeight = cWeight ctx * evalExpr (cVar ctx) (cRow ctx) wExpr })
   ; onHist1D = λ _ _ _ _ → []
   }
 
-evalCutflow : ∀ {Γ} → Analysis Γ → Event Γ → List CutEntry
-evalCutflow a e = foldAnalysis cutflowAlg a (mkCutCtx (row e) "" (weight e))
+-- One event, under each universe in `universes vs`.
+cutflowUnder : ∀ {Γ} → List ℕ → Analysis Γ → Event Γ → List CutEntry
+cutflowUnder vs a e =
+  concatMap (λ u → foldAnalysis cutflowAlg a (mkCutCtx (row e) "" (weight e) u true))
+            (universes vs)
 
--- Merge two aligned cutflow entries pointwise (same associative-commutative
--- monoid pattern as `mergeHist` / `hadd`).
+evalCutflow : ∀ {Γ} → Analysis Γ → Event Γ → List CutEntry
+evalCutflow a = cutflowUnder (variations a) a
+
+-- Merge two entries for the same cut (same associative-commutative monoid
+-- pattern as `mergeHist` / `hadd`).
 mergeCutEntry : CutEntry → CutEntry → CutEntry
 mergeCutEntry a b = mkCutEntry
+  (cutVar a)
   (cutPath a)
+  (cutName a)
   (passN a ℕ.+ passN b)
   (failN a ℕ.+ failN b)
   (passW a + passW b)
   (failW a + failW b)
+
+-- The cutflow of a stream of events (no events: no entries).
+cutflowStream : ∀ {Γ} → Analysis Γ → List (Event Γ) → List CutEntry
+cutflowStream a []       = []
+cutflowStream a (e ∷ es) =
+  foldl (λ t e′ → zipWith mergeCutEntry t (evalCutflow a e′)) (evalCutflow a e) es

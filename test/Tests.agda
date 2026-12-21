@@ -195,6 +195,31 @@ _ = refl
 _ : nBinSlots (planOf demoAnalysis) ≡ 30
 _ = refl
 
+-- Which variations can change which histograms, read off the syntax.
+separate : Analysis Toy
+separate =
+    channel "a" (hist1D "pt" ptAxis ptScaled)
+  ∥ channel "b" (withSF 0 (varied 2 (litN 2) (litN 3)) ptH)
+  ∥ channel "c" (when (varied 3 (# "pass_trig") (# "is_barrel")) nJetsH)
+
+_ : histVariations separate
+  ≡ ("c/njets" , 3 ∷ []) ∷ ("b/pt" , 2 ∷ []) ∷ ("a/pt" , 1 ∷ []) ∷ []
+_ = refl
+
+_ : length (nominalCopies separate) ≡ 6
+_ = refl
+
+-- The cutflow sees cuts and weights, not observables: variation 1 only shifts
+-- an observable.
+_ : cutVariations separate ≡ 2 ∷ 3 ∷ []
+_ = refl
+
+-- The shifted side of one variation never runs under another, so a `varied`
+-- nested there reaches nothing.
+_ : reaches {Toy} (hist1D "x" ptAxis (varied 4 (# "pt") (varied 2 (litN 0) (litN 1)))) 2 "x"
+  ≡ false
+_ = refl
+
 ------------------------------------------------------------------------
 -- 5. Reference evaluation oracle tests
 ------------------------------------------------------------------------
@@ -313,18 +338,35 @@ sfThenCut : Analysis Toy
 sfThenCut = withSF 0 (litN 3) (channelWithCut "sr" (# "pass_trig") ptH)
 
 _ : evalCutflow sfThenCut evtFailTrig
-  ≡ mkCutEntry "sr" 0 1 (q 0) (q 3) ∷ []
+  ≡ mkCutEntry nothing "sr" "pass_trig" 0 1 (q 0) (q 3) ∷ []
 _ = refl
 
 _ : evalCutflow sfThenCut evtBarrel
-  ≡ mkCutEntry "sr" 1 0 (q 3) (q 0) ∷ []
+  ≡ mkCutEntry nothing "sr" "pass_trig" 1 0 (q 3) (q 0) ∷ []
 _ = refl
 
 -- `branch` records its condition too, so the failing arm's weight is kept.
 branchCut : Analysis Toy
 branchCut = withSF 0 (litN 3) (channel "b" (branch (# "is_barrel") ptH ptH))
 
-_ : evalCutflow branchCut evtBarrel ≡ mkCutEntry "b" 1 0 (q 3) (q 0) ∷ []
+_ : evalCutflow branchCut evtBarrel
+  ≡ mkCutEntry nothing "b" "is_barrel" 1 0 (q 3) (q 0) ∷ []
+_ = refl
+
+-- Cutflows per variation. Variation 1 raises the SF and lowers the threshold.
+-- Cuts that are never reached still have a (zero) line, so events line up.
+variedCuts : Analysis Toy
+variedCuts =
+  withSF 0 (varied 1 (litN 1) (litN 2))
+    (when (ge (# "pt") (varied 1 (litN 50) (litN 30)))
+      (when (# "is_barrel") ptH))
+
+_ : cutflowStream variedCuts (evtBarrel ∷ evtEndcap ∷ [])
+  ≡ mkCutEntry nothing  "" "(pt >= vary[1](50.0 -> 30.0))" 1 1 (q 2) (q 1)
+  ∷ mkCutEntry nothing  "" "is_barrel" 0 1 (q 0) (q 2)
+  ∷ mkCutEntry (just 1) "" "(pt >= vary[1](50.0 -> 30.0))" 2 0 (q 6) (q 0)
+  ∷ mkCutEntry (just 1) "" "is_barrel" 1 1 (q 2) (q 4)
+  ∷ []
 _ = refl
 
 -- Dead-branch elimination simplifies `when (litB false)` to `empty`

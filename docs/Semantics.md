@@ -27,7 +27,31 @@ evalUnder vs a e = concatMap (λ u → ⟦ a ⟧ (… u)) (nothing ∷ map just 
 evalEvent a      = evalUnder (variations a) a
 ```
 
-So every histogram has a complete copy per variation, and a shift in a cut moves events in or out of that copy only. Variations are not combined with each other: there is no universe with two active at once, and the inner `varied u` in the shifted side of `varied v` (with `u ≠ v`) never takes effect. An up/down pair is two ids. `Cutflow` is nominal only.
+So every histogram has a complete copy per variation, and a shift in a cut moves events in or out of that copy only. Variations are not combined with each other: there is no universe with two active at once, and the inner `varied u` in the shifted side of `varied v` (with `u ≠ v`) never takes effect. An up/down pair is two ids.
+
+### What a variation can change
+
+A fold over an analysis is **well-behaved** if it learns about an event only from the values of the expressions. `HEP.DSL.Algebra.ValueAlg` is that interface: each cut, scale factor and observable is handed to the fold already evaluated, together with its syntax (for labels), which is the same under every variation. State threaded from the root, such as the path and weight, goes in the carrier.
+
+Two tests are read off the syntax (`HEP.DSL.Dependence`): `selects v a`, whether a cut or scale factor depends on `v`, and `observes v a`, whether an observable does; `mentions v a` is either. For **every** `ValueAlg` `φ` (`HEP.Semantics.Dependence`):
+
+| Theorem | Hypothesis | Conclusion |
+|---|---|---|
+| `run-unmentioned` | `mentions v a ≡ false` | folding under `v` gives the nominal result |
+| `run-unselected` | `selects v a ≡ false`, and `φ` ignores observable values (`Blind φ`) | the same |
+
+Both of the repository's event folds are instances, up to the variation tag each puts on its output (`eval-is-fold`, `cutflow-is-fold`), so:
+
+- **Histograms.** `slice h "" a` is the part of `a` that fills `h`, and `fills-slice` says it alone determines `h`. `reaches a v h` is `mentions v` of that slice, and `unreached-is-nominal` says an unreached copy equals nominal, fill for fill.
+- **Cutflows.** They ignore observables, so `cutflow-unselected` says a variation that no cut or scale factor depends on leaves the cutflow nominal. `HEP.Backend.Plan.cutVariations` lists the others.
+
+A new fold gets the same guarantees by being written as a `ValueAlg`, or by proving it equal to one. A syntactic fold (printing, the static audit, lowering) never sees an event, so these statements do not apply to it.
+
+The tests are sufficient, not necessary: a `v`-dependent expression whose value happens not to change (`varied v x x`) still counts. A variation the analysis never mentions passes them. Kernels use `reaches` to skip work ([`backends.md`](backends.md)); the evaluator does not, and remains the specification.
+
+### Cutflows
+
+`HEP.Backend.Cutflow` keeps one cutflow per variation. Each event yields the same cuts in the order written, with zero counts where an outer cut failed. `cutflow-aligned` proves that the list of cuts does not depend on the event, weight or variation, so `cutflowStream` may merge entry by entry.
 
 A stream of events is evaluated event by event. `evalStream-++` says splitting the input splits the output, which is why chunked and tail execution are correct, and `evalMoore-correct` presents the analysis as a single-pass Moore machine.
 
@@ -72,7 +96,7 @@ Laws and proofs are over exact `ℚ`. Compiled kernels use `f64` with no fast-ma
 
 ## 6. Open points
 
-- **Variations.** It is not proved that a variation an analysis never mentions fills the same as nominal, or that `share` and `fuseCuts` keep the set of variations.
+- **Variations.** It is not proved that `share` and `fuseCuts` keep the set of variations. The theorems above cover folds that run over events; that the lowering skips and copies the right slots is only tested (`make rt-test`).
 - **Scale-factor invariant.** `Static` flags nesting the same slot, but there is no theorem connecting that flag to the evaluator.
 - **No completeness claim** for the laws: they are sound, not an axiomatisation of `≋`.
 - The static report of a rewritten analysis has not been proved equal to the original's.
