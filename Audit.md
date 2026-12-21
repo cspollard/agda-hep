@@ -24,9 +24,9 @@ Recommended order of work is in §9.
 
 ---
 
-## Status (Phases A and B complete)
+## Status (Phases A–C complete)
 
-Phases A and B (§10.6) are done. §1–§8 below describe the code as it was audited. State of each item:
+Phases A–C (§10.6) are done. §1–§8 below describe the code as it was audited. State of each item:
 
 | Item | Status |
 |---|---|
@@ -52,7 +52,9 @@ Phases A and B (§10.6) are done. §1–§8 below describe the code as it was au
 | §7 `emit` target, test split by module, `clean` of nested `_build`, trimming unused `qbs` submodule | Open. |
 | §4 proofs/tests gaps, §5 `docs/Semantics.md`, §3 module restructure, §8 stubs | Open (Phases B–F). |
 
-Next: Phase C (streaming denotation and the equational theory).
+Phase C (§10.1): denotation, `≋`, the laws and proof-carrying `share` / `fuseCuts` are in `HEP.Semantics*` and `docs/Semantics.md`. Still open there: variation semantics, an SF-invariant theorem, and §2.6 (`Selective` and `Fold` are still unused by the pipeline).
+
+Next: Phase D (jagged collections).
 
 ---
 

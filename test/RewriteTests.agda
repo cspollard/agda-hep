@@ -1,0 +1,49 @@
+{-# OPTIONS --without-K --safe #-}
+
+-- The proven rewrites of `HEP.Transform.Rewrite` on concrete analyses.
+module RewriteTests where
+
+open import Data.List.Base using (List; []; _∷_)
+open import Data.String.Base using (String)
+open import Relation.Binary.PropositionalEquality using (_≡_; refl)
+
+open import HEP.DSL.Analysis
+open import HEP.Backend.Eval using (FillRecord; evalStream)
+open import HEP.Examples.Toy
+open import HEP.Semantics
+open import HEP.Transform.Rewrite
+
+-- Two channels declared separately, as `channelsWithLabels`-style code and
+-- copy-paste tend to produce, with the same selection and scale factor.
+verbose : Analysis Toy
+verbose =
+    channel "sr" (when (# "pass_trig") (withSF 0 (litN 2) ptH))
+  ∥ channel "cr" ptH
+  ∥ channel "sr" (when (# "pass_trig") (withSF 0 (litN 2) nJetsH))
+
+_ : result (share verbose)
+  ≡ ( channel "cr" ptH
+    ∥ channel "sr" (when (# "pass_trig") (withSF 0 (litN 2) (ptH ∥ nJetsH))) )
+_ = refl
+
+_ : trace (share verbose)
+  ≡ "share channel sr" ∷ "share cut pass_trig" ∷ "share sf 0 2.0" ∷ []
+_ = refl
+
+-- Different weights must NOT be shared.
+distinct : Analysis Toy
+distinct = withSF 0 (litN 2) ptH ∥ withSF 0 (litN 3) nJetsH
+
+_ : result (share distinct) ≡ distinct
+_ = refl
+
+nested : Analysis Toy
+nested = when (# "pass_trig") (when (# "is_barrel") ptH)
+
+_ : result (optimise nested) ≡ when (andB (# "pass_trig") (# "is_barrel")) ptH
+_ = refl
+
+-- The guarantee comes with the rewrite: any histogram content is unchanged.
+_ : ∀ f es → observe f (evalStream verbose es)
+           ≡ observe f (evalStream (result (share verbose)) es)
+_ = ≋-observe (proof (share verbose))

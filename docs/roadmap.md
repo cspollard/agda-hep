@@ -17,8 +17,8 @@
 |---|---|---|
 | A | Fix build and the correctness items, commit, CI | ✅ Done |
 | B | Typed column schema + single `Expr`; axes in the AST; one shared `Plan`; collapse `VectorIR`/`MLIRBridge`/`Lower*` duplication | ✅ Done |
-| C | Moore/streaming denotation, proven equational laws for `Analysis`, rewrites with a trace printer; write `docs/Semantics.md` | ⬜ Next |
-| D | Jagged collections with laws and lowering | ⬜ |
+| C | Moore/streaming denotation, proven equational laws for `Analysis`, rewrites with a trace printer; write [`docs/Semantics.md`](Semantics.md) | ✅ Done (open points in §6 there) |
+| D | Jagged collections with laws and lowering | ⬜ Next |
 | E | Reducer generalisation (`collect` feature tensors for SBI), then differentiable semantics | ⬜ |
 | F | Connect stats (`StatTemplate`) and, if needed, reals/IRC refinement | ⬜ |
 

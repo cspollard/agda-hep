@@ -29,6 +29,7 @@ Per-module detail lives in the rendered HTML (`make html`); this is only the lay
 | DSL | `HEP/DSL/*` | Column schemas, the typed `Expr` / `Analysis` AST, surface combinators, algebras, pretty printer. |
 | Backends | `HEP/Backend/*`, `HEP/Transform/*` | `Static` (+ proofs), `Plan` (tensor layout), `Eval` oracle, `Cutflow`, `Optimize` (proved `deadBranchElim`). |
 | Examples | `HEP/Examples/*` | The toy four-column schema and demo analysis. |
+| Semantics | `HEP/Semantics*`, `HEP/Transform/Rewrite` | Equivalence of analyses, proven laws, and proof-carrying rewrites (see `docs/Semantics.md`). |
 | MLIR lowering | `HEP/MLIR/*`, `runtime/` | Lowerings through `agda-mlir`, stats AD, the kernels' C header and differential test. |
 | Physics / stats | `HEP/Physics/*`, `HEP/Stats/*`, `HEP/Reals/*`, `HEP/Jet/*` | Kinematics, IRC-safety interface, `profileNLL`; adapters to `agda-reals` and `agda-jet`. |
 | Interface stubs | `HEP/QBS/Adapter` | `QBSStatsKernel` record only; nothing from `qbs` is imported yet. |
@@ -69,6 +70,7 @@ agda --library-file=libraries -i src -i test -i exe test/Tests.agda
 - [Foundations: Variations, Scale Factors & Selective Functors](docs/foundations.md)
 - [Streaming Folds: Moore Machines & Dense Histograms](docs/moore-and-histograms.md)
 - [DSL & Backend Algebras](docs/dsl-and-algebras.md)
+- [Semantics & Equational Theory](docs/Semantics.md)
 - [Backends: Static, Eval, Cutflow & MLIR](docs/backends.md)
 - [Vectorized Analysis & Histogram Filling Plan (`TensorPlan.md`)](docs/TensorPlan.md)
 - [Domain Physics: Kinematics & IRC Safety](docs/physics.md)
