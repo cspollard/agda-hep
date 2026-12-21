@@ -21,3 +21,4 @@ open import HEP.Backend.MLIRBridge public
 open import HEP.Transform.Optimize public hiding (mkSF)
 open import HEP.Physics.Kinematics public
 open import HEP.Physics.IRCSafety  public
+open import HEP.Stats.Model        public

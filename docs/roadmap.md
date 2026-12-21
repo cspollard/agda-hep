@@ -53,9 +53,28 @@
 3. ⬜ Next: add adapter modules instantiating `RingOps` with `agda-reals` (plus `sqrt`/`log` for `eta`, `phi`, `mass`, `deltaR`) and `IRCSafeAlg` with `agda-jet` ($e^+e^-$ $k_t$, hadron $k_t$, C/A, anti-$k_t$).
 4. ⬜ Evaluate internal categorical logic DSLs in `agda-reals` for constructive cut/predicate specifications.
 
-### Phase 4 — Statistical Inference: `qbs` + `agda-MLIR` AD
-1. Interpret completed dense `Hist` + `Variation` tensors in `qbs` as statistical models (Poisson likelihoods, nuisance parameters, unbiased estimators, entropy/KL divergence for binning and observable sensitivity).
-2. Express likelihoods in `agda-MLIR` to get **reverse-mode AD gradients** with respect to nuisance parameters and physics parameters of interest for free.
+### Phase 4 — Statistical Inference: `qbs` + `agda-MLIR` AD *(In Progress — Core Interfaces Complete)*
+1. ✅ Added **`HEP.Stats.Model`** (`src/HEP/Stats/Model.agda`) with `StatTemplate`, `NuisanceParams`, `linearTemplate`, `LikelihoodOps`, `profileNLL`, and `InfoMetrics`.
+2. ⬜ Next: add adapter modules instantiating `LikelihoodOps` and `InfoMetrics` with `qbs` (Bayesian/frequentist inference, entropy/KL sensitivity) and lowering `profileNLL` to `agda-MLIR` for reverse-mode AD gradients w.r.t. `(μ, θ)`.
+
+---
+
+## Next Steps: Adapter Packages Plan
+
+Keep `agda-hep` core untouched (`standard-library-2.3` + `agda-categories`, `--without-K --safe`) and add thin adapter packages in order of local availability and payoff:
+
+1. **`agda-hep-mlir/`** *(first — `agda-MLIR` is already local at `<local-path>`)*
+   - Depends on: `agda-hep`, `agda-mlir` (which brings in `agda-reals`).
+   - Add `HEP.MLIR.Sig` defining `Σ_HEP : Sig` (4-vector ops, histogram bin accum, SF multiplies, Poisson/Gauss ops).
+   - Add `HEP.MLIR.LowerAnalysis` implementing `AnalysisAlg` → `Syntax.Prog Σ_HEP` (sizing output tensors from `StaticReport`) and emitting real MLIR via `Codegen.Prog`.
+   - Add `HEP.MLIR.LowerStats` lowering `linearTemplate` and `profileNLL` into `agda-mlir`'s `Syntax.Free` / `AD` so reverse-mode AD yields exact gradients w.r.t. `(μ, θ)`.
+2. **`agda-hep-reals/`** *(clone `https://github.com/cspollard/agda-reals.git` or reuse `agda-mlir`'s copy)*
+   - Instantiate `HEP.Physics.Kinematics.RingOps` with constructive reals (plus `sqrt`/`log` for `eta`, `phi`, `mass`, `deltaR`).
+   - Evaluate any internal logic DSLs from `agda-reals` as cut/predicate specifications.
+3. **`agda-hep-jet/`** *(clone `https://github.com/cspollard/agda-jet.git`)*
+   - Instantiate `HEP.Physics.IRCSafety.IRCSafeAlg` for $e^+e^-$ $k_t$, hadron $k_t$, Cambridge/Aachen, and anti-$k_t$, deriving end-to-end IRC safety via `composeIRC`.
+4. **`agda-hep-qbs/`** *(clone `https://github.com/cspollard/qbs.git`)*
+   - Instantiate `HEP.Stats.Model.LikelihoodOps` and `InfoMetrics` with quasi-Borel probabilistic semantics, unbiased estimators, entropy, and KL divergence.
 
 ---
 

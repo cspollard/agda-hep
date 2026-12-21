@@ -2,6 +2,8 @@
 
 A prototype Agda library (`--without-K --safe`) exploring a **categorical, statically analyzable HEP analysis DSL** designed to lower cleanly to high-performance backends (e.g., vectorized MLIR).
 
+> **Current status:** Core interfaces and proofs are implemented with zero external dependencies beyond `standard-library-2.3` and `agda-categories`. `VectorIR` / `MLIRBridge` emit MLIR-like pseudocode, and `HEP.Stats.Model` is an abstract specification (not yet lowered to real MLIR). Wiring up the concrete `agda-mlir`, `agda-reals`, `agda-jet`, and `qbs` adapter packages is the next phase—see [`docs/roadmap.md`](docs/roadmap.md).
+
 It is inspired by [`haskell-atlas`](..) and replaces dynamic hash-map monad transformer stacks (`MaybeT (WriterT SF (Variation (StrictMap T.Text)))`) with statically indexed families, `Selective` branching, Moore-machine folds, and **backends modeled as algebras** (catamorphisms out of a deep-embedded DSL).
 
 ## Architecture
@@ -53,6 +55,7 @@ agda --library-file="$HOME/.agda/libraries" -i src -i test -i exe exe/Main.agda
 | [`src/HEP/Transform/Optimize.agda`](src/HEP/Transform/Optimize.agda) | Verified `deadBranchElim` pass with `deadBranchElim-sound` proof |
 | [`src/HEP/Physics/Kinematics.agda`](src/HEP/Physics/Kinematics.agda) | Ring-parameterized `LVec`, `mass2`, `pt2`, `invMass2`, `deltaR2` |
 | [`src/HEP/Physics/IRCSafety.agda`](src/HEP/Physics/IRCSafety.agda) | Abstract IRC-safety certificate interface & `composeIRC` (`agda-jet` seam) |
+| [`src/HEP/Stats/Model.agda`](src/HEP/Stats/Model.agda) | `StatTemplate`, `linearTemplate`, `profileNLL`, and `InfoMetrics` (`qbs` / AD seam) |
 | [`exe/Main.agda`](exe/Main.agda) | Demo printing a static report and lowered kernel |
 | [`test/Tests.agda`](test/Tests.agda) | `refl`-checked proofs and unit tests |
 | [`Agda.md`](Agda.md) | Original design review and roadmap notes |
@@ -64,4 +67,5 @@ agda --library-file="$HOME/.agda/libraries" -i src -i test -i exe exe/Main.agda
 - [DSL & Backend Algebras](docs/dsl-and-algebras.md)
 - [Backends: Static, Eval & VectorIR](docs/backends.md)
 - [Domain Physics: Kinematics & IRC Safety](docs/physics.md)
+- [Statistical Models, Inference & AD](docs/stats.md)
 - [Roadmap & Ecosystem Integration Plan (`agda-MLIR`, `agda-reals`, `agda-jet`, `qbs`)](docs/roadmap.md)

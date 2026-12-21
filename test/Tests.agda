@@ -311,3 +311,40 @@ endToEndNJets = composeIRC idJetAlg nJetsObs
 
 _ : EndToEndIRC.evalObs endToEndNJets (p1 ∷ p2 ∷ []) ≡ 2
 _ = refl
+
+------------------------------------------------------------------------
+-- 9. Phase 4 tests: linear template morphing & profile NLL (`qbs` / AD seam)
+------------------------------------------------------------------------
+
+-- 1 systematic variation, 2 bins:
+--   nominal = [10, 20],  var0 = [12, 18]
+sigTmpl : StatTemplate 1 2 ℤ
+sigTmpl = variation ((+ 10) ∷ (+ 20) ∷ []) (((+ 12) ∷ (+ 18) ∷ []) ∷ [])
+
+bkgTmpl : StatTemplate 1 2 ℤ
+bkgTmpl = variation ((+ 5) ∷ (+ 5) ∷ []) (((+ 5) ∷ (+ 5) ∷ []) ∷ [])
+
+-- At θ = 0, linearTemplate recovers nominal exactly:
+_ : linearTemplate intRing sigTmpl ((+ 0) ∷ []) ≡ (+ 10) ∷ (+ 20) ∷ []
+_ = refl
+
+-- At θ = 1, linearTemplate recovers the varied template exactly:
+_ : linearTemplate intRing sigTmpl ((+ 1) ∷ []) ≡ (+ 12) ∷ (+ 18) ∷ []
+_ = refl
+
+-- Toy integer LikelihoodOps (squared residual + θ²) to check `profileNLL`:
+toyLhood : LikelihoodOps ℤ
+toyLhood = record
+  { ring        = intRing
+  ; negLogPois  = λ obs exp → let d = obs ℤ.- exp in d ℤ.* d
+  ; negLogGauss = λ θ → θ ℤ.* θ
+  }
+
+-- Perfect fit at μ = 1, θ = 0 with data = sig_nom + bkg_nom = [15, 25]:
+_ : profileNLL toyLhood ((+ 15) ∷ (+ 25) ∷ []) (+ 1) sigTmpl bkgTmpl ((+ 0) ∷ []) ≡ + 0
+_ = refl
+
+-- With θ = 1, sig becomes [12, 18], exp = [17, 23]:
+--   (15-17)² + (25-23)² + 1² = 4 + 4 + 1 = 9.
+_ : profileNLL toyLhood ((+ 15) ∷ (+ 25) ∷ []) (+ 1) sigTmpl bkgTmpl ((+ 1) ∷ []) ≡ + 9
+_ = refl
