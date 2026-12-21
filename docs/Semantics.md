@@ -49,6 +49,10 @@ A new fold gets the same guarantees by being written as a `ValueAlg`, or by prov
 
 The tests are sufficient, not necessary: a `v`-dependent expression whose value happens not to change (`varied v x x`) still counts. A variation the analysis never mentions passes them. Kernels use `reaches` to skip work ([`backends.md`](backends.md)); the evaluator does not, and remains the specification.
 
+### The core
+
+`HEP.Core.Elaborate` turns an `Analysis` into guarded, weighted emissions into reducers (`HEP.Core.Program`), which is what kernels are lowered from. `HEP.Semantics.Core` proves that its histogram emissions are the evaluator's fills (`core-fills`), that row `k` of its cutflow is line `k` of `HEP.Backend.Cutflow` (`core-rows`), that every output merges across chunks and ignores event order (`stream-++`, `stream-↭`), and that `a ≋ b` gives equal bins (`≋-core`).
+
 ### Cutflows
 
 `HEP.Backend.Cutflow` keeps one cutflow per variation. Each event yields the same cuts in the order written, with zero counts where an outer cut failed. `cutflow-sites` proves that the cuts listed are `cutSites`, read off the syntax, so they do not depend on the event, weight or variation: `cutflowStream` may merge entry by entry, and a kernel can use the position of a cut as its row.

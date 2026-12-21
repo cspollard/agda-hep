@@ -14,7 +14,8 @@ flowchart LR
   ALG --> STATIC["Static: schema & SF audit"]
   ALG --> EVAL["Eval: reference oracle"]
   ALG --> CUT["Cutflow"]
-  ALG --> MLIR["HEP.MLIR.LowerAnalysis\n(agda-mlir)"]
+  ALG --> CORE["HEP.Core\n(reducers)"]
+  CORE --> MLIR["HEP.MLIR.LowerAnalysis\n(agda-mlir)"]
   MLIR --> C["native kernels\n(differential test vs Eval)"]
   ALG --> SHOW["Show: pretty printer"]
 ```
@@ -30,6 +31,7 @@ Per-module detail lives in the rendered HTML (`make html`); this is only the lay
 | Backends | `HEP/Backend/*`, `HEP/Transform/*` | `Static` (+ proofs), `Plan` (tensor layout), `Eval` oracle, `Cutflow`, `Optimize` (proved `deadBranchElim`). |
 | Examples | `HEP/Examples/*` | The toy four-column schema and demo analysis. |
 | Semantics | `HEP/Semantics*`, `HEP/Transform/Rewrite` | Equivalence of analyses, proven laws, and proof-carrying rewrites (see `docs/Semantics.md`). |
+| Core | `HEP/Core/*` | Reducers and the core program an analysis elaborates into (proved against `Eval` and `Cutflow`). |
 | MLIR lowering | `HEP/MLIR/*`, `runtime/` | Lowerings through `agda-mlir`, stats AD, the kernels' C header and differential test. |
 | Physics / stats | `HEP/Physics/*`, `HEP/Stats/*`, `HEP/Reals/*`, `HEP/Jet/*` | Kinematics, IRC-safety interface, `profileNLL`; adapters to `agda-reals` and `agda-jet`. |
 | Interface stubs | `HEP/QBS/Adapter` | `QBSStatsKernel` record only; nothing from `qbs` is imported yet. |

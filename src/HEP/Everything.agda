@@ -12,6 +12,9 @@ import HEP.Backend.StaticProofs
 import HEP.Category.Fold
 import HEP.Category.Moore
 import HEP.Category.Selective
+import HEP.Core.Elaborate
+import HEP.Core.Program
+import HEP.Core.Reducer
 import HEP.DSL.Algebra
 import HEP.DSL.Analysis
 import HEP.DSL.Dependence
@@ -35,6 +38,7 @@ import HEP.Reals.Bishop
 import HEP.Reals.Kinematics
 import HEP.ScaleFactor
 import HEP.Semantics
+import HEP.Semantics.Core
 import HEP.Semantics.Dependence
 import HEP.Semantics.Laws
 import HEP.Stats.Model

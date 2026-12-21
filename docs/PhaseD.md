@@ -1,0 +1,161 @@
+# Phase D design: one fold, over events and over objects
+
+Step D0 is built (§5 says what differs from the sketches). The rest is a proposal, and its code sketches are not checked by Agda.
+
+## 1. The idea
+
+An analysis is a fold over independent, identically distributed events. Each event contributes an element of a commutative monoid, and the result is the sum:
+
+```
+run a events = ⨁ (map ⟦ a ⟧ events)
+```
+
+A sum over the jets of one event is the same thing one level down. Histograms, cutflows, channels, `count`, `max` and feature collection should all be instances, so that chunking, merging, parallel execution and the lowering are each dealt with once.
+
+**Two folds, not to be confused.** `AnalysisAlg` / `foldAnalysis` is a fold over the *syntax*, used to interpret a program. This document is mostly about folds over *data*.
+
+### Where the code stood before D0
+
+The structure is there but is hard to see:
+
+| Today | As a fold |
+|---|---|
+| `evalStream = concatMap evalEvent` | the sum over events, in the free monoid of fills |
+| `observe f` | a homomorphism out of that monoid: bin contents |
+| `a ∥ b`, `empty` | `⊕` and the unit |
+| `when p a` | `a` or the unit |
+| `withSF k w a` | scales what `a` contributes |
+| `channel s a` | extends the key |
+| `hist1D` | a leaf: key from binning, value `(w, w², w·x)` |
+| `cutflowAlg` | a second algebra that emits `(passN, failN, passW, failW)` at each cut |
+| variations | a product of copies of the output, one per universe |
+
+`hist1D` is the only leaf the syntax offers, the cutflow has its own interpreter and its own lowering, and `Category.Moore` / `Category.Fold` are barely connected (`Moore` appears in `evalMoore-correct`, `Fold` not at all).
+
+## 2. Categorical grounding
+
+The categories state the laws; they do not add machinery to the code. Laws are small records over `≡`, and a separate module may show that they are the usual categorical structures.
+
+**Folds over the program.** A program is an initial algebra and an interpreter is a catamorphism.
+
+- *Fusion*: a property preserved at every constructor holds of every interpreter's result.
+- *Pairing*: two folds are one fold into a product, which is why histograms and cutflows can share a pass.
+- *Binding*: once `for` binds objects, the initial algebra is indexed by the objects in scope.
+
+**Folds over the data.**
+
+- Events are a bag, and bags are the free commutative monoid. A reducer says what one item contributes, and the fold is then determined. Chunking, merging and independence of event order follow once for all reducers. Without quotients, a bag is a list and the order law is invariance under permutation.
+- Nested folds flatten: summing per event and then per jet is summing over all jets. The analogue for pairs says when loops may be swapped.
+- A list of lists is its shape (the offsets) and its contents (the flat values). This is the container view of jagged data, and it states the columnar lemmas.
+
+**Weights.** `scale` needs more than a commutative monoid. Each reducer carries an action of the weights (a multiplicative monoid) on its states, by monoid homomorphisms: `w · (a ⊕ b) = w·a ⊕ w·b`, `w · ε = ε`, `1 · a = a`, `v · (w · a) = (v w) · a`. For moments `(sumw, sumw2, sumwx)` the action of `s` multiplies `sumw2` by `s²`. Raw event counts and `max` take the trivial action.
+
+**The simple API.** `hist1D`, `channel`, `when` and `withSF` stay as ordinary names for core terms, so a user never has to mention a monoid. A new summary is a new reducer with its law proofs.
+
+## 3. Core (proposed)
+
+A **reducer** is a commutative monoid with a weight action, together with how one item enters it. Moments, counts, `sum`, `max` and `collect` are reducers. An output is a map from keys (channel, name, bin, variation) to reducer states.
+
+```agda
+-- what an analysis does
+data Prog (Γ : Schema) (Δ : Objects) : Set where
+  ε     : Prog Γ Δ
+  _⊕_   : Prog Γ Δ → Prog Γ Δ → Prog Γ Δ
+  label : String → Prog Γ Δ → Prog Γ Δ
+  guard : Expr Γ Δ bool → Prog Γ Δ → Prog Γ Δ
+  scale : ℕ → Expr Γ Δ num → Prog Γ Δ → Prog Γ Δ
+  emit  : (r : Reducer) → String → Args r Γ Δ → Prog Γ Δ
+  for   : (c : Coll Γ Δ) → Prog Γ (Δ ▷ Obj c) → Prog Γ Δ
+
+-- and, inside expressions, the same fold with a value as its result
+  reduce : (m : Monoid τ) → (c : Coll Γ Δ) → Expr Γ (Δ ▷ Obj c) τ → Expr Γ Δ τ
+```
+
+`Δ` lists the objects currently bound. It is a list from the start, so that pairs and cross-collection cuts fit later without a redesign.
+
+Today's constructs become derived forms:
+
+- `channel`, `when`, `withSF` are `label`, `guard`, `scale`.
+- `branch p a b` is `guard p a ⊕ guard (not p) b`.
+- `hist1D` is `emit moments` with a binned key.
+- A cutflow is a program transformation that adds an `emit counts` beside each `guard`, not a separate interpreter. `cutflow-sites` and `cutflow-unselected` should then follow from general facts.
+
+Caveats:
+
+- Not every summary is a commutative monoid. Exact quantiles are not, and "first wins" tie-breaking in `argmin` is associative but not commutative. Reducers that depend on order need to say so.
+- `f64` addition is not associative. The laws are about exact arithmetic, as now.
+- Whether cutflows really fall out of `guard` this cleanly (in particular the `failW` of nested cuts) has to be shown by the refactor.
+
+## 4. Jets
+
+**Meaning:** each event has a list of jets. `for` and `reduce` fold over that list.
+
+**Storage:** ragged arrays, that is, one flat array per field and an offsets array with `nEvents + 1` entries.
+
+| Layer | Jets are | Checked by |
+|---|---|---|
+| Specification | a list per event | definition |
+| Columnar model (Agda) | values and offsets | **proof** against the specification |
+| Loop language (Agda) | loops over `offsets[i] .. offsets[i+1]` | **proof** against the columnar model |
+| MLIR text and toolchain | the same loops | testing (`rt-test`) |
+
+First lemmas: splitting a flattened list by the original lengths gives the original lists back, and folding over slice `i` of the flat array equals folding over list `i`. A proof cannot check the offsets a C caller passes in; valid offsets are a precondition.
+
+We do not need NESL-style flattening: the inner loops stay.
+
+**The loop language** is a small first-order imperative language (reads, arithmetic, `for`, "add into buffer") with its semantics in Agda. The theorem to aim for is that running the lowered loops adds exactly `⟦ a ⟧` into the output buffers. A reducer then supplies its state shape, unit, step code and a proof that the step implements its monoid; a new reducer needs no new lowering case.
+
+**Numbers.** Physics queries need subtraction, division, square roots and trigonometry, which `ℚ` cannot express. Make the numeric operations abstract, so proofs hold for any interpretation and tests use floating point.
+
+**Variations** stay as `varied`. A shifted jet energy is seen by every filter and reducer that reads it. The dependence theorems need extending to `for` and `reduce`.
+
+## 5. Order of work
+
+| Step | Deliverable | Done when |
+|---|---|---|
+| D0 | Reducer core for the current scalar language; histograms and cutflows as reducers | existing tests and `rt-test` expected values unchanged |
+| D1 | Loop language and proved lowering for D0 | lowering theorem; kernels printed from the loop language |
+| D2 | One collection, `count` and `sum` | columnar proofs; `rt-test` with ragged input |
+| D3 | `for`: per-object histograms, cuts and scale factors; variations | dependence theorems cover it |
+| D4 | `filter`, `any` / `all`, `max`, `argmin`, leading object; abstract numeric operations | |
+| D5 | Several bound objects: pairs, triples, cross-collection cuts, merged collections | benchmark queries Q1–Q8 expressible and tested |
+
+D0 comes first because jets would otherwise be built twice, once beside `hist1D` and once beside the cutflow. It touches most proofs and the whole lowering, and it changes no behaviour, so the current tests check it.
+
+The benchmark is the ADL functionality benchmark as used by [Graur et al.](https://arxiv.org/pdf/2104.12615): four of its eight queries need combinations of objects or cuts across collections.
+
+### D0 as built
+
+| Piece | Where |
+|---|---|
+| Reducers, their laws, chunking and order independence | `HEP.Core.Reducer` |
+| Core program, its one evaluator, reading outputs | `HEP.Core.Program` |
+| `Analysis` into the core, the cutflow as extra emissions | `HEP.Core.Elaborate` |
+| Agreement with `Eval` and `Cutflow`, merging, rewrites | `HEP.Semantics.Core` |
+| One lowering fold for both outputs | `HEP.MLIR.LowerAnalysis` |
+
+The cutflow does fall out: one `put counts` beside each cut, and `core-rows` proves that row `k` gets line `k` of the reference cutflow.
+
+Differences from the sketch in §3:
+
+- `Analysis` stays as the language users write, and is elaborated into the core. `Eval` and `Cutflow` stay as the specification. So `Static`, the rewrites and the printer are unchanged.
+- There is no `label`: elaboration puts the channel path into the output's site. There is no `Δ` or `for` yet; D3 adds them.
+- A `branch` records one cut, so it becomes one `put counts` and two guards, not two `when`s.
+- The kinds of output are a closed type, `Summary`. A new one needs a constructor, a reducer with its proofs and a lowering case. User-defined reducers, and a lowering that needs no new case, are still to do (D1).
+- Kernels skip variations using `reaches` and `selects` on the `Analysis`, as before. The lowering itself is still only tested.
+
+## 6. Open questions
+
+- Keys: a typed key per reducer, or strings for names plus an index for bins? Kernels need every key space to have a static size.
+- `collect` has an output whose size depends on the data. It needs a different buffer contract from histograms.
+- Sorting and the n-th leading object are not folds with a small state for general n. Fixed small n can be.
+- Should `Expr`'s `reduce` and `Prog`'s `for` be literally one construct over a target monoid? It would be neater; typing may get in the way.
+
+## 7. Prior work
+
+From a short search; several sources were read only in part.
+
+- [Liu et al., PLDI 2024](https://adam.chlipala.net/papers/AtlPLDI24/): Coq-verified lowering of a functional array language to C-like loops, stated as what the loops add into the output buffer. Shapes may not depend on data.
+- [Riely and Prins](https://reed.cs.depaul.edu/jriely/papers/2000-flattening.pdf): correctness of flattening for nested data parallelism (a paper proof).
+- [Cheney, Lindley and Wadler](https://arxiv.org/pdf/1404.7078): nested queries to flat ones, with proofs (seen only as a search summary).
+- [Etch](https://github.com/kovach/etch): verified fusion of indexed streams in Lean (seen only as a search summary).

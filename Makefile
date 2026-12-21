@@ -83,7 +83,7 @@ clean:
 
 # Layout guard: core modules must not import submodule namespaces directly.
 CORE_DIRS := src/HEP/Variation.agda src/HEP/ScaleFactor.agda \
-             src/HEP/Category src/HEP/DSL src/HEP/Backend \
+             src/HEP/Category src/HEP/Core src/HEP/DSL src/HEP/Backend \
              src/HEP/Transform src/HEP/Physics src/HEP/Stats src/HEP/Examples src/HEP/Semantics.agda src/HEP/Semantics
 layout:
 	@if grep -rnE '^[[:space:]]*(open[[:space:]]+)?import[[:space:]]+(Syntax\.|Codegen\.|Data\.Real\.|Algebra\.OrderedHeytingField|Jet\.|QBS\.)' $(CORE_DIRS); then \

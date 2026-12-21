@@ -4,7 +4,7 @@ An Agda DSL for HEP analyses with proofs, compiled through MLIR. Read [`README.m
 
 ## State
 
-Phases A–C, systematic variations (`varied`) and cutflows (Agda and kernels) are done; Phase D (jagged collections) is next and not started. A fresh checkout needs `git submodule update --init`.
+Phases A–C, systematic variations (`varied`) and cutflows (Agda and kernels) are done, as is step D0 of Phase D: `Analysis` elaborates into a reducer core (`HEP.Core`), which the kernels are lowered from. Next is D1; see [`docs/PhaseD.md`](docs/PhaseD.md). A fresh checkout needs `git submodule update --init`.
 
 ## Commands
 
@@ -20,7 +20,7 @@ make rt-test             # compile kernels with LLVM/MLIR 23 and compare with Ev
 
 - `--without-K --safe` everywhere except the executables. Core directories do not import submodules (`make layout`).
 - Do not edit `deps/*`: they are separate repositories.
-- `HEP.Backend.Eval` is the specification. A change to meaning starts there, then the laws, then the lowering, then `rt-test`.
+- `HEP.Backend.Eval` is the specification. A change to meaning starts there, then the laws, then the core (`HEP.Core`, with `HEP.Semantics.Core`), then the lowering, then `rt-test`.
 - Say what is proved and what is only tested.
 - New test modules are `test/*Tests.agda`; `make check` picks them up. `HEP.Everything` is generated, do not edit it.
 

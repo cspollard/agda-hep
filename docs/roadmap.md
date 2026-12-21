@@ -11,20 +11,13 @@ The goal: an ergonomic, powerful library for defining HEP analysis tasks, where 
 | C | Denotation, equational laws, proof-carrying rewrites with a trace, [`Semantics.md`](Semantics.md) | ✅ Done (open points below) |
 | — | Systematic variations that change values (`varied`), with laws and lowering | ✅ Done |
 | — | Cutflows per variation, in Agda and in the kernels | ✅ Done |
-| D | Jagged collections with laws and lowering | ⬜ Next |
-| E | Reducer generalisation (`collect` feature tensors for SBI), then differentiable semantics | ⬜ |
+| D | A reducer core (folds over events and objects), then jagged collections: [`PhaseD.md`](PhaseD.md) | 🟡 Core done (D0) |
+| E | `collect` feature tensors for SBI (a reducer), then differentiable semantics | ⬜ |
 | F | Connect stats (`StatTemplate`) and, if needed, reals / IRC refinement | ⬜ |
 
-## Phase D: jagged collections
+## Phase D: folds over events and objects
 
-Nothing is implemented yet. Intended shape (Audit §10.4), to be designed rather than taken as fixed:
-
-- Schema gains collection columns (`jets : Coll {pt, eta, phi, m}`) next to scalar ones.
-- First-order, typed combinators: `filter`, `map`, `sortBy`, `take n`, `count`, `any` / `all`, `sum`, `max`, `argmax`, `pairs`. No host closures, so `Expr` will need bound variables (it has none today).
-- Semantics extends `HEP.Backend.Eval`; laws (`filter` fusion, `map` / `filter` commuting, ...) go in `HEP.Semantics.Laws`.
-- Lowering to flat values plus offsets (Arrow style). Kernel arguments are flat `memref<?x...>` today, so offsets are just more arguments.
-- `varied` must work for collection columns and combinators (e.g. a jet energy scale applied by `map`).
-- Per-object scale factors, reduced into the event weight. This is the first real test of the scale-factor invariant.
+Designed in [`PhaseD.md`](PhaseD.md). The main point: an analysis is a fold over events, and channels, bins, cutflows and sums over jets are all instances of it. **D0 is done:** `Analysis` elaborates into a core of guarded, weighted emissions into reducers, histograms and cutflows are two reducers, and one lowering fills both. **Next is D1**, a loop language with a proved lowering. Jets are then lists in the specification and ragged arrays in the kernels.
 
 ## Open items from earlier phases
 
@@ -48,5 +41,5 @@ Nothing is implemented yet. Intended shape (Audit §10.4), to be designed rather
 
 ## Constraints
 
-- The core (`Variation`, `ScaleFactor`, `Category`, `DSL`, `Backend`, `Transform`, `Semantics`, `Physics`, `Stats`, `Examples`) is `--without-K --safe` and does not import submodules (`make layout` checks this).
+- The core (`Variation`, `ScaleFactor`, `Category`, `Core`, `DSL`, `Backend`, `Transform`, `Semantics`, `Physics`, `Stats`, `Examples`) is `--without-K --safe` and does not import submodules (`make layout` checks this).
 - Proofs are over exact numbers; kernels are `f64`. Keep the two claims separate.
