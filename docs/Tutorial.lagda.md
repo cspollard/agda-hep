@@ -23,11 +23,12 @@ open import Data.String.Base using (String)
 open import Relation.Binary.PropositionalEquality using (_≡_; refl)
 
 open import HEP.DSL.Types
-open import HEP.DSL.Analysis using (Analysis; #_; litN; andB; ge)
+open import HEP.DSL.Analysis using (Expr; Analysis; #_; lit; litN; andB; ge; mul; varied)
 open import HEP.DSL.Surface
-  using (buildAnalysis; inChannel; require; applyCondSF; fillHist; fillVar; _>>_; _>>=_)
+  using (buildAnalysis; inChannel; require; applyCondSF; fillHist; _>>_; _>>=_)
 open import HEP.Backend.Static
   using (StaticReport; analyze; hists; sfSlots; varIds; hasDuplicateSF)
+open import HEP.DSL.Variations using (Universe)
 open import HEP.Backend.Eval using (mkFill; evalStream)
 open import HEP.MLIR.LowerAnalysis using (emitAnalysisKernelMLIR; emitBatchKernelMLIR)
 ```
@@ -55,18 +56,22 @@ We use the same analysis as `demoAnalysis` in [`HEP.Examples.Toy`](../src/HEP/Ex
 
 - Select events passing the trigger **and** $p_T \ge 25$ inside the `"signal"` channel.
 - Apply a conditional barrel/endcap scale factor in slot `0` (`2` if barrel, `3` if endcap).
-- Fill two histograms in a single fused pass:
-  - `signal/pt` (nominal)
-  - `signal/njets` (systematic variation `1`)
+- Fill two histograms in a single fused pass: `signal/pt` and `signal/njets`.
+- Add a systematic: under variation `1`, $p_T$ is scaled up by 25%.
+
+`varied v nominal shifted` is an ordinary expression. The analysis is run once nominally and once per variation it mentions, filling a separate copy of every histogram each time. Because the shifted `pt` is used in the cut as well as in the histogram, events can move in or out of the selection.
 
 ```agda
+ptScaled : Expr Cols num
+ptScaled = varied 1 (# "pt") (mul (# "pt") (lit (dec 125 2)))
+
 demo : Analysis Cols
 demo = buildAnalysis do
   inChannel "signal"
-  require (andB (# "pass_trig") (ge (# "pt") (litN 25)))
+  require (andB (# "pass_trig") (ge ptScaled (litN 25)))
   applyCondSF (# "is_barrel") 0 (litN 2) (litN 3)
-  fillHist "pt" ptAxis (# "pt")
-  fillVar 1 "njets" nJetsAxis (# "njets")
+  fillHist "pt" ptAxis ptScaled
+  fillHist "njets" nJetsAxis (# "njets")
 ```
 
 `# "pt"` looks the column up at type-checking time: a misspelled name, or using a `bool` column as a number, does not typecheck. `demo` uses Agda's `do`-notation over `GStep` (from [`HEP.DSL.Surface`](../src/HEP/DSL/Surface.agda)) and is a pure first-order `Analysis` AST.
@@ -125,28 +130,46 @@ events =
 Evaluating `demo` over `events` produces the exact list of weighted fills (in `ℚ`), checked at compile time by `refl`:
 
 ```agda
-pt-fill njets-fill : _ → _ → _
-pt-fill    x w = mkFill "signal/pt"    nothing  ptAxis    (fromℕℚ x) (fromℕℚ w)
-njets-fill x w = mkFill "signal/njets" (just 1) nJetsAxis (fromℕℚ x) (fromℕℚ w)
+pt-fill njets-fill : Universe → _ → _ → _
+pt-fill    u x w = mkFill "signal/pt"    u ptAxis    x (fromℕℚ w)
+njets-fill u x w = mkFill "signal/njets" u nJetsAxis (fromℕℚ x) (fromℕℚ w)
+
+nom up : Universe
+nom = nothing
+up  = just 1
 
 _ : evalStream demo events ≡
-      pt-fill 30 2 ∷ njets-fill 2 2
-    ∷ pt-fill 35 3 ∷ njets-fill 2 3
-    ∷ pt-fill 60 2 ∷ njets-fill 5 2
-    ∷ pt-fill 90 3 ∷ njets-fill 1 3
+      pt-fill nom (fromℕℚ 30) 2 ∷ njets-fill nom 2 2
+    ∷ pt-fill up (toℚ (dec 375 1)) 2 ∷ njets-fill up 2 2
+    ∷ pt-fill nom (fromℕℚ 35) 3 ∷ njets-fill nom 2 3
+    ∷ pt-fill up (toℚ (dec 4375 2)) 3 ∷ njets-fill up 2 3
+    ∷ pt-fill nom (fromℕℚ 60) 2 ∷ njets-fill nom 5 2
+    ∷ pt-fill up (fromℕℚ 75) 2 ∷ njets-fill up 5 2
+    ∷ pt-fill up (fromℕℚ 25) 3 ∷ njets-fill up 4 3    -- pt = 20 passes only when scaled
+    ∷ pt-fill nom (fromℕℚ 90) 3 ∷ njets-fill nom 1 3
+    ∷ pt-fill up (toℚ (dec 1125 1)) 3 ∷ njets-fill up 1 3
     ∷ []
 _ = refl
 ```
 
-Accumulating these fills on the two axes gives:
+Accumulating these fills on the two axes gives (variation slot `0` is nominal):
 
 | Histogram | Var | Bin | `(sumw, sumw2, sumwx)` |
 | --- | ---: | ---: | --- |
 | `signal/pt` | 0 | 3 | `(5, 13, 165)` |
 | `signal/pt` | 0 | 6 | `(2, 4, 120)` |
 | `signal/pt` | 0 | 9 | `(3, 9, 270)` |
+| `signal/pt` | 1 | 2 | `(3, 9, 75)` |
+| `signal/pt` | 1 | 3 | `(2, 4, 75)` |
+| `signal/pt` | 1 | 4 | `(3, 9, 131.25)` |
+| `signal/pt` | 1 | 7 | `(2, 4, 150)` |
+| `signal/pt` | 1 | 11 | `(3, 9, 337.5)` |
+| `signal/njets` | 0 | 1 | `(3, 9, 3)` |
+| `signal/njets` | 0 | 2 | `(5, 13, 10)` |
+| `signal/njets` | 0 | 5 | `(2, 4, 10)` |
 | `signal/njets` | 1 | 1 | `(3, 9, 3)` |
 | `signal/njets` | 1 | 2 | `(5, 13, 10)` |
+| `signal/njets` | 1 | 4 | `(3, 9, 12)` |
 | `signal/njets` | 1 | 5 | `(2, 4, 10)` |
 
 ---

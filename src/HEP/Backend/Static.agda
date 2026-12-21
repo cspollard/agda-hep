@@ -4,7 +4,7 @@
 --
 -- Walks the entire `Analysis` AST WITHOUT executing any event and reports:
 --   * all reachable histograms and their axes (static output tensor schema),
---   * all systematic variation IDs touched (for sharing / dependency graphs),
+--   * all systematic variations any expression depends on (`HEP.DSL.Variations`),
 --   * all scale-factor slot IDs touched,
 --   * whether any SF slot is applied twice along a single execution path.
 --     INVARIANT: `a ∥ b` evaluates both sides on the same event with the same
@@ -13,14 +13,11 @@
 --     `branch` arms are mutually exclusive, so they may share a slot too.
 --   * `hasHistConflict`: two histograms with the same path but different axes
 --     (they would alias one tensor slot).
---   * `hasNestedVar`: a `withVar` inside another `withVar`. Rule: nested
---     variation scopes are an ERROR (Eval and the MLIR kernels use the innermost one,
---     so the outer tag would silently be dropped for those fills).
 module HEP.Backend.Static where
 
 open import Data.Bool.Base using (Bool; true; false; _∨_; not; if_then_else_)
 open import Data.Bool.ListAction using (any)
-open import Data.List.Base using (List; []; _∷_; _++_; map; null)
+open import Data.List.Base using (List; []; _∷_; map)
 open import Data.Nat.Base using (ℕ; _≤ᵇ_)
 open import Data.Nat.Properties using (_≟_)
 open import Data.Product using (_×_; _,_)
@@ -31,6 +28,7 @@ open import Relation.Nullary.Decidable using (yes; no; does)
 open import HEP.DSL.Types using (Axis; nBins; sameAxis; joinPath)
 open import HEP.DSL.Analysis using (Analysis)
 open import HEP.DSL.Algebra using (AnalysisAlg; foldAnalysis)
+open import HEP.DSL.Variations using (unionℕ; variations)
 
 private
   elemℕ : ℕ → List ℕ → Bool
@@ -40,10 +38,6 @@ private
   insertUnique k xs with elemℕ k xs
   ... | true  = xs
   ... | false = k ∷ xs
-
-  unionℕ : List ℕ → List ℕ → List ℕ
-  unionℕ []       ys = ys
-  unionℕ (x ∷ xs) ys = insertUnique x (unionℕ xs ys)
 
 -- On a clash (flagged separately) the axis with more bins is kept, so the
 -- allocated tensor is large enough for both.
@@ -78,12 +72,11 @@ record StaticReport : Set where
     varIds         : List ℕ
     hasDuplicateSF : Bool
     hasHistConflict : Bool
-    hasNestedVar   : Bool
 
 open StaticReport public
 
 emptyReport : StaticReport
-emptyReport = mkReport [] [] [] false false false
+emptyReport = mkReport [] [] [] false false
 
 -- Combine two concurrent (parallel) reports. Siblings share one event and one
 -- weight context, so SF overlap between them is NOT a double count.
@@ -91,10 +84,9 @@ mergePar : StaticReport → StaticReport → StaticReport
 mergePar a b = mkReport
   (unionHists (hists a) (hists b))
   (unionℕ (sfSlots a) (sfSlots b))
-  (unionℕ (varIds a) (varIds b))
+  []
   (hasDuplicateSF a ∨ hasDuplicateSF b)
   (hasHistConflict a ∨ hasHistConflict b ∨ histConflict (hists a) (hists b))
-  (hasNestedVar a ∨ hasNestedVar b)
 
 -- Combine two mutually exclusive branches (`Selective` branch):
 -- SF slots appearing in BOTH branches are NOT double-counted!
@@ -102,10 +94,9 @@ mergeBranch : StaticReport → StaticReport → StaticReport
 mergeBranch a b = mkReport
   (unionHists (hists a) (hists b))
   (unionℕ (sfSlots a) (sfSlots b))
-  (unionℕ (varIds a) (varIds b))
+  []
   (hasDuplicateSF a ∨ hasDuplicateSF b)
   (hasHistConflict a ∨ hasHistConflict b ∨ histConflict (hists a) (hists b))
-  (hasNestedVar a ∨ hasNestedVar b)
 
 prefixHists : String → StaticReport → StaticReport
 prefixHists p r = record r
@@ -117,12 +108,6 @@ addSF k r = record r
   ; hasDuplicateSF = hasDuplicateSF r ∨ elemℕ k (sfSlots r)
   }
 
-addVar : ℕ → StaticReport → StaticReport
-addVar v r = record r
-  { varIds       = insertUnique v (varIds r)
-  ; hasNestedVar = hasNestedVar r ∨ not (null (varIds r))
-  }
-
 -- The Static analysis backend as an `AnalysisAlg`.
 staticAlg : ∀ {Γ} → AnalysisAlg Γ StaticReport
 staticAlg = record
@@ -132,9 +117,10 @@ staticAlg = record
   ; onWhen   = λ _ r → r
   ; onBranch = λ _ t f → mergeBranch t f
   ; onSF     = λ k _ r → addSF k r
-  ; onVar    = λ v r → addVar v r
-  ; onHist1D = λ name x _ → mkReport ((name , x) ∷ []) [] [] false false false
+  ; onHist1D = λ name x _ → mkReport ((name , x) ∷ []) [] [] false false
   }
 
+-- `staticAlg` leaves `varIds` empty; they come from `variations`, the same
+-- function that decides which universes the reference evaluator runs.
 analyze : ∀ {Γ} → Analysis Γ → StaticReport
-analyze = foldAnalysis staticAlg
+analyze a = record (foldAnalysis staticAlg a) { varIds = variations a }

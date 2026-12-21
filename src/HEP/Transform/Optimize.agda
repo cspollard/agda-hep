@@ -9,7 +9,7 @@ module HEP.Transform.Optimize where
 
 open import Data.Bool.Base using (Bool; true; false; _∧_; _∨_; not; if_then_else_)
 open import Data.List.Base using (List; []; _∷_; _++_)
-open import Data.List.Properties using (++-identityʳ)
+open import Data.List.Properties using (++-identityʳ; concatMap-cong)
 open import Data.Maybe.Base using (Maybe; just; nothing)
 open import Data.Nat.Base using (ℕ)
 open import Data.Product using (Σ; _,_)
@@ -24,6 +24,7 @@ open import Relation.Nullary.Decidable.Core using (yes; no)
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.DSL.Algebra using (foldAnalysis)
+open import HEP.DSL.Variations using (universes)
 open import HEP.Backend.Eval
 
 private
@@ -35,14 +36,14 @@ private
 -- 1. Classifiers (each returns the semantic fact it establishes)
 ------------------------------------------------------------------------
 
-constant? : (c : ℚ) (e : Expr Γ num) → Maybe (∀ r → evalExpr r e ≡ c)
+constant? : (c : ℚ) (e : Expr Γ num) → Maybe (∀ u r → evalExpr u r e ≡ c)
 constant? c (lit d) with toℚ d ≟ c
-... | yes p = just (λ _ → p)
+... | yes p = just (λ _ _ → p)
 ... | no  _ = nothing
 constant? _ _ = nothing
 
-literalB? : (e : Expr Γ bool) → Maybe (Σ Bool λ b → ∀ r → evalExpr r e ≡ b)
-literalB? (litB b) = just (b , λ _ → refl)
+literalB? : (e : Expr Γ bool) → Maybe (Σ Bool λ b → ∀ u r → evalExpr u r e ≡ b)
+literalB? (litB b) = just (b , λ _ _ → refl)
 literalB? _        = nothing
 
 ------------------------------------------------------------------------
@@ -55,11 +56,11 @@ mkAdd a b with constant? 0ℚ a | constant? 0ℚ b
 ... | nothing | just _  = a
 ... | nothing | nothing = add a b
 
-mkAdd-sound : ∀ (a b : Expr Γ num) r
-            → evalExpr r (mkAdd a b) ≡ evalExpr r a + evalExpr r b
-mkAdd-sound a b r with constant? 0ℚ a | constant? 0ℚ b
-... | just pa | _       = sym (trans (cong (_+ evalExpr r b) (pa r)) (+-identityˡ (evalExpr r b)))
-... | nothing | just pb = sym (trans (cong (evalExpr r a +_) (pb r)) (+-identityʳ (evalExpr r a)))
+mkAdd-sound : ∀ (a b : Expr Γ num) u r
+            → evalExpr u r (mkAdd a b) ≡ evalExpr u r a + evalExpr u r b
+mkAdd-sound a b u r with constant? 0ℚ a | constant? 0ℚ b
+... | just pa | _       = sym (trans (cong (_+ evalExpr u r b) (pa u r)) (+-identityˡ (evalExpr u r b)))
+... | nothing | just pb = sym (trans (cong (evalExpr u r a +_) (pb u r)) (+-identityʳ (evalExpr u r a)))
 ... | nothing | nothing = refl
 
 mkMul : Expr Γ num → Expr Γ num → Expr Γ num
@@ -70,18 +71,18 @@ mkMul a b with constant? 0ℚ a | constant? 0ℚ b | constant? 1ℚ a | constant
 ... | nothing | nothing | nothing | just _  = a
 ... | nothing | nothing | nothing | nothing = mul a b
 
-mkMul-sound : ∀ (a b : Expr Γ num) r
-            → evalExpr r (mkMul a b) ≡ evalExpr r a * evalExpr r b
-mkMul-sound a b r
+mkMul-sound : ∀ (a b : Expr Γ num) u r
+            → evalExpr u r (mkMul a b) ≡ evalExpr u r a * evalExpr u r b
+mkMul-sound a b u r
   with constant? 0ℚ a | constant? 0ℚ b | constant? 1ℚ a | constant? 1ℚ b
 ... | just pa | _ | _ | _ =
-  trans (pa r) (sym (trans (cong (_* evalExpr r b) (pa r)) (*-zeroˡ (evalExpr r b))))
+  trans (pa u r) (sym (trans (cong (_* evalExpr u r b) (pa u r)) (*-zeroˡ (evalExpr u r b))))
 ... | nothing | just pb | _ | _ =
-  trans (pb r) (sym (trans (cong (evalExpr r a *_) (pb r)) (*-zeroʳ (evalExpr r a))))
+  trans (pb u r) (sym (trans (cong (evalExpr u r a *_) (pb u r)) (*-zeroʳ (evalExpr u r a))))
 ... | nothing | nothing | just pa | _ =
-  sym (trans (cong (_* evalExpr r b) (pa r)) (*-identityˡ (evalExpr r b)))
+  sym (trans (cong (_* evalExpr u r b) (pa u r)) (*-identityˡ (evalExpr u r b)))
 ... | nothing | nothing | nothing | just pb =
-  sym (trans (cong (evalExpr r a *_) (pb r)) (*-identityʳ (evalExpr r a)))
+  sym (trans (cong (evalExpr u r a *_) (pb u r)) (*-identityʳ (evalExpr u r a)))
 ... | nothing | nothing | nothing | nothing = refl
 
 mkAnd : Expr Γ bool → Expr Γ bool → Expr Γ bool
@@ -92,16 +93,16 @@ mkAnd a b with literalB? a | literalB? b
 ... | nothing          | just (false , _) = b
 ... | nothing          | nothing          = andB a b
 
-mkAnd-sound : ∀ (a b : Expr Γ bool) r
-            → evalExpr r (mkAnd a b) ≡ evalExpr r a ∧ evalExpr r b
-mkAnd-sound a b r with literalB? a | literalB? b
-... | just (false , pa) | _ rewrite pa r = refl
-... | just (true  , pa) | _ rewrite pa r = refl
-... | nothing | just (true  , pb) rewrite pb r = sym (∧-true _)
+mkAnd-sound : ∀ (a b : Expr Γ bool) u r
+            → evalExpr u r (mkAnd a b) ≡ evalExpr u r a ∧ evalExpr u r b
+mkAnd-sound a b u r with literalB? a | literalB? b
+... | just (false , pa) | _ rewrite pa u r = refl
+... | just (true  , pa) | _ rewrite pa u r = refl
+... | nothing | just (true  , pb) rewrite pb u r = sym (∧-true _)
   where ∧-true : ∀ x → x ∧ true ≡ x
         ∧-true true  = refl
         ∧-true false = refl
-... | nothing | just (false , pb) rewrite pb r = sym (∧-false _)
+... | nothing | just (false , pb) rewrite pb u r = sym (∧-false _)
   where ∧-false : ∀ x → x ∧ false ≡ false
         ∧-false true  = refl
         ∧-false false = refl
@@ -112,9 +113,9 @@ mkNot a with literalB? a
 ... | just (b , _) = litB (not b)
 ... | nothing      = notB a
 
-mkNot-sound : ∀ (a : Expr Γ bool) r → evalExpr r (mkNot a) ≡ not (evalExpr r a)
-mkNot-sound a r with literalB? a
-... | just (b , p) = cong not (sym (p r))
+mkNot-sound : ∀ (a : Expr Γ bool) u r → evalExpr u r (mkNot a) ≡ not (evalExpr u r a)
+mkNot-sound a u r with literalB? a
+... | just (b , p) = cong not (sym (p u r))
 ... | nothing      = refl
 
 ------------------------------------------------------------------------
@@ -126,27 +127,30 @@ simp (add a b)   = mkAdd (simp a) (simp b)
 simp (mul a b)   = mkMul (simp a) (simp b)
 simp (andB a b)  = mkAnd (simp a) (simp b)
 simp (notB a)    = mkNot (simp a)
+simp (varied v a b) = varied v (simp a) (simp b)
 simp e           = e
 
-simp-sound : ∀ (e : Expr Γ τ) r → evalExpr r (simp e) ≡ evalExpr r e
-simp-sound (add a b) r =
-  trans (mkAdd-sound (simp a) (simp b) r)
-        (cong₂ _+_ (simp-sound a r) (simp-sound b r))
-simp-sound (mul a b) r =
-  trans (mkMul-sound (simp a) (simp b) r)
-        (cong₂ _*_ (simp-sound a r) (simp-sound b r))
-simp-sound (andB a b) r =
-  trans (mkAnd-sound (simp a) (simp b) r)
-        (cong₂ _∧_ (simp-sound a r) (simp-sound b r))
-simp-sound (notB a) r =
-  trans (mkNot-sound (simp a) r) (cong not (simp-sound a r))
-simp-sound (col _)     _ = refl
-simp-sound (lit _)     _ = refl
-simp-sound (litB _)    _ = refl
-simp-sound (ge _ _)    _ = refl
-simp-sound (eqN _ _)   _ = refl
-simp-sound (orB _ _)   _ = refl
-simp-sound (ite _ _ _) _ = refl
+simp-sound : ∀ (e : Expr Γ τ) u r → evalExpr u r (simp e) ≡ evalExpr u r e
+simp-sound (add a b) u r =
+  trans (mkAdd-sound (simp a) (simp b) u r)
+        (cong₂ _+_ (simp-sound a u r) (simp-sound b u r))
+simp-sound (mul a b) u r =
+  trans (mkMul-sound (simp a) (simp b) u r)
+        (cong₂ _*_ (simp-sound a u r) (simp-sound b u r))
+simp-sound (andB a b) u r =
+  trans (mkAnd-sound (simp a) (simp b) u r)
+        (cong₂ _∧_ (simp-sound a u r) (simp-sound b u r))
+simp-sound (notB a) u r =
+  trans (mkNot-sound (simp a) u r) (cong not (simp-sound a u r))
+simp-sound (varied v a b) u r =
+  cong₂ (λ x y → if active u v then y else x) (simp-sound a u r) (simp-sound b u r)
+simp-sound (col _)     _ _ = refl
+simp-sound (lit _)     _ _ = refl
+simp-sound (litB _)    _ _ = refl
+simp-sound (ge _ _)    _ _ = refl
+simp-sound (eqN _ _)   _ _ = refl
+simp-sound (orB _ _)   _ _ = refl
+simp-sound (ite _ _ _) _ _ = refl
 
 ------------------------------------------------------------------------
 -- 4. Selective dead-branch elimination & monoidal identity cleanup
@@ -184,11 +188,6 @@ mkSF k w a with isEmpty a
 ... | true  = empty
 ... | false = withSF k (simp w) a
 
-mkVar : ℕ → Analysis Γ → Analysis Γ
-mkVar v a with isEmpty a
-... | true  = empty
-... | false = withVar v a
-
 deadBranchElim : Analysis Γ → Analysis Γ
 deadBranchElim empty          = empty
 deadBranchElim (a ∥ b)        = mkPar (deadBranchElim a) (deadBranchElim b)
@@ -196,7 +195,6 @@ deadBranchElim (channel s a)  = mkChan s (deadBranchElim a)
 deadBranchElim (when c a)     = mkWhen c (deadBranchElim a)
 deadBranchElim (branch c t f) = mkBranch c (deadBranchElim t) (deadBranchElim f)
 deadBranchElim (withSF k w a) = mkSF k w (deadBranchElim a)
-deadBranchElim (withVar v a)  = mkVar v (deadBranchElim a)
 deadBranchElim (hist1D s x e) = hist1D s x (simp e)
 
 ------------------------------------------------------------------------
@@ -225,16 +223,16 @@ private
 
   mkWhen-sound : ∀ (c : Expr Γ bool) (a : Analysis Γ) ctx
                → evalCtx (mkWhen c a) ctx ≡ evalCtx (when c a) ctx
-  mkWhen-sound c a ctx with literalB? (simp c) | simp-sound c (ctxRow ctx)
-  ... | just (true  , p) | s rewrite sym s | p (ctxRow ctx) = refl
-  ... | just (false , p) | s rewrite sym s | p (ctxRow ctx) = refl
+  mkWhen-sound c a ctx with literalB? (simp c) | simp-sound c (ctxVar ctx) (ctxRow ctx)
+  ... | just (true  , p) | s rewrite sym s | p (ctxVar ctx) (ctxRow ctx) = refl
+  ... | just (false , p) | s rewrite sym s | p (ctxVar ctx) (ctxRow ctx) = refl
   ... | nothing          | s rewrite s = refl
 
   mkBranch-sound : ∀ (c : Expr Γ bool) (t f : Analysis Γ) ctx
                  → evalCtx (mkBranch c t f) ctx ≡ evalCtx (branch c t f) ctx
-  mkBranch-sound c t f ctx with literalB? (simp c) | simp-sound c (ctxRow ctx)
-  ... | just (true  , p) | s rewrite sym s | p (ctxRow ctx) = refl
-  ... | just (false , p) | s rewrite sym s | p (ctxRow ctx) = refl
+  mkBranch-sound c t f ctx with literalB? (simp c) | simp-sound c (ctxVar ctx) (ctxRow ctx)
+  ... | just (true  , p) | s rewrite sym s | p (ctxVar ctx) (ctxRow ctx) = refl
+  ... | just (false , p) | s rewrite sym s | p (ctxVar ctx) (ctxRow ctx) = refl
   ... | nothing          | s rewrite s = refl
 
   mkChan-sound : ∀ (s : String) (a : Analysis Γ) ctx
@@ -247,13 +245,8 @@ private
              → evalCtx (mkSF k w a) ctx ≡ evalCtx (withSF k w a) ctx
   mkSF-sound k w a ctx with isEmpty a | isEmpty-sound a _
   ... | true  | pa = sym (pa refl)
-  ... | false | _  rewrite simp-sound w (ctxRow ctx) = refl
+  ... | false | _  rewrite simp-sound w (ctxVar ctx) (ctxRow ctx) = refl
 
-  mkVar-sound : ∀ (v : ℕ) (a : Analysis Γ) ctx
-              → evalCtx (mkVar v a) ctx ≡ evalCtx (withVar v a) ctx
-  mkVar-sound v a ctx with isEmpty a | isEmpty-sound a _
-  ... | true  | pa = sym (pa refl)
-  ... | false | _  = refl
 
 deadBranchElim-sound-ctx
   : ∀ (a : Analysis Γ) (ctx : EvalCtx Γ)
@@ -269,22 +262,22 @@ deadBranchElim-sound-ctx (channel s a) ctx =
         (deadBranchElim-sound-ctx a _)
 deadBranchElim-sound-ctx (when c a) ctx =
   trans (mkWhen-sound c (deadBranchElim a) ctx)
-        (ite-cong {b₁ = evalExpr (ctxRow ctx) c} {y₁ = []} refl (deadBranchElim-sound-ctx a ctx) refl)
+        (ite-cong {b₁ = evalIn ctx c} {y₁ = []} refl (deadBranchElim-sound-ctx a ctx) refl)
 deadBranchElim-sound-ctx (branch c t f) ctx =
   trans (mkBranch-sound c (deadBranchElim t) (deadBranchElim f) ctx)
         (ite-cong refl (deadBranchElim-sound-ctx t ctx) (deadBranchElim-sound-ctx f ctx))
 deadBranchElim-sound-ctx (withSF k w a) ctx =
   trans (mkSF-sound k w (deadBranchElim a) ctx)
         (deadBranchElim-sound-ctx a _)
-deadBranchElim-sound-ctx (withVar v a) ctx =
-  trans (mkVar-sound v (deadBranchElim a) ctx)
-        (deadBranchElim-sound-ctx a _)
 deadBranchElim-sound-ctx (hist1D s x e) ctx =
   cong (λ v → mkFill _ (ctxVar ctx) x v (ctxWeight ctx) ∷ [])
-       (simp-sound e (ctxRow ctx))
+       (simp-sound e (ctxVar ctx) (ctxRow ctx))
 
--- Top-level theorem: `deadBranchElim` preserves `evalEvent` on EVERY event.
+-- Top-level theorem: `deadBranchElim` preserves every event's fills, under any
+-- choice of variations. (It may remove a variation that only dead code
+-- mentioned, so compare under the original's list.)
 deadBranchElim-sound
-  : ∀ (a : Analysis Γ) (e : Event Γ)
-  → evalEvent (deadBranchElim a) e ≡ evalEvent a e
-deadBranchElim-sound a e = deadBranchElim-sound-ctx a (mkCtx (row e) "" (weight e) nothing)
+  : ∀ (a : Analysis Γ) vs (e : Event Γ)
+  → evalUnder vs (deadBranchElim a) e ≡ evalUnder vs a e
+deadBranchElim-sound a vs e =
+  concatMap-cong (λ u → deadBranchElim-sound-ctx a (mkCtx (row e) "" (weight e) u)) (universes vs)

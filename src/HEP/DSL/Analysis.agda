@@ -7,8 +7,8 @@
 --   2. Applicative / SMC fan-out (`empty`, `_∥_`) for multi-histogram analyses.
 --   3. Selective branching (`when`, `branch`) for cuts, triggers, and
 --      conditional scale factors — lowering to `scf.if` or `arith.select`.
---   4. Explicit SF slot nodes (`withSF`) and variation scopes (`withVar`) so
---      static-analysis backends can verify schema & SF disjointness without
+--   4. Explicit SF slot nodes (`withSF`) and systematic variations (`varied`)
+--      so static-analysis backends can collect slots and variations without
 --      running a single event.
 --   5. Backends are algebras (see `HEP.DSL.Algebra`), i.e. catamorphisms out
 --      of this initial syntax!
@@ -35,6 +35,10 @@ data Expr (Γ : Schema) : BTy → Set where
   notB  : Expr Γ bool → Expr Γ bool
   -- Branchless conditional (lowers to MLIR `arith.select`).
   ite   : ∀ {τ} → Expr Γ bool → Expr Γ τ → Expr Γ τ → Expr Γ τ
+  -- Systematic variation: `varied v nominal shifted` is `shifted` while the
+  -- analysis is being run under variation `v`, and `nominal` otherwise. It may
+  -- appear in cuts, weights and observables alike.
+  varied : ∀ {τ} → ℕ → Expr Γ τ → Expr Γ τ → Expr Γ τ
 
 litN : ∀ {Γ} → ℕ → Expr Γ num
 litN n = lit (natD n)
@@ -58,8 +62,6 @@ data Analysis (Γ : Schema) : Set where
   branch   : Expr Γ bool → Analysis Γ → Analysis Γ → Analysis Γ
   -- Named scale-factor slot application (slot id + weight expression).
   withSF   : ℕ → Expr Γ num → Analysis Γ → Analysis Γ
-  -- Systematic variation dependency scope (variation id).
-  withVar  : ℕ → Analysis Γ → Analysis Γ
   -- Leaf reduction: 1D histogram fill (name, axis, observable).
   hist1D   : String → Axis → Expr Γ num → Analysis Γ
 

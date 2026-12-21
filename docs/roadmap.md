@@ -9,11 +9,10 @@ The goal: an ergonomic, powerful library for defining HEP analysis tasks, where 
 | A | Fix build and correctness items, CI | ✅ Done |
 | B | Typed column schema, single `Expr`, axes in the AST, shared `Plan`, one MLIR lowering, runnable kernels | ✅ Done |
 | C | Denotation, equational laws, proof-carrying rewrites with a trace, [`Semantics.md`](Semantics.md) | ✅ Done (open points below) |
+| — | Systematic variations that change values (`varied`), with laws and lowering | ✅ Done |
 | D | Jagged collections with laws and lowering | ⬜ Next |
 | E | Reducer generalisation (`collect` feature tensors for SBI), then differentiable semantics | ⬜ |
 | F | Connect stats (`StatTemplate`) and, if needed, reals / IRC refinement | ⬜ |
-
-**Open question for the maintainer:** whether to give systematic variations real semantics (below) before starting Phase D.
 
 ## Phase D: jagged collections
 
@@ -23,13 +22,14 @@ Nothing is implemented yet. Intended shape (Audit §10.4), to be designed rather
 - First-order, typed combinators: `filter`, `map`, `sortBy`, `take n`, `count`, `any` / `all`, `sum`, `max`, `argmax`, `pairs`. No host closures, so `Expr` will need bound variables (it has none today).
 - Semantics extends `HEP.Backend.Eval`; laws (`filter` fusion, `map` / `filter` commuting, ...) go in `HEP.Semantics.Laws`.
 - Lowering to flat values plus offsets (Arrow style). Kernel arguments are flat `memref<?x...>` today, so offsets are just more arguments.
+- `varied` must work for collection columns and combinators (e.g. a jet energy scale applied by `map`).
 - Per-object scale factors, reduced into the event weight. This is the first real test of the scale-factor invariant.
 
 ## Open items from earlier phases
 
-- **Variations only tag fills.** No expression depends on the variation, so every variation slot holds nominal numbers. Needs an expression form such as `varied v e₁ e₂`, or variation-valued columns and weights, plus laws.
+- **Variations** ([`Semantics.md`](Semantics.md) §1): shifted values must be computed by an expression or read from another column via `varied`; `Cutflow` is nominal only; kernels run the whole analysis once per variation slot, without restricting a slot to the histograms that depend on it; the output is not yet connected to `Stats.Model`'s templates.
 - **Scale-factor invariant.** No theorem connects `Static.hasDuplicateSF` to the evaluator. `HEP.ScaleFactor` (type-level slots) is not used by the DSL.
-- **Flagged analyses are still lowered** (duplicate SF, histogram conflict, nested variation).
+- **Flagged analyses are still lowered** (duplicate SF, histogram conflict).
 - **Stats kernels do not link** (`@hep_neg_log_*` is unimplemented). Verified tensor reverse-mode AD through `agda-mlir` (`AD.Full`) is not wired up.
 - **Unused by the pipeline:** `Category.Selective`, `Category.Fold`, `ScaleFactor`, `Variation` (used only by `Stats.Model`). Connect them or move them aside (Audit §2.6).
 - **Rewrites:** the static report of a rewritten analysis is not proved equal to the original's; expression equality is syntactic; no cost model (e.g. `scf.if` versus masking).

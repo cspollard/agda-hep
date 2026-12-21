@@ -8,7 +8,7 @@ open import Data.String.Base using (String)
 open import Relation.Binary.PropositionalEquality using (_≡_; refl)
 
 open import HEP.DSL.Analysis
-open import HEP.Backend.Eval using (FillRecord; evalStream)
+open import HEP.Backend.Eval using (FillRecord; evalStreamUnder)
 open import HEP.Examples.Toy
 open import HEP.Semantics
 open import HEP.Transform.Rewrite
@@ -44,6 +44,17 @@ _ : result (optimise nested) ≡ when (andB (# "pass_trig") (# "is_barrel")) ptH
 _ = refl
 
 -- The guarantee comes with the rewrite: any histogram content is unchanged.
-_ : ∀ f es → observe f (evalStream verbose es)
-           ≡ observe f (evalStream (result (share verbose)) es)
+_ : ∀ vs f es → observe f (evalStreamUnder vs verbose es)
+              ≡ observe f (evalStreamUnder vs (result (share verbose)) es)
 _ = ≋-observe (proof (share verbose))
+
+-- A shared varied weight is merged like any other; a different shift is not.
+sys : Analysis Toy
+sys = withSF 0 (varied 1 (litN 2) (litN 3)) ptH
+    ∥ withSF 0 (varied 1 (litN 2) (litN 3)) nJetsH
+    ∥ withSF 0 (varied 1 (litN 2) (litN 4)) ptH
+
+_ : result (share sys)
+  ≡ ( withSF 0 (varied 1 (litN 2) (litN 3)) (ptH ∥ nJetsH)
+    ∥ withSF 0 (varied 1 (litN 2) (litN 4)) ptH )
+_ = refl

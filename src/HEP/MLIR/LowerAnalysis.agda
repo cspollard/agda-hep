@@ -26,6 +26,8 @@ open import Codegen.Emit using (Names; module Emit)
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis using (Expr; Analysis)
 open import HEP.DSL.Algebra using (ExprAlg; foldExpr; AnalysisAlg; foldAnalysis)
+open import HEP.DSL.Variations using (Universe; universes)
+open import HEP.Backend.Eval using (active)
 open import HEP.Backend.Plan
 open import HEP.MLIR.Sig
 open import Syntax.Free ΣHEP using (_⇒_; _∘_; gen; !; π₁; π₂; ⟨_,_⟩)
@@ -53,8 +55,10 @@ private
   select w num  c t f = gen (selectF w) ∘ ⟨ c , ⟨ t , f ⟩ ⟩
   select w bool c t f = gen (selectI w) ∘ ⟨ c , ⟨ t , f ⟩ ⟩
 
-lowerExpr : ∀ {Γ τ} (w : Width) → Expr Γ τ → IDX ⇒ ValObj w τ
-lowerExpr {Γ} w = go
+-- The universe is known at lowering time, so `varied` picks a side here and
+-- costs nothing at run time.
+lowerExpr : ∀ {Γ τ} (w : Width) → Universe → Expr Γ τ → IDX ⇒ ValObj w τ
+lowerExpr {Γ} w u = go
   where
     open Expr
     go : ∀ {τ} → Expr Γ τ → IDX ⇒ ValObj w τ
@@ -69,10 +73,11 @@ lowerExpr {Γ} w = go
     go (orB a b)       = gen (orI w) ∘ ⟨ go a , go b ⟩
     go (notB a)        = gen (notI w) ∘ go a
     go (ite {τ} c t f) = select w τ (go c) (go t) (go f)
+    go (varied v a b)  = if active u v then go b else go a
 
 -- A scalar expression as a function of the event index.
 emitExprMLIR : ∀ {Γ} → String → Expr Γ num → String
-emitExprMLIR name e = render (func name IDX F64 (lowerExpr one e) ∷ [])
+emitExprMLIR name e = render (func name IDX F64 (lowerExpr one nothing e) ∷ [])
 
 ------------------------------------------------------------------------
 -- Analyses: masked, branchless updates of the histogram tensor
@@ -82,7 +87,7 @@ record KernelCtx (w : Width) : Set where
   constructor mkKCtx
   field
     kChanPath : String
-    kVarId    : Maybe ℕ
+    kUniverse : Universe
     kMask     : IDX ⇒ MaskObj w
     kWeight   : IDX ⇒ NumObj w
 
@@ -143,21 +148,20 @@ lowerAnalysisAlg w p = record
   ; onChan   = λ label body ctx →
                  body (record ctx { kChanPath = joinPath (kChanPath ctx) label })
   ; onWhen   = λ cond body ctx →
-                 body (record ctx { kMask = and (kMask ctx) (lowerExpr w cond) })
+                 body (record ctx { kMask = and (kMask ctx) (lowerExpr w (kUniverse ctx) cond) })
   ; onBranch = λ cond t f ctx →
-                 let c  = lowerExpr w cond
+                 let c  = lowerExpr w (kUniverse ctx) cond
                      ht = t (record ctx { kMask = and (kMask ctx) c })
                      mf = and (kMask ctx) (gen (notI w) ∘ c)
                  in f (record ctx { kMask = mf }) ∘ ⟨ π₁ , ht ⟩
   ; onSF     = λ _ wExpr body ctx →
                  body (record ctx
-                   { kWeight = gen (mulF w) ∘ ⟨ kWeight ctx , lowerExpr w wExpr ⟩ })
-  ; onVar    = λ v body ctx → body (record ctx { kVarId = just v })
+                   { kWeight = gen (mulF w) ∘ ⟨ kWeight ctx , lowerExpr w (kUniverse ctx) wExpr ⟩ })
   ; onHist1D = λ name x obs ctx →
                  accum w p
-                   (findVarIdx (kVarId ctx) (planVars p))
+                   (findVarIdx (kUniverse ctx) (planVars p))
                    (findHistIdx (joinPath (kChanPath ctx) name) (planHists p))
-                   x (kMask ctx) (kWeight ctx) (lowerExpr w obs)
+                   x (kMask ctx) (kWeight ctx) (lowerExpr w (kUniverse ctx) obs)
   }
   where
     and : IDX ⇒ MaskObj w → IDX ⇒ MaskObj w → IDX ⇒ MaskObj w
@@ -170,9 +174,20 @@ lowerAnalysisAlg w p = record
 private
   -- The per-event (or per-chunk) histogram update for analysis `a`.
   updateOf : ∀ {Γ} (w : Width) (a : Analysis Γ) → KernelFn (planOf a)
-  updateOf w a =
-    foldAnalysis (lowerAnalysisAlg w (planOf a)) a
-      (mkKCtx "" nothing (gen (constB w true) ∘ !) (gen (loadWeight w)))
+  updateOf w a = go (universes (planVars p))
+    where
+      p = planOf a
+
+      inUniverse : Universe → KernelFn p
+      inUniverse u =
+        foldAnalysis (lowerAnalysisAlg w p) a
+          (mkKCtx "" u (gen (constB w true) ∘ !) (gen (loadWeight w)))
+
+      -- One update per universe, threading the histogram through them. CSE
+      -- shares the column loads, cuts and weights that do not vary.
+      go : List Universe → KernelFn p
+      go []       = π₂
+      go (u ∷ us) = go us ∘ ⟨ π₁ , inUniverse u ⟩
 
   memrefTy : BTy → String
   memrefTy num  = "memref<?xf64>"

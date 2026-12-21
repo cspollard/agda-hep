@@ -2,8 +2,8 @@
 
 -- What an analysis MEANS, and when two analyses mean the same thing.
 --
--- The denotation of `a` in a context is the list of fills the reference
--- evaluator produces. Two analyses are equivalent (`a ≋ b`) when, in every
+-- The denotation of `a` in a context (which includes the active variation) is
+-- the list of fills the reference evaluator produces. Two analyses are equivalent (`a ≋ b`) when, in every
 -- context, their fill lists are permutations of each other. Order is
 -- deliberately ignored: every histogram content is a sum over fills
 -- (`≋-observe`). Cutflows are NOT preserved by `≋`.
@@ -12,7 +12,7 @@
 module HEP.Semantics where
 
 open import Data.Bool.Base using (if_then_else_)
-open import Data.List.Base using (List; []; _∷_; _++_; foldr)
+open import Data.List.Base using (List; []; _∷_; _++_; foldr; concatMap)
 open import Data.List.Properties using (concatMap-++; ++-assoc)
 open import Data.List.Relation.Binary.Permutation.Propositional
   using (_↭_; refl; prep; swap; trans; ↭-reflexive; ↭-sym)
@@ -31,6 +31,7 @@ open import HEP.Category.Moore using (Moore; mkMoore; runMoore; foldState)
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.DSL.Algebra using (foldAnalysis)
+open import HEP.DSL.Variations using (Universe; universes; variations)
 open import HEP.Backend.Eval
 
 private
@@ -78,7 +79,7 @@ channel-cong : ∀ s → a ≋ b → channel s a ≋ channel s b
 channel-cong s p = mk≋ λ ctx → at p _
 
 when-cong : ∀ (q : Expr Γ bool) → a ≋ b → when q a ≋ when q b
-when-cong {Γ} {a} {b} q p = mk≋ λ ctx → go ctx (evalExpr (ctxRow ctx) q)
+when-cong {Γ} {a} {b} q p = mk≋ λ ctx → go ctx (evalIn ctx q)
   where
     go : ∀ ctx x → (if x then ⟦ a ⟧ ctx else []) ↭ (if x then ⟦ b ⟧ ctx else [])
     go ctx Data.Bool.Base.true  = at p ctx
@@ -86,7 +87,7 @@ when-cong {Γ} {a} {b} q p = mk≋ λ ctx → go ctx (evalExpr (ctxRow ctx) q)
 
 branch-cong : ∀ (q : Expr Γ bool) → a ≋ a′ → b ≋ b′ → branch q a b ≋ branch q a′ b′
 branch-cong {Γ} {a} {a′} {b} {b′} q p r =
-  mk≋ λ ctx → go ctx (evalExpr (ctxRow ctx) q)
+  mk≋ λ ctx → go ctx (evalIn ctx q)
   where
     go : ∀ ctx x → (if x then ⟦ a ⟧ ctx else ⟦ b ⟧ ctx)
                      ↭ (if x then ⟦ a′ ⟧ ctx else ⟦ b′ ⟧ ctx)
@@ -95,9 +96,6 @@ branch-cong {Γ} {a} {a′} {b} {b′} q p r =
 
 withSF-cong : ∀ k (w : Expr Γ num) → a ≋ b → withSF k w a ≋ withSF k w b
 withSF-cong k w p = mk≋ λ ctx → at p _
-
-withVar-cong : ∀ v → a ≋ b → withVar v a ≋ withVar v b
-withVar-cong v p = mk≋ λ ctx → at p _
 
 ------------------------------------------------------------------------
 -- Streams
@@ -120,10 +118,22 @@ evalMoore-correct a es = go [] es
     go s []       = sym (Data.List.Properties.++-identityʳ s)
     go s (e ∷ es) = ≡-trans (go (s ++ evalEvent a e) es) (++-assoc s (evalEvent a e) _)
 
--- Equivalent analyses give permuted fills on every stream.
-≋-evalStream : a ≋ b → ∀ es → evalStream a es ↭ evalStream b es
-≋-evalStream p []       = refl
-≋-evalStream p (e ∷ es) = ++⁺ (at p _) (≋-evalStream p es)
+-- Equivalent analyses give permuted fills on every stream, for any choice of
+-- variations. The list is a parameter because `a` and `b` need not mention the
+-- same ones (e.g. after removing dead code).
+≋-evalUnder : a ≋ b → ∀ vs e → evalUnder vs a e ↭ evalUnder vs b e
+≋-evalUnder {a = a} {b = b} p vs e = go (universes vs)
+  where
+    ctx : Universe → EvalCtx _
+    ctx = mkCtx (row e) "" (weight e)
+
+    go : ∀ us → concatMap (λ u → ⟦ a ⟧ (ctx u)) us ↭ concatMap (λ u → ⟦ b ⟧ (ctx u)) us
+    go []       = refl
+    go (u ∷ us) = ++⁺ (at p (ctx u)) (go us)
+
+≋-evalStream : a ≋ b → ∀ vs es → evalStreamUnder vs a es ↭ evalStreamUnder vs b es
+≋-evalStream p vs []       = refl
+≋-evalStream p vs (e ∷ es) = ++⁺ (≋-evalUnder p vs e) (≋-evalStream p vs es)
 
 ------------------------------------------------------------------------
 -- Observations: anything that sums a quantity over fills
@@ -154,6 +164,8 @@ observe-++ f []       ys = sym (ℚP.+-identityˡ _)
 observe-++ f (x ∷ xs) ys =
   ≡-trans (cong (f x +_) (observe-++ f xs ys)) (sym (ℚP.+-assoc (f x) _ _))
 
--- THE guarantee: equivalent analyses fill identical histograms.
-≋-observe : a ≋ b → ∀ f es → observe f (evalStream a es) ≡ observe f (evalStream b es)
-≋-observe p f es = observe-↭ f (≋-evalStream p es)
+-- THE guarantee: equivalent analyses fill identical histograms, in the nominal
+-- and in every varied universe.
+≋-observe : a ≋ b → ∀ vs f es
+          → observe f (evalStreamUnder vs a es) ≡ observe f (evalStreamUnder vs b es)
+≋-observe p vs f es = observe-↭ f (≋-evalStream p vs es)

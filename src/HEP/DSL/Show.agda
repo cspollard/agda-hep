@@ -25,6 +25,7 @@ showExprAlg = record
   ; onOr   = λ a b → "(" ++ a ++ " || " ++ b ++ ")"
   ; onNot  = λ a → "!" ++ a
   ; onIte  = λ c t f → "(" ++ c ++ " ? " ++ t ++ " : " ++ f ++ ")"
+  ; onVaried = λ v a b → "vary[" ++ show v ++ "](" ++ a ++ " -> " ++ b ++ ")"
   }
 
 showExpr : ∀ {Γ τ} → Expr Γ τ → String
@@ -41,7 +42,6 @@ showAlg = record
                  block i ("if " ++ showExpr c) (t (deeper i))
                    ++ block i "else" (f (deeper i))
   ; onSF     = λ k w a i → block i ("sf " ++ show k ++ " " ++ showExpr w) (a (deeper i))
-  ; onVar    = λ v a i → block i ("variation " ++ show v) (a (deeper i))
   ; onHist1D = λ s x e i →
                  i ++ "hist " ++ s ++ " [" ++ show (nBins x) ++ ", "
                    ++ showDec (axLo x) ++ ", " ++ showDec (axHi x) ++ "] "

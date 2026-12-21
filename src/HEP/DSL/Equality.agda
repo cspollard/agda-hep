@@ -77,4 +77,7 @@ notB a    ≟ᴱ notB b    with a ≟ᴱ b
 ite a b c ≟ᴱ ite d e f with a ≟ᴱ d | b ≟ᴱ e | c ≟ᴱ f
 ... | just refl | just refl | just refl = just refl
 ... | _         | _         | _         = nothing
+varied v a b ≟ᴱ varied u c d with v ≟ᴺ u | a ≟ᴱ c | b ≟ᴱ d
+... | yes refl | just refl | just refl = just refl
+... | _        | _         | _         = nothing
 _         ≟ᴱ _         = nothing

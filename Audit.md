@@ -26,7 +26,7 @@ Recommended order of work is in §9.
 
 ## Status (Phases A–C complete)
 
-Phases A–C (§10.6) are done. §1–§9 below describe the code **as originally audited**; they are kept for the reasoning, not as a description of the current code. §10 is still the governing plan. Current plan and open items: [`docs/roadmap.md`](docs/roadmap.md).
+Phases A–C (§10.6) and variation semantics (§2.4) are done. §1–§9 below describe the code **as originally audited**; they are kept for the reasoning, not as a description of the current code. §10 is still the governing plan. Current plan and open items: [`docs/roadmap.md`](docs/roadmap.md).
 
 | Item | Status |
 |---|---|
@@ -34,12 +34,14 @@ Phases A–C (§10.6) are done. §1–§9 below describe the code **as originall
 | 1.2 `HEP.agda` omits `StaticProofs` | **Fixed.** `HEP.Everything` is generated. |
 | 1.3 duplicate-SF false positive | **Fixed.** Only nesting is flagged. |
 | 1.4 `Cutflow.onBranch` | **Fixed.** |
-| 1.5 same-name histograms, 1.6 nested `withVar` | **Detected, not rejected.** |
+| 1.5 same-name histograms | **Detected, not rejected.** |
+| 1.6 nested `withVar` | **Removed** with `withVar`. |
 | 1.7 Bool/number conflation, §2.1 two languages | **Fixed.** One typed `Expr Γ τ`. |
 | 1.8 numeric domains | **Stated** (`docs/Semantics.md` §5). |
 | 1.9 / §2.3 axes, 1.10 ℕ weights | **Fixed.** Still 1D only. |
 | §2.2 hard-coded schema | **Fixed** for scalar columns. Collections are Phase D. |
-| §2.4 variation and SF semantics | Open. |
+| §2.4 variation semantics | **Done**: `varied v nominal shifted`; `withVar` removed. See `docs/Semantics.md` §1. |
+| §2.4 SF semantics | Open. |
 | §2.5 `GStep` comment | **Fixed.** |
 | §2.6 `Selective`, `Fold` unused | Open. `Moore` is now used by `HEP.Semantics`. |
 | §3 lowerings and helpers | **Done** (`Backend.Plan`, one `MLIR.LowerAnalysis`, `DSL.Show`). Module renaming / curation open. |

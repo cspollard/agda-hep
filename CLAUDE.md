@@ -4,7 +4,7 @@ An Agda DSL for HEP analyses with proofs, compiled through MLIR. Read [`README.m
 
 ## State
 
-Phases A–C are done; Phase D (jagged collections) is next and not started. The maintainer may prefer real systematic-variation semantics first: ask.
+Phases A–C and systematic variations (`varied`) are done; Phase D (jagged collections) is next and not started. A fresh checkout needs `git submodule update --init`.
 
 ## Commands
 

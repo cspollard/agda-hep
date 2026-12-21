@@ -166,14 +166,23 @@ _ = refl
 _ : hasHistConflict (analyze demoAnalysis) ≡ false
 _ = refl
 
--- Nested variation scopes are reported.
-nestedVar : Analysis Toy
-nestedVar = withVar 1 (withVar 2 ptH)
+-- Variations are collected from cuts, weights and observables, once each.
+variedEverywhere : Analysis Toy
+variedEverywhere =
+  when (varied 2 (# "pass_trig") (litB true))
+    (withSF 0 (varied 3 (litN 1) (litN 2))
+      (hist1D "pt" ptAxis (varied 4 (# "pt") (varied 2 (litN 0) (litN 1)))))
 
-_ : hasNestedVar (analyze nestedVar) ≡ true
+_ : length (variations variedEverywhere) ≡ 3
 _ = refl
 
-_ : hasNestedVar (analyze demoAnalysis) ≡ false
+_ : nVarSlots (planOf variedEverywhere) ≡ 4
+_ = refl
+
+-- One variation at a time: under 4 the observable takes its shifted value, the
+-- cut and weight stay nominal, and the inner `varied 2` is not active.
+_ : evalEvent variedEverywhere (toyEvent 1 40 3 false true)
+  ≡ mkFill "pt" (just 2) ptAxis (fromℕℚ 40) (fromℕℚ 1) ∷ []
 _ = refl
 
 -- The tensor plan shared by the backends.
@@ -206,6 +215,8 @@ _ = refl
 -- Barrel event: weight 1 * SF 2 = 2.
 _ : evalEvent demoAnalysis evtBarrel
   ≡ mkFill "signal/pt" nothing ptAxis (q 40) (q 2)
+  ∷ mkFill "signal/njets" nothing nJetsAxis (q 3) (q 2)
+  ∷ mkFill "signal/pt" (just 1) ptAxis (q 50) (q 2)
   ∷ mkFill "signal/njets" (just 1) nJetsAxis (q 3) (q 2)
   ∷ []
 _ = refl
@@ -213,6 +224,8 @@ _ = refl
 -- Endcap event: weight 2 * SF 3 = 6.
 _ : evalEvent demoAnalysis evtEndcap
   ≡ mkFill "signal/pt" nothing ptAxis (q 50) (q 6)
+  ∷ mkFill "signal/njets" nothing nJetsAxis (q 2) (q 6)
+  ∷ mkFill "signal/pt" (just 1) ptAxis (toℚ (dec 625 1)) (q 6)
   ∷ mkFill "signal/njets" (just 1) nJetsAxis (q 2) (q 6)
   ∷ []
 _ = refl
@@ -325,9 +338,9 @@ _ : deadBranchElim messyAnalysis ≡ when (# "pass_trig") ptH
 _ = refl
 
 -- Verified soundness holds for every event:
-_ : evalEvent (deadBranchElim messyAnalysis) evtBarrel
-  ≡ evalEvent messyAnalysis evtBarrel
-_ = deadBranchElim-sound messyAnalysis evtBarrel
+_ : evalUnder [] (deadBranchElim messyAnalysis) evtBarrel
+  ≡ evalUnder [] messyAnalysis evtBarrel
+_ = deadBranchElim-sound messyAnalysis [] evtBarrel
 
 ------------------------------------------------------------------------
 -- 8. Phase 3 tests: Lorentz 4-vector kinematics & IRC-safety composition

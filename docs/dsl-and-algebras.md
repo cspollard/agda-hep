@@ -30,7 +30,7 @@ Both syntax trees are indexed by the schema `Γ`:
    - **Applicative / SMC fan-out:** `empty`, `_∥_` (shares a single event stream).
    - **Channel scoping:** `channel` (and helper `channelWithCut`).
    - **`Selective` control flow:** `when`, `branch` (and helper `condSF`).
-   - **Effect & systematic scopes:** `withSF` (slot ID + weight expression) and `withVar` (variation ID).
+   - **Scale factors:** `withSF` (slot ID + weight expression). Systematic variations are not a scope but an expression, `varied v nominal shifted`.
    - **Leaf reductions:** `hist1D` (name, axis, observable).
 
 Every constructor is plain syntax, with no host functions, so every backend can inspect the analysis before running any event. Jagged collections are not supported yet.
@@ -44,7 +44,7 @@ Every constructor is plain syntax, with no host functions, so every backend can 
   - `onEmpty`, `onPar` — monoidal fan-out
   - `onChan` — channel label scoping
   - `onWhen`, `onBranch` — `Selective` conditionals
-  - `onSF`, `onVar` — SF slot & variation scopes
+  - `onSF` — SF slot scopes
   - `onHist1D` — leaf histogram reduction
 
 A new backend is a new algebra; neither the DSL nor user analyses change. `HEP.DSL.Show` (the pretty printer) is the smallest example.

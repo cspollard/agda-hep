@@ -18,6 +18,7 @@ import HEP.DSL.Equality
 import HEP.DSL.Show
 import HEP.DSL.Surface
 import HEP.DSL.Types
+import HEP.DSL.Variations
 import HEP.Examples.Toy
 import HEP.Jet.Adapter
 import HEP.Jet.Bishop

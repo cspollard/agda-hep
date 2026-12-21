@@ -6,11 +6,13 @@
 -- `src/Atlas/PhysObj.hs`) where failing a cut dropped inefficiency scale
 -- factors. Every `when` / `branch` records BOTH `passW` and `failW` (plus
 -- unweighted `passN` / `failN` counts), making cutflow efficiencies exact and
--- composable via a pointwise commutative monoid.
+-- composable via a pointwise commutative monoid. Cutflows are NOMINAL only:
+-- every `varied` takes its nominal value.
 module HEP.Backend.Cutflow where
 
 open import Data.Bool.Base using (Bool; true; false; if_then_else_)
 open import Data.List.Base using (List; []; _∷_; _++_)
+open import Data.Maybe.Base using (nothing)
 open import Data.Nat.Base as ℕ using (ℕ)
 open import Data.Rational.Base using (ℚ; 0ℚ; _+_; _*_)
 open import Data.String.Base using (String)
@@ -64,16 +66,15 @@ cutflowAlg = record
   ; onChan   = λ label body ctx →
                  body (record ctx { cPath = joinPath (cPath ctx) label })
   ; onWhen   = λ cond body ctx →
-                 let p = evalExpr (cRow ctx) cond
+                 let p = evalExpr nothing (cRow ctx) cond
                  in cutEntry (cPath ctx) p (cWeight ctx)
                       ∷ (if p then body ctx else [])
   ; onBranch = λ cond t f ctx →
-                 let p = evalExpr (cRow ctx) cond
+                 let p = evalExpr nothing (cRow ctx) cond
                  in cutEntry (cPath ctx) p (cWeight ctx)
                       ∷ (if p then t ctx else f ctx)
   ; onSF     = λ _ wExpr body ctx →
-                 body (record ctx { cWeight = cWeight ctx * evalExpr (cRow ctx) wExpr })
-  ; onVar    = λ _ body ctx → body ctx
+                 body (record ctx { cWeight = cWeight ctx * evalExpr nothing (cRow ctx) wExpr })
   ; onHist1D = λ _ _ _ _ → []
   }
 

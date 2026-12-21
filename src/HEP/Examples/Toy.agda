@@ -30,11 +30,16 @@ basicKinH = ptH ∥ nJetsH
 trigAndPt : ℕ → Expr Toy bool
 trigAndPt minPt = andB (# "pass_trig") (ge (# "pt") (litN minPt))
 
+-- `pt` with a systematic: variation 1 scales it up by 25%, which also lets
+-- more events pass the cut.
+ptScaled : Expr Toy num
+ptScaled = varied 1 (# "pt") (mul (# "pt") (lit (dec 125 2)))
+
 demoAnalysis : Analysis Toy
 demoAnalysis =
-  channelWithCut "signal" (trigAndPt 25)
+  channelWithCut "signal" (andB (# "pass_trig") (ge ptScaled (litN 25)))
     (condSF (# "is_barrel") 0 (litN 2) (litN 3)
-      (ptH ∥ withVar 1 nJetsH))
+      (hist1D "pt" ptAxis ptScaled ∥ nJetsH))
 
 demoEvents : List (Event Toy)
 demoEvents =

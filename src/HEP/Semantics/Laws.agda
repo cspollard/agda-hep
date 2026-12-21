@@ -10,6 +10,7 @@ open import Data.List.Base using (List; []; _∷_; _++_)
 open import Data.List.Properties using (++-assoc; ++-identityʳ)
 open import Data.List.Relation.Binary.Permutation.Propositional.Properties
   using (++-comm)
+open import Data.Maybe.Base using (nothing)
 open import Data.Nat.Base using (ℕ)
 open import Data.Rational.Base using (ℚ; _*_)
 import Data.Rational.Properties as ℚP
@@ -61,15 +62,15 @@ private
 
 -- Fan-out under a cut is the cut applied to each side.
 when-∥ : when p (a ∥ b) ≋ (when p a ∥ when p b)
-when-∥ {p = p} {a} {b} = exact λ ctx → if-++ (evalExpr (ctxRow ctx) p) (⟦ a ⟧ ctx) (⟦ b ⟧ ctx)
+when-∥ {p = p} {a} {b} = exact λ ctx → if-++ (evalIn ctx p) (⟦ a ⟧ ctx) (⟦ b ⟧ ctx)
 
 -- Cut fusion.
 when-when : when p (when q a) ≋ when (andB p q) a
 when-when {p = p} {q = q} {a = a} = exact λ ctx →
-  if-if (evalExpr (ctxRow ctx) p) (evalExpr (ctxRow ctx) q) (⟦ a ⟧ ctx)
+  if-if (evalIn ctx p) (evalIn ctx q) (⟦ a ⟧ ctx)
 
 when-empty : when p (empty {Γ}) ≋ empty
-when-empty {p = p} = exact λ ctx → go (evalExpr (ctxRow ctx) p)
+when-empty {p = p} = exact λ ctx → go (evalIn ctx p)
   where go : ∀ x → (if x then [] else []) ≡ []
         go true  = refl
         go false = refl
@@ -82,7 +83,7 @@ when-false = exact λ _ → refl
 
 -- The two-armed branch is two complementary cuts.
 branch-when : branch p a b ≋ (when p a ∥ when (notB p) b)
-branch-when {p = p} {a} {b} = exact λ ctx → go (evalExpr (ctxRow ctx) p) (⟦ a ⟧ ctx) (⟦ b ⟧ ctx)
+branch-when {p = p} {a} {b} = exact λ ctx → go (evalIn ctx p) (⟦ a ⟧ ctx) (⟦ b ⟧ ctx)
   where go : ∀ x (xs ys : List FillRecord)
            → (if x then xs else ys) ≡ (if x then xs else []) ++ (if not x then ys else [])
         go true  xs ys = sym (++-identityʳ xs)
@@ -128,18 +129,29 @@ withSF-comm : ∀ k l (v w : Expr Γ num) {a}
             → withSF k v (withSF l w a) ≋ withSF l w (withSF k v a)
 withSF-comm k l v w {a} = exact λ ctx →
   cong (λ x → ⟦ a ⟧ (record ctx { ctxWeight = x }))
-       (swap-weights (ctxWeight ctx) (evalExpr (ctxRow ctx) v) (evalExpr (ctxRow ctx) w))
+       (swap-weights (ctxWeight ctx) (evalIn ctx v) (evalIn ctx w))
 
 ------------------------------------------------------------------------
 -- Variations
 ------------------------------------------------------------------------
 
-withVar-∥ : ∀ v → withVar v (a ∥ b) ≋ (withVar v a ∥ withVar v b)
-withVar-∥ v = exact λ _ → refl
+private
+  if-same : ∀ {A : Set} (x : Bool) (y : A) → (if x then y else y) ≡ y
+  if-same true  y = refl
+  if-same false y = refl
 
-withVar-when : ∀ v → withVar v (when p a) ≋ when p (withVar v a)
-withVar-when v = exact λ _ → refl
+-- A cut that does not actually vary is the plain cut.
+when-varied-same : ∀ v → when (varied v p p) a ≋ when p a
+when-varied-same {p = p} {a = a} v = exact λ ctx →
+  cong (λ x → if x then ⟦ a ⟧ ctx else []) (if-same (active (ctxVar ctx) v) (evalIn ctx p))
 
--- The innermost variation scope wins.
-withVar-withVar : ∀ v u → withVar v (withVar u a) ≋ withVar u a
-withVar-withVar v u = exact λ _ → refl
+-- Likewise for a weight.
+withSF-varied-same : ∀ v k (w : Expr Γ num) {a} → withSF k (varied v w w) a ≋ withSF k w a
+withSF-varied-same v k w {a} = exact λ ctx →
+  cong (λ x → ⟦ a ⟧ (record ctx { ctxWeight = ctxWeight ctx * x }))
+       (if-same (active (ctxVar ctx) v) (evalIn ctx w))
+
+-- Under nominal, `varied` is its first argument.
+evalExpr-nominal : ∀ {τ} v (r : Row Γ) (x y : Expr Γ τ)
+                 → evalExpr nothing r (varied v x y) ≡ evalExpr nothing r x
+evalExpr-nominal v r x y = refl

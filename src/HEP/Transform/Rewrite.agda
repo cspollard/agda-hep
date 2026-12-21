@@ -4,8 +4,8 @@
 -- input, and a trace of the laws applied.
 --
 --   * `fuseCuts`: nested cuts become one conjunction.
---   * `share`: sibling analyses under the same channel, cut, scale factor or
---     variation are merged under one copy of it.
+--   * `share`: sibling analyses under the same channel, cut or scale factor are
+--     merged under one copy of it.
 --
 -- Both preserve every histogram (`Semantics.≋-observe`). They do NOT preserve
 -- cutflows, and they may reorder the histogram indices of a `Plan`, so compare
@@ -79,9 +79,6 @@ fuseCuts (branch c t f) =
 fuseCuts (withSF k w a) =
   let rewritten a′ p s = fuseCuts a
   in rewritten (withSF k w a′) (withSF-cong k w p) s
-fuseCuts (withVar v a) =
-  let rewritten a′ p s = fuseCuts a
-  in rewritten (withVar v a′) (withVar-cong v p) s
 fuseCuts (hist1D n x e) = keep (hist1D n x e)
 
 ------------------------------------------------------------------------
@@ -141,13 +138,6 @@ combine (withSF k v a) (withSF j w b) with k ≟ᴺ j | v ≟ᴱ w
              (≋-trans (≋-sym (withSF-∥ k v)) (withSF-cong k v p))
              (("share sf " ++ₛ show k ++ₛ " " ++ₛ showExpr v) ∷ l))
 ... | _ | _ = nothing
-combine (withVar v a) (withVar u b) with v ≟ᴺ u
-... | no _ = nothing
-... | yes refl =
-  let rewritten c p l = merge a b
-  in just (rewritten (withVar v c)
-             (≋-trans (≋-sym (withVar-∥ v)) (withVar-cong v p))
-             (("share variation " ++ₛ show v) ∷ l))
 combine _ _ = nothing
 
 -- Apply sharing everywhere, innermost first.
@@ -170,9 +160,6 @@ share (branch c t f) =
 share (withSF k w a) =
   let rewritten a′ p s = share a
   in rewritten (withSF k w a′) (withSF-cong k w p) s
-share (withVar v a) =
-  let rewritten a′ p s = share a
-  in rewritten (withVar v a′) (withVar-cong v p) s
 share (hist1D n x e) = keep (hist1D n x e)
 
 optimise : (a : Analysis Γ) → Rewrite a

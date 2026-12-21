@@ -17,16 +17,17 @@ plus the verified pass [`HEP.Transform.Optimize`](../src/HEP/Transform/Optimize.
 
 - `hists : List (String × Axis)` — all reachable histograms and their axes.
 - `sfSlots : List ℕ` — all referenced scale-factor slot IDs.
-- `varIds : List ℕ` — all referenced systematic variation IDs.
+- `varIds : List ℕ` — every variation some cut, weight or observable depends on (`HEP.DSL.Variations.variations`, which the evaluator uses too).
 - `hasDuplicateSF : Bool` — duplicate-SF detection. Double counting means **nesting**: `withSF k (… withSF k …)`.
   - Sibling `_∥_` analyses see the same event and weight context, so they may share a slot (fan-out is **not** flagged).
   - Mutually exclusive `branch` arms may share a slot (e.g., barrel vs. endcap SF).
 - `hasHistConflict : Bool` — two histograms with the same path but different axes.
-- `hasNestedVar : Bool` — a `withVar` nested in another `withVar` (an error: backends use the innermost scope).
 
 These are checked by `refl` in [`test/Tests.agda`](../test/Tests.agda). They are reported, not rejected: the lowering does not refuse a flagged analysis.
 
 `planOf : Analysis Γ → Plan` turns the report into the tensor layout `[nVars × nHists × nBins × 3]` (variation slot 0 is nominal) and the histogram and variation indices. [`StaticProofs`](../src/HEP/Backend/StaticProofs.agda) proves the histogram lookup the lowering uses is in bounds.
+
+The lowering emits one update per variation slot inside the same loop. Which side of each `varied` to take is decided when the kernel is generated, so there is no run-time select, and CSE shares what does not vary. The work per event still grows with the number of variations: nothing yet restricts a slot to the histograms that depend on it.
 
 ---
 
@@ -34,7 +35,7 @@ These are checked by `refl` in [`test/Tests.agda`](../test/Tests.agda). They are
 
 `evalAlg : AnalysisAlg Γ (EvalM Γ)` executes an `Analysis Γ` over `Event Γ` (a weight and one row of the schema) in exact `ℚ` arithmetic, producing a list of `FillRecord`s (`histPath`, `varId`, `fillAxis`, `value`, `fillWgt`). `binOf : Axis → ℚ → ℕ` is the reference binning: uniform bins on `[lo, hi]`, with under- and overflow clamped into the edge bins.
 
-Exact arithmetic lets tests check trigger short-circuiting, fractional scale factors and variation tagging by `refl`. It is the specification the compiled backends should agree with.
+Exact arithmetic lets tests check trigger short-circuiting, fractional scale factors and systematic variations by `refl`. It is the specification the compiled backends should agree with.
 
 ---
 
@@ -49,8 +50,8 @@ Exact arithmetic lets tests check trigger short-circuiting, fractional scale fac
 `deadBranchElim : Analysis Γ → Analysis Γ` performs expression simplification (`simp`), dead-branch elimination on `when`/`branch`, and monoidal identity cleanup (`empty ∥ a → a`, empty scopes). Both passes have machine-checked soundness theorems:
 
 ```agda
-simp-sound          : ∀ e r → evalExpr r (simp e) ≡ evalExpr r e
-deadBranchElim-sound : ∀ a e → evalEvent (deadBranchElim a) e ≡ evalEvent a e
+simp-sound           : ∀ e u r → evalExpr u r (simp e) ≡ evalExpr u r e
+deadBranchElim-sound : ∀ a vs e → evalUnder vs (deadBranchElim a) e ≡ evalUnder vs a e
 ```
 
 ---
@@ -83,7 +84,7 @@ This is differential testing, not verification. The oracle is exact `ℚ` and th
 ### Current limits
 
 - `HEP.MLIR.LowerStats` / `StatsAD` still emit calls to `@hep_neg_log_*` symbols that nothing implements.
-- A flagged analysis (duplicate SF, histogram conflict, nested variation) is still lowered.
+- A flagged analysis (duplicate SF, histogram conflict) is still lowered.
 - Column names must be valid MLIR identifiers.
 
 See [`Tutorial.lagda.md`](Tutorial.lagda.md) for a worked literate Agda example and [`TensorPlan.md`](TensorPlan.md) for the earlier staged plan.

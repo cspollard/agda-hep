@@ -33,6 +33,7 @@ record ExprAlg (Γ : Schema) (F : BTy → Set) : Set where
     onOr   : F bool → F bool → F bool
     onNot  : F bool → F bool
     onIte  : ∀ {τ} → F bool → F τ → F τ → F τ
+    onVaried : ∀ {τ} → ℕ → F τ → F τ → F τ
 
 -- Catamorphism (fold) over `Expr`.
 foldExpr : ∀ {Γ F} → ExprAlg Γ F → ∀ {τ} → Expr Γ τ → F τ
@@ -51,6 +52,7 @@ foldExpr {Γ} {F} alg = go
     go (orB a b)   = onOr (go a) (go b)
     go (notB a)    = onNot (go a)
     go (ite c t f) = onIte (go c) (go t) (go f)
+    go (varied v a b) = onVaried v (go a) (go b)
 
 -- Algebra over the `Analysis` DSL.
 -- `onWhen` and `onBranch` correspond to `Selective` (`whenS` / `ifS`), and
@@ -63,7 +65,6 @@ record AnalysisAlg (Γ : Schema) (R : Set) : Set where
     onWhen   : Expr Γ bool → R → R
     onBranch : Expr Γ bool → R → R → R
     onSF     : ℕ → Expr Γ num → R → R
-    onVar    : ℕ → R → R
     onHist1D : String → Axis → Expr Γ num → R
 
 -- Catamorphism (fold) over `Analysis`.
@@ -78,5 +79,4 @@ foldAnalysis {Γ} {R} alg = go
     go (when c a)     = onWhen c (go a)
     go (branch c t f) = onBranch c (go t) (go f)
     go (withSF k w a) = onSF k w (go a)
-    go (withVar v a)  = onVar v (go a)
     go (hist1D s x e) = onHist1D s x e

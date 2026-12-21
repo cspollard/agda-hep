@@ -20,7 +20,7 @@ open import Data.Unit.Base using (⊤; tt)
 
 open import HEP.DSL.Types using (Schema; num; bool; Axis)
 open import HEP.DSL.Analysis
-  using (Expr; Analysis; empty; _∥_; channel; when; withSF; withVar; hist1D;
+  using (Expr; Analysis; empty; _∥_; channel; when; withSF; hist1D;
          channelWithCut; condSF)
 
 ------------------------------------------------------------------------
@@ -82,9 +82,6 @@ applySFStep slotId wExpr = mkStep (withSF slotId wExpr) tt
 inChannel : String → GStep Γ ⊤
 inChannel label = mkStep (channel label) tt
 
-underVar : ℕ → GStep Γ ⊤
-underVar varId = mkStep (withVar varId) tt
-
 applyCondSF : Expr Γ bool → ℕ → Expr Γ num → Expr Γ num → GStep Γ ⊤
 applyCondSF cond slotId thenSF elseSF = mkStep (condSF cond slotId thenSF elseSF) tt
 
@@ -92,11 +89,7 @@ applyCondSF cond slotId thenSF elseSF = mkStep (condSF cond slotId thenSF elseSF
 fillHist : String → Axis → Expr Γ num → GStep Γ ⊤
 fillHist name x obs = mkStep (λ rest → hist1D name x obs ∥ rest) tt
 
--- Emit a histogram fill tagged with systematic variation `v`.
-fillVar : ℕ → String → Axis → Expr Γ num → GStep Γ ⊤
-fillVar v name x obs = mkStep (λ rest → withVar v (hist1D name x obs) ∥ rest) tt
-
--- Run a sub-pipeline without leaking its cuts/SFs/variations to following steps.
+-- Run a sub-pipeline without leaking its cuts/SFs to following steps.
 scoped : GStep Γ A → GStep Γ ⊤
 scoped (mkStep w _) = mkStep (λ rest → w empty ∥ rest) tt
 

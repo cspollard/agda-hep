@@ -8,7 +8,7 @@
 -- events and compares. So the expected values are never copied by hand.
 module Emit where
 
-open import IO
+open import IO hiding (when)
 open import Data.Bool.Base using (Bool; true; false; if_then_else_)
 open import Data.Integer.Show renaming (show to showℤ)
 open import Data.List.Base
@@ -27,17 +27,21 @@ open import HEP.Examples.Toy
 open import HEP.MLIR.LowerAnalysis
 
 -- A second analysis exercising what the demo does not: `branch` without SFs,
--- `orB`, `eqN`, `ite`, `mul`, fractional weights, a negative axis, two
--- variations and repeated fills of one histogram.
+-- `orB`, `eqN`, `ite`, `mul`, fractional weights, a negative axis, repeated
+-- fills of one histogram, and several variations reaching a branch condition,
+-- a weight, a boolean column and observables.
 edgeAnalysis : Analysis Toy
 edgeAnalysis =
-  withSF 1 (lit (dec 95 2))
-    (branch (orB (eqN (# "njets") (litN 2)) (notB (# "pass_trig")))
-      (channel "a" (withVar 3 (hist1D "d" (mkAxis 5 (negD 25 1) (dec 25 1))
-                                  (add (mul (# "njets") (lit (dec 5 1))) (lit (negD 2 0))))))
-      (channel "b" (hist1D "x" ptAxis (ite (# "is_barrel") (# "pt") (lit (dec 3050 1))))
-        ∥ channel "b" (withVar 7 (hist1D "x" ptAxis (# "pt")))
-        ∥ channel "b" (hist1D "x" ptAxis (# "pt"))))
+  withSF 1 (varied 2 (lit (dec 95 2)) (lit (dec 105 2)))
+    (branch (orB (eqN (varied 3 (# "njets") (add (# "njets") (litN 1))) (litN 2))
+                 (notB (# "pass_trig")))
+      (channel "a" (hist1D "d" (mkAxis 5 (negD 25 1) (dec 25 1))
+                      (add (mul (# "njets") (lit (dec 5 1))) (lit (negD 2 0)))))
+      (channel "b"
+         (hist1D "x" ptAxis (ite (varied 7 (# "is_barrel") (notB (# "is_barrel")))
+                                 (# "pt") (lit (dec 3050 1))))
+        ∥ channel "b" (hist1D "x" ptAxis (varied 7 (# "pt") (mul (# "pt") (lit (dec 75 2)))))
+        ∥ channel "b" (when (ge ptScaled (litN 100)) (hist1D "x" ptAxis (# "pt")))))
 
 ------------------------------------------------------------------------
 -- Pseudo-random events. All values are multiples of 0.25, so exact in f64,
