@@ -171,3 +171,58 @@ _ : evalEvent exampleAnalysis evtEndcap
   ∷ mkFill "signal/njets" (just 1) 10 2 6
   ∷ []
 _ = refl
+
+------------------------------------------------------------------------
+-- 6. Phase 1 tests: decidable SF disjointness, TypedExpr, Surface DSL,
+--    and MLIRBridge tensor plan
+------------------------------------------------------------------------
+
+-- Ergonomic auto-checked SF combination (no manual proof needed!):
+sfAuto : SF (singleSlot {2} zero ∪ₛ singleSlot {2} (suc zero)) ℕ
+sfAuto = combineSF! _*_ {refl} sf0 sf1
+
+_ : runSF _*_ 1 sfAuto ≡ 15
+_ = refl
+
+-- TypedExpr with local `letIn` value-passing and `ite` (`arith.select`):
+letExpr : TExpr (scalar ∷ index ∷ []) scalar
+letExpr =
+  letIn (var here)
+    (ite (geI (var (there (there here))) (litI 2))
+         (addS (var here) (litS 10))
+         (var here))
+
+_ : evalTExpr natOps (λ n → n) (25 ∷ 3 ∷ []) letExpr ≡ 35
+_ = refl
+
+_ : evalTExpr natOps (λ n → n) (25 ∷ 1 ∷ []) letExpr ≡ 25
+_ = refl
+
+-- Ergonomic `do`-notation pipeline using `GStep`:
+doPipeline : Analysis
+doPipeline = runPipeline
+  (do
+    inChannel "sr"
+    require (trigAndPt 25)
+    applySFStep 0 (litN 2)
+    returnG tt)
+  basicKinH
+
+_ : hasDuplicateSF (analyze doPipeline) ≡ false
+_ = refl
+
+_ : evalEvent doPipeline evtBarrel
+  ≡ mkFill "sr/pt" nothing 30 40 2
+  ∷ mkFill "sr/njets" nothing 10 3 2
+  ∷ []
+_ = refl
+
+-- MLIRBridge tensor plan derived from StaticReport:
+_ : nVariations (tensorPlan (compileToBundle exampleAnalysis)) ≡ 2
+_ = refl
+
+_ : nHists (tensorPlan (compileToBundle exampleAnalysis)) ≡ 4
+_ = refl
+
+_ : momentsPerBin (tensorPlan (compileToBundle exampleAnalysis)) ≡ 3
+_ = refl

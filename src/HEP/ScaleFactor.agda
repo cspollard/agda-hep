@@ -13,7 +13,7 @@ module HEP.ScaleFactor where
 open import Data.Bool.Base using (Bool; true; false; _∧_; _∨_; not)
 open import Data.Nat.Base using (ℕ)
 open import Data.Fin.Base using (Fin)
-open import Data.Vec.Base using (Vec; replicate; tabulate; lookup; foldr; zipWith)
+open import Data.Vec.Base using (Vec; []; _∷_; replicate; tabulate; lookup; foldr; zipWith)
 open import Data.Product using (_×_; _,_)
 open import Relation.Binary.PropositionalEquality using (_≡_; refl; cong)
 open import Relation.Nullary using (¬_)
@@ -91,3 +91,37 @@ combineSF _∙_ _ (mkSF v₁) (mkSF v₂) = mkSF (zipWith _∙_ v₁ v₂)
 -- Fold all slots into a single scalar weight using multiplication and unit.
 runSF : ∀ {n A} {s : SFSlots n} → (_∙_ : A → A → A) → A → SF s A → A
 runSF _∙_ one (mkSF vs) = foldr _ _∙_ one vs
+
+-- Decidable disjointness checker for ergonomic automatic SF combination!
+-- When `s₁` and `s₂` are statically known bitmasks, users can simply pass
+-- `refl` for `disjointb s₁ s₂ ≡ true` instead of writing a manual proof.
+disjointb : ∀ {n} → SFSlots n → SFSlots n → Bool
+disjointb []       []       = true
+disjointb (a ∷ as) (b ∷ bs) = not (a ∧ b) ∧ disjointb as bs
+
+-- Soundness: `disjointb s₁ s₂ ≡ true` implies `Disjoint s₁ s₂`.
+disjointb-sound
+  : ∀ {n} (s₁ s₂ : SFSlots n)
+  → disjointb s₁ s₂ ≡ true
+  → Disjoint s₁ s₂
+disjointb-sound (true  ∷ as) (true  ∷ bs) () Fin.zero
+disjointb-sound (false ∷ as) (true  ∷ bs) _  Fin.zero ()
+disjointb-sound (true  ∷ as) (false ∷ bs) _  Fin.zero _ ()
+disjointb-sound (false ∷ as) (false ∷ bs) _  Fin.zero ()
+disjointb-sound (a ∷ as) (b ∷ bs) eq (Fin.suc i) p₁ p₂ =
+  disjointb-sound as bs (andʳ eq) i p₁ p₂
+  where
+    andʳ : ∀ {x y : Bool} → x ∧ y ≡ true → y ≡ true
+    andʳ {true}  refl = refl
+    andʳ {false} ()
+
+-- Ergonomic auto-checked combinator: double-counting fails to typecheck!
+combineSF!
+  : ∀ {n A} {s₁ s₂ : SFSlots n}
+  → (_∙_ : A → A → A)
+  → {auto : disjointb s₁ s₂ ≡ true}
+  → SF s₁ A
+  → SF s₂ A
+  → SF (s₁ ∪ₛ s₂) A
+combineSF! {s₁ = s₁} {s₂ = s₂} _∙_ {auto} =
+  combineSF _∙_ (disjointb-sound s₁ s₂ auto)

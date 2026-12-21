@@ -9,7 +9,7 @@ open import Data.Nat.Show using (show)
 open import Data.Product using (_×_; _,_)
 open import Data.String.Base using (String; _++_)
 
-open import HEP
+open import HEP hiding (_>>=_; _>>_)
 
 -- Sample HEP analysis combining:
 --   * Applicative / SMC fan-out (`_∥_`)
