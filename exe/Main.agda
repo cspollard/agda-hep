@@ -3,11 +3,11 @@ module Main where
 
 open import IO
 open import Data.Bool.Base using (Bool; true; false)
-open import Data.List.Base using (List; []; _∷_)
+open import Data.List.Base as List using (List; []; _∷_)
 open import Data.Nat.Base using (ℕ)
 open import Data.Nat.Show using (show)
-open import Data.Product using (_×_; _,_)
-open import Data.String.Base using (String; _++_)
+open import Data.Product using (_×_; _,_; proj₁; proj₂)
+open import Data.String.Base using (String; _++_; unlines)
 
 open import HEP hiding (_>>=_; _>>_)
 open import HEP.MLIR.LowerAnalysis using (emitAnalysisKernelMLIR)
@@ -41,6 +41,7 @@ main = run do
   putStrLn ("Variation IDs: [" ++ showNats (varIds rep) ++ "]")
   putStrLn ("Variations reaching each histogram:\n" ++ showDeps (histVariations demoAnalysis))
   putStrLn ("Variations reaching the cutflow: [" ++ showNats (cutVariations demoAnalysis) ++ "]")
+  putStrLn ("Cutflow rows:\n" ++ unlines (List.map (λ c → "  " ++ proj₁ c ++ " " ++ proj₂ c) (cutSites "" demoAnalysis)))
   putStrLn ("Duplicate SF detected: " ++ showBool (hasDuplicateSF rep))
   putStrLn ""
   putStrLn "=== Analysis ==="

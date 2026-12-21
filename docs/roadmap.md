@@ -10,6 +10,7 @@ The goal: an ergonomic, powerful library for defining HEP analysis tasks, where 
 | B | Typed column schema, single `Expr`, axes in the AST, shared `Plan`, one MLIR lowering, runnable kernels | ✅ Done |
 | C | Denotation, equational laws, proof-carrying rewrites with a trace, [`Semantics.md`](Semantics.md) | ✅ Done (open points below) |
 | — | Systematic variations that change values (`varied`), with laws and lowering | ✅ Done |
+| — | Cutflows per variation, in Agda and in the kernels | ✅ Done |
 | D | Jagged collections with laws and lowering | ⬜ Next |
 | E | Reducer generalisation (`collect` feature tensors for SBI), then differentiable semantics | ⬜ |
 | F | Connect stats (`StatTemplate`) and, if needed, reals / IRC refinement | ⬜ |
@@ -27,7 +28,7 @@ Nothing is implemented yet. Intended shape (Audit §10.4), to be designed rather
 
 ## Open items from earlier phases
 
-- **Variations** ([`Semantics.md`](Semantics.md) §1): shifted values must be computed by an expression or read from another column via `varied`; kernels skip histograms a variation cannot reach, but still redo the bin computation for weight-only variations; cutflows exist only in Agda, not in kernels; the output is not yet connected to `Stats.Model`'s templates.
+- **Variations** ([`Semantics.md`](Semantics.md) §1): shifted values must be computed by an expression or read from another column via `varied`; kernels skip histograms a variation cannot reach, but still redo the bin computation for weight-only variations; kernels always fill the cutflow, with no option to leave it out; the output is not yet connected to `Stats.Model`'s templates.
 - **Scale-factor invariant.** No theorem connects `Static.hasDuplicateSF` to the evaluator. `HEP.ScaleFactor` (type-level slots) is not used by the DSL.
 - **Flagged analyses are still lowered** (duplicate SF, histogram conflict).
 - **Stats kernels do not link** (`@hep_neg_log_*` is unimplemented). Verified tensor reverse-mode AD through `agda-mlir` (`AD.Full`) is not wired up.

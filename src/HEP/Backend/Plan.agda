@@ -71,6 +71,13 @@ histVariations a =
 cutVariations : ∀ {Γ} → Analysis Γ → List ℕ
 cutVariations a = filterᵇ (λ v → selects v a) (planVars (planOf a))
 
+-- Variation slots whose cutflow rows equal the nominal ones.
+cutCopies : ∀ {Γ} → Analysis Γ → List ℕ
+cutCopies a =
+  map (λ v → findVarIdx (just v) (planVars p))
+      (filterᵇ (λ v → not (selects v a)) (planVars p))
+  where p = planOf a
+
 -- Tensor slots `(variation, histogram)` that no variation reaches: they equal
 -- the nominal slot (`HEP.Semantics.Dependence`), so kernels leave them empty
 -- and copy them afterwards.

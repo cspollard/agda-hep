@@ -334,48 +334,41 @@ cutflow-unselected a v r p w m q =
 cutKey : CutEntry → String × String
 cutKey c = cutPath c , cutName c
 
--- Cutflows line up: the cuts listed, and their order, depend only on the
--- analysis, not on the event, the weight or the variation. So merging entry by
--- entry (`cutflowStream`) and comparing universes line by line are sound.
-cutflow-aligned
-  : ∀ (a : Analysis Γ) r r′ p w w′ u u′ m m′
-  → map cutKey (cutflow a (mkCutCtx r p w u m))
-    ≡ map cutKey (cutflow a (mkCutCtx r′ p w′ u′ m′))
-cutflow-aligned a r r′ p w w′ u u′ m m′ =
-  trans (keys r w u m) (trans (go a r r′ p w w′ u u′ m m′) (sym (keys r′ w′ u′ m′)))
+-- The cuts a cutflow lists, and their order, are read off the syntax: they do
+-- not depend on the event, the weight or the variation.
+cutflow-sites
+  : ∀ (a : Analysis Γ) r p w u m
+  → map cutKey (cutflow a (mkCutCtx r p w u m)) ≡ cutSites p a
+cutflow-sites a r p w u m =
+  trans (cong (map cutKey) (cutflow-is-fold a r p w u m))
+    (trans (sym (map-∘ (run cutValue u r a p w m))) (keys a p w m))
   where
-    keys : ∀ r w u m → map cutKey (cutflow a (mkCutCtx r p w u m))
-                     ≡ map cutKey (run cutValue u r a p w m)
-    keys r w u m =
-      trans (cong (map cutKey) (cutflow-is-fold a r p w u m))
-            (sym (map-∘ (run cutValue u r a p w m)))
-
     key : ∀ path name w m q
         → cutKey (cutEntry nothing path name w m q) ≡ (path , name)
     key _ _ _ false _     = refl
     key _ _ _ true  true  = refl
     key _ _ _ true  false = refl
 
-    go : ∀ (a : Analysis _) r r′ p w w′ u u′ m m′
-       → map cutKey (run cutValue u r a p w m)
-         ≡ map cutKey (run cutValue u′ r′ a p w′ m′)
-    go empty r r′ p w w′ u u′ m m′ = refl
-    go (a ∥ b) r r′ p w w′ u u′ m m′ =
+    keys : ∀ (a : Analysis _) p w m
+         → map cutKey (run cutValue u r a p w m) ≡ cutSites p a
+    keys empty p w m = refl
+    keys (a ∥ b) p w m =
       trans (map-++ cutKey (run cutValue u r a p w m) _)
-        (trans (cong₂ _++_ (go a r r′ p w w′ u u′ m m′)
-                           (go b r r′ p w w′ u u′ m m′))
-               (sym (map-++ cutKey (run cutValue u′ r′ a p w′ m′) _)))
-    go (channel s a) r r′ p w w′ u u′ m m′ =
-      go a r r′ (joinPath p s) w w′ u u′ m m′
-    go (when c a) r r′ p w w′ u u′ m m′ =
-      cong₂ _∷_ (trans (key p _ w m _) (sym (key p _ w′ m′ _)))
-                (go a r r′ p w w′ u u′ _ _)
-    go (branch c t f) r r′ p w w′ u u′ m m′ =
-      cong₂ _∷_ (trans (key p _ w m _) (sym (key p _ w′ m′ _)))
+            (cong₂ _++_ (keys a p w m) (keys b p w m))
+    keys (channel s a) p w m = keys a (joinPath p s) w m
+    keys (when c a) p w m = cong₂ _∷_ (key p _ w m _) (keys a p w _)
+    keys (branch c t f) p w m =
+      cong₂ _∷_ (key p _ w m _)
         (trans (map-++ cutKey (run cutValue u r t p w (m ∧ evalExpr u r c)) _)
-          (trans (cong₂ _++_ (go t r r′ p w w′ u u′ _ _)
-                             (go f r r′ p w w′ u u′ _ _))
-                 (sym (map-++ cutKey
-                        (run cutValue u′ r′ t p w′ (m′ ∧ evalExpr u′ r′ c)) _))))
-    go (withSF k x a) r r′ p w w′ u u′ m m′ = go a r r′ p _ _ u u′ m m′
-    go (hist1D n x e) r r′ p w w′ u u′ m m′ = refl
+               (cong₂ _++_ (keys t p w _) (keys f p w _)))
+    keys (withSF k x a) p w m = keys a p _ m
+    keys (hist1D n x e) p w m = refl
+
+-- So cutflows line up, and merging entry by entry (`cutflowStream`, or adding
+-- the arrays a kernel fills) is sound.
+cutflow-aligned
+  : ∀ (a : Analysis Γ) r r′ p w w′ u u′ m m′
+  → map cutKey (cutflow a (mkCutCtx r p w u m))
+    ≡ map cutKey (cutflow a (mkCutCtx r′ p w′ u′ m′))
+cutflow-aligned a r r′ p w w′ u u′ m m′ =
+  trans (cutflow-sites a r p w u m) (sym (cutflow-sites a r′ p w′ u′ m′))

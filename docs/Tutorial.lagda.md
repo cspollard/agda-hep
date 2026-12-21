@@ -176,7 +176,7 @@ Accumulating these fills on the two axes gives (variation slot `0` is nominal):
 
 ## 4. Lower to Real MLIR (`agda-mlir`)
 
-`HEP.MLIR.LowerAnalysis` lowers `demo` to a kernel function with one fused `scf.for` loop. Its arguments are the schema's columns, the event weights, an index range and the histogram buffer it adds into. Tensor shape and histogram/variation indices come from [`HEP.Backend.Plan`](../src/HEP/Backend/Plan.agda), and CSE (via `eqHEP`) shares repeated column loads and cuts:
+`HEP.MLIR.LowerAnalysis` lowers `demo` to a kernel function with one fused `scf.for` loop. Its arguments are the schema's columns, the event weights, an index range, and the histogram and cutflow buffers it adds into. Tensor shapes and histogram/variation indices come from [`HEP.Backend.Plan`](../src/HEP/Backend/Plan.agda), and CSE (via `eqHEP`) shares repeated column loads and cuts:
 
 ```agda
 scalarMLIR : String

@@ -11,13 +11,14 @@
 module HEP.MLIR.LowerAnalysis where
 
 open import Data.Bool.Base using (Bool; true; if_then_else_)
-open import Data.List.Base using (List; []; _∷_; concat; length; upTo) renaming (map to mapˡ; _++_ to _++ˡ_)
+open import Data.Char.Base using (Char)
+open import Data.List.Base using (List; []; _∷_; concat; concatMap; foldr; length; upTo) renaming (map to mapˡ; _++_ to _++ˡ_)
 open import Data.Maybe.Base using (Maybe; just; nothing)
 open import Data.Nat.Base using (ℕ; zero; suc)
 open import Data.Nat.Show using (show)
-open import Data.Product.Base using (_×_; _,_)
+open import Data.Product.Base using (_×_; _,_; proj₁; proj₂)
 open import Data.Rational.Base using (_≤ᵇ_)
-open import Data.String.Base using (String; _++_; unlines)
+open import Data.String.Base using (String; _++_; unlines; fromList; toList)
 open import Function.Base using (case_of_)
 
 open import Syntax.Ty using (Obj; ‵_; _,_) renaming (_×_ to _×ₒ_)
@@ -27,7 +28,8 @@ open import HEP.DSL.Types
 open import HEP.DSL.Analysis using (Expr; Analysis)
 open import HEP.DSL.Algebra using (ExprAlg; foldExpr; AnalysisAlg; foldAnalysis)
 open import HEP.DSL.Variations using (Universe; universes)
-open import HEP.DSL.Dependence using (reaches)
+open import HEP.DSL.Dependence using (reaches; selects)
+open import HEP.Backend.Cutflow using (cutSites)
 open import HEP.Backend.Eval using (active)
 open import HEP.Backend.Plan
 open import HEP.MLIR.Sig
@@ -175,13 +177,85 @@ lowerAnalysisAlg w p needed = record
     and a b = gen (andI w) ∘ ⟨ a , b ⟩
 
 ------------------------------------------------------------------------
+-- Cutflow: a second fold, listing the cuts in `cutSites` order
+------------------------------------------------------------------------
+
+record CutSite (w : Width) : Set where
+  constructor mkSite
+  field
+    siteReached : IDX ⇒ MaskObj w
+    siteCond    : IDX ⇒ MaskObj w
+    siteWeight  : IDX ⇒ NumObj w
+
+open CutSite
+
+CutObj : Plan → ℕ → Obj
+CutObj p n = CutTensor (nVarSlots p) n
+
+CutFn : Plan → ℕ → Set
+CutFn p n = (IDX ×ₒ CutObj p n) ⇒ CutObj p n
+
+sitesAlg : ∀ {Γ} (w : Width) → AnalysisAlg Γ (KernelCtx w → List (CutSite w))
+sitesAlg w = record
+  { onEmpty  = λ _ → []
+  ; onPar    = λ a b ctx → a ctx ++ˡ b ctx
+  ; onChan   = λ _ body ctx → body ctx
+  ; onWhen   = λ cond body ctx →
+                 let c = lower ctx cond
+                 in mkSite (kMask ctx) c (kWeight ctx)
+                      ∷ body (record ctx { kMask = and (kMask ctx) c })
+  ; onBranch = λ cond t f ctx →
+                 let c = lower ctx cond
+                 in mkSite (kMask ctx) c (kWeight ctx)
+                      ∷ (t (record ctx { kMask = and (kMask ctx) c })
+                         ++ˡ f (record ctx
+                                  { kMask = and (kMask ctx) (gen (notI w) ∘ c) }))
+  ; onSF     = λ _ wExpr body ctx →
+                 body (record ctx
+                   { kWeight = gen (mulF w) ∘ ⟨ kWeight ctx , lowerExpr w (kUniverse ctx) wExpr ⟩ })
+  ; onHist1D = λ _ _ _ _ → []
+  }
+  where
+    lower : KernelCtx w → Expr _ bool → IDX ⇒ MaskObj w
+    lower ctx = lowerExpr w (kUniverse ctx)
+
+    and : IDX ⇒ MaskObj w → IDX ⇒ MaskObj w → IDX ⇒ MaskObj w
+    and a b = gen (andI w) ∘ ⟨ a , b ⟩
+
+private
+  -- Accumulate the sites of one universe into rows `k`, `k + 1`, … of slot `v`.
+  cutRows : (w : Width) (p : Plan) (n v k : ℕ) → List (CutSite w) → CutFn p n
+  cutRows w p n v k []       = π₂
+  cutRows w p n v k (s ∷ ss) =
+    cutRows w p n v (suc k) ss
+      ∘ ⟨ π₁ , gen (cutAccum w (nVarSlots p) n)
+                 ∘ ⟨ π₂ , ⟨ idxC v , ⟨ idxC k , ⟨ siteReached s ∘ π₁
+                     , ⟨ siteCond s ∘ π₁ , siteWeight s ∘ π₁ ⟩ ⟩ ⟩ ⟩ ⟩ ⟩
+
+------------------------------------------------------------------------
 -- The kernel function
 ------------------------------------------------------------------------
 
+-- Rows of the cutflow tensor.
+nCuts : ∀ {Γ} → Analysis Γ → ℕ
+nCuts a = length (cutSites "" a)
+
 private
+  histMemref : Plan → String
+  histMemref p =
+    "memref<" ++ show (nVarSlots p) ++ "x" ++ show (nHistSlots p) ++ "x"
+      ++ show (nBinSlots p) ++ "x3xf64>"
+
+  cutMemref : Plan → ℕ → String
+  cutMemref p n = "memref<" ++ show (nVarSlots p) ++ "x" ++ show n ++ "x4xf64>"
+
   -- The per-event (or per-chunk) histogram update for analysis `a`.
-  updateOf : ∀ {Γ} (w : Width) (a : Analysis Γ) → KernelFn (planOf a)
-  updateOf w a = go (universes (planVars p))
+  updateOf : ∀ {Γ} (w : Width) (a : Analysis Γ)
+           → (IDX ×ₒ (HistObj (planOf a) ×ₒ CutObj (planOf a) (nCuts a)))
+             ⇒ (HistObj (planOf a) ×ₒ CutObj (planOf a) (nCuts a))
+  updateOf w a =
+    ⟨ go (universes (planVars p)) ∘ ⟨ π₁ , π₁ ∘ π₂ ⟩
+    , cuts (universes (planVars p)) ∘ ⟨ π₁ , π₂ ∘ π₂ ⟩ ⟩
     where
       p = planOf a
 
@@ -191,10 +265,27 @@ private
       needed nothing  _ = true
       needed (just v) h = reaches a v h
 
+      root : Universe → KernelCtx w
+      root u = mkKCtx "" u (gen (constB w true) ∘ !) (gen (loadWeight w))
+
       inUniverse : Universe → KernelFn p
-      inUniverse u =
-        foldAnalysis (lowerAnalysisAlg w p needed) a
-          (mkKCtx "" u (gen (constB w true) ∘ !) (gen (loadWeight w)))
+      inUniverse u = foldAnalysis (lowerAnalysisAlg w p needed) a (root u)
+
+      -- A variation no cut or weight depends on has the nominal cutflow.
+      cutsNeeded : Universe → Bool
+      cutsNeeded nothing  = true
+      cutsNeeded (just v) = selects v a
+
+      cutsIn : Universe → CutFn p (nCuts a)
+      cutsIn u =
+        if cutsNeeded u
+        then cutRows w p (nCuts a) (findVarIdx u (planVars p)) 0
+               (foldAnalysis (sitesAlg w) a (root u))
+        else π₂
+
+      cuts : List Universe → CutFn p (nCuts a)
+      cuts []       = π₂
+      cuts (u ∷ us) = cuts us ∘ ⟨ π₁ , cutsIn u ⟩
 
       -- One update per universe, threading the histogram through them. CSE
       -- shares the column loads, cuts and weights that do not vary.
@@ -210,57 +301,69 @@ private
   columnArgs []            = ""
   columnArgs ((n ∶ τ) ∷ Γ) = "%col_" ++ n ++ ": " ++ memrefTy τ ++ ", " ++ columnArgs Γ
 
--- `@name(columns…, %weight, %begin, %end, %hist)`: a single fused `scf.for`
--- over indices `[begin, end)` that ADDS its fills into `%hist` (so results from
--- different calls merge, and the caller zeroes it first). An index is an event
--- for `w = one` and a chunk of `B` events for `w = batch B`.
+-- `@name(columns…, %weight, %begin, %end, %hist, %cutflow)`: a single fused
+-- `scf.for` over indices `[begin, end)` that ADDS its fills into `%hist` and its
+-- counts into `%cutflow` (so results from different calls merge, and the caller
+-- zeroes both first; the two must not overlap). An index is an event for
+-- `w = one` and a chunk of `B` events for `w = batch B`.
 -- Column names must be valid MLIR identifiers.
 emitKernel : ∀ {Γ} → Width → String → Analysis Γ → String
 emitKernel {Γ} w name a =
-  let p  = planOf a
-      ty = histShapeStr (nVarSlots p) (nHistSlots p) (nBinSlots p)
-      mr = "memref<" ++ show (nVarSlots p) ++ "x" ++ show (nHistSlots p) ++ "x"
-             ++ show (nBinSlots p) ++ "x3xf64>"
-      input : Names (IDX ×ₒ HistObj p)
-      input = ‵ "%i" , ‵ "%h"
+  let p   = planOf a
+      ty  = histShapeStr (nVarSlots p) (nHistSlots p) (nBinSlots p)
+      mr  = histMemref p
+      cty = cutShapeStr (nVarSlots p) (nCuts a)
+      cmr = cutMemref p (nCuts a)
+      input : Names (IDX ×ₒ (HistObj p ×ₒ CutObj p (nCuts a)))
+      input = ‵ "%i" , (‵ "%h" , ‵ "%cf")
   in case printBlockWith "%v" (cseC (emit (updateOf w a))) (ext ε input) 0 of λ where
-       (body , ‵ result) → unlines
+       (body , (‵ hres , ‵ cres)) → unlines
          ( ("func.func @" ++ name ++ "(" ++ columnArgs Γ
               ++ "%weight: memref<?xf64>, %begin: index, %end: index, %hist: " ++ mr
-              ++ ") attributes {llvm.emit_c_interface} {")
+              ++ ", %cutflow: " ++ cmr ++ ") attributes {llvm.emit_c_interface} {")
          ∷ "  %step = arith.constant 1 : index"
          ∷ ("  %init = bufferization.to_tensor %hist restrict writable : " ++ mr ++ " to " ++ ty)
-         ∷ ("  %out = scf.for %i = %begin to %end step %step iter_args(%h = %init) -> (" ++ ty ++ ") {")
+         ∷ ("  %cinit = bufferization.to_tensor %cutflow restrict writable : " ++ cmr ++ " to " ++ cty)
+         ∷ ("  %out:2 = scf.for %i = %begin to %end step %step iter_args(%h = %init, %cf = %cinit) -> ("
+              ++ ty ++ ", " ++ cty ++ ") {")
          ∷ mapˡ (λ l → "    " ++ l) body
-           ++ˡ ("    scf.yield " ++ result ++ " : " ++ ty)
+           ++ˡ ("    scf.yield " ++ hres ++ ", " ++ cres ++ " : " ++ ty ++ ", " ++ cty)
              ∷ "  }"
-             ∷ ("  bufferization.materialize_in_destination %out in restrict writable %hist : ("
+             ∷ ("  bufferization.materialize_in_destination %out#0 in restrict writable %hist : ("
                   ++ ty ++ ", " ++ mr ++ ") -> ()")
+             ∷ ("  bufferization.materialize_in_destination %out#1 in restrict writable %cutflow : ("
+                  ++ cty ++ ", " ++ cmr ++ ") -> ()")
              ∷ "  return"
              ∷ "}"
              ∷ [] )
 
--- `@name(%hist)`: copies the nominal slot into every `(variation, histogram)`
--- slot the kernels leave empty (`Plan.nominalCopies`). Call it after filling
--- and merging, before reading `%hist`. It overwrites, so calling it twice, or
--- merging finalised histograms and calling it again, is harmless.
+-- `@name(%hist, %cutflow)`: copies nominal into every slot the kernels leave
+-- empty (`Plan.nominalCopies` and `Plan.cutCopies`). Call it after filling and
+-- merging, before reading either. It overwrites, so calling it twice, or
+-- merging finalised results and calling it again, is harmless.
 emitFinalize : ∀ {Γ} → String → Analysis Γ → String
 emitFinalize name a =
-  let p  = planOf a
-      mr = "memref<" ++ show (nVarSlots p) ++ "x" ++ show (nHistSlots p) ++ "x"
-             ++ show (nBinSlots p) ++ "x3xf64>"
-      copies = nominalCopies a
+  let p = planOf a
   in unlines
-       ( ("func.func @" ++ name ++ "(%hist: " ++ mr
+       ( ("func.func @" ++ name ++ "(%hist: " ++ histMemref p
+            ++ ", %cutflow: " ++ cutMemref p (nCuts a)
             ++ ") attributes {llvm.emit_c_interface} {")
        ∷ "  %zero = arith.constant 0 : index"
        ∷ "  %one = arith.constant 1 : index"
        ∷ "  %three = arith.constant 3 : index"
+       ∷ "  %four = arith.constant 4 : index"
        ∷ ("  %bins = arith.constant " ++ show (nBinSlots p) ++ " : index")
-       ∷ concat (mapˡ constants (upTo (length copies)) )
+       ∷ ("  %cuts = arith.constant " ++ show (nCuts a) ++ " : index")
+       ∷ concat (mapˡ constants (upTo (length (nominalCopies a))))
+       ++ˡ concat (mapˡ cutConstant (upTo (length (cutCopies a))))
        ++ˡ "  scf.for %b = %zero to %bins step %one {"
          ∷ "    scf.for %m = %zero to %three step %one {"
-         ∷ concat (mapˡ copy (upTo (length copies)))
+         ∷ concat (mapˡ (copy p) (upTo (length (nominalCopies a))))
+       ++ˡ "    }"
+         ∷ "  }"
+         ∷ "  scf.for %k = %zero to %cuts step %one {"
+         ∷ "    scf.for %n = %zero to %four step %one {"
+         ∷ concat (mapˡ (cutCopy p) (upTo (length (cutCopies a))))
        ++ˡ "    }"
          ∷ "  }"
          ∷ "  return"
@@ -272,6 +375,11 @@ emitFinalize name a =
     at zero    (c ∷ _)  = c
     at (suc n) (_ ∷ cs) = at n cs
 
+    slot : ℕ → List ℕ → ℕ
+    slot _       []       = 0
+    slot zero    (v ∷ _)  = v
+    slot (suc n) (_ ∷ vs) = slot n vs
+
     constants : ℕ → List String
     constants k =
       let (v , h) = at k (nominalCopies a)
@@ -279,16 +387,46 @@ emitFinalize name a =
        ∷ ("  %h" ++ show k ++ " = arith.constant " ++ show h ++ " : index")
        ∷ []
 
-    copy : ℕ → List String
-    copy k =
-      let p  = planOf a
-          mr = "memref<" ++ show (nVarSlots p) ++ "x" ++ show (nHistSlots p) ++ "x"
-                 ++ show (nBinSlots p) ++ "x3xf64>"
-          x  = "%x" ++ show k
-          h  = "%h" ++ show k
-      in ("      " ++ x ++ " = memref.load %hist[%zero, " ++ h ++ ", %b, %m] : " ++ mr)
-       ∷ ("      memref.store " ++ x ++ ", %hist[%v" ++ show k ++ ", " ++ h ++ ", %b, %m] : " ++ mr)
+    cutConstant : ℕ → List String
+    cutConstant k =
+      ("  %cv" ++ show k ++ " = arith.constant " ++ show (slot k (cutCopies a)) ++ " : index")
+        ∷ []
+
+    copy : Plan → ℕ → List String
+    copy p k =
+      let x = "%x" ++ show k
+          h = "%h" ++ show k
+      in ("      " ++ x ++ " = memref.load %hist[%zero, " ++ h ++ ", %b, %m] : " ++ histMemref p)
+       ∷ ("      memref.store " ++ x ++ ", %hist[%v" ++ show k ++ ", " ++ h ++ ", %b, %m] : " ++ histMemref p)
        ∷ []
+
+    cutCopy : Plan → ℕ → List String
+    cutCopy p k =
+      let x = "%y" ++ show k
+          m = cutMemref p (nCuts a)
+      in ("      " ++ x ++ " = memref.load %cutflow[%zero, %k, %n] : " ++ m)
+       ∷ ("      memref.store " ++ x ++ ", %cutflow[%cv" ++ show k ++ ", %k, %n] : " ++ m)
+       ∷ []
+
+-- C arrays `<name>_cut_paths` and `<name>_cut_conds` naming the cutflow rows,
+-- in order, each ended by a null pointer.
+emitCutNames : ∀ {Γ} → String → Analysis Γ → String
+emitCutNames name a =
+     array "paths" (mapˡ proj₁ (cutSites "" a))
+  ++ array "conds" (mapˡ proj₂ (cutSites "" a))
+  where
+    escape : Char → List Char
+    escape '"'  = '\\' ∷ '"' ∷ []
+    escape '\\' = '\\' ∷ '\\' ∷ []
+    escape c    = c ∷ []
+
+    quoted : String → String
+    quoted s = "\"" ++ fromList (concatMap escape (toList s)) ++ "\", "
+
+    array : String → List String → String
+    array what xs =
+      "static const char *const " ++ name ++ "_cut_" ++ what ++ "[] = {"
+        ++ foldr (λ x rest → quoted x ++ rest) "0};\n" xs
 
 emitAnalysisKernelMLIR : ∀ {Γ} → String → Analysis Γ → String
 emitAnalysisKernelMLIR = emitKernel one

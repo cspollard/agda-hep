@@ -1,5 +1,6 @@
 /* Differential test: run the compiled kernels on the events in `expected.h`
- * and compare every histogram cell with the `HEP.Backend.Eval` reference.
+ * and compare every histogram and cutflow cell with the `HEP.Backend.Eval` and
+ * `HEP.Backend.Cutflow` references.
  * This is testing on finitely many events, not a proof. */
 #include <math.h>
 #include <stdio.h>
@@ -12,21 +13,32 @@
   void _mlir_ciface_##name(hep_col_f64 *pt, hep_col_f64 *njets,             \
                            hep_col_u8 *pass_trig, hep_col_u8 *is_barrel,    \
                            hep_col_f64 *weight, int64_t begin, int64_t end, \
-                           hep_hist *hist)
-KERNEL(demo_scalar);
-KERNEL(demo_batch);
-KERNEL(edge_scalar);
-KERNEL(edge_batch);
-KERNEL(split_scalar);
-KERNEL(split_batch);
-void _mlir_ciface_demo_finalize(hep_hist *hist);
-void _mlir_ciface_edge_finalize(hep_hist *hist);
-void _mlir_ciface_split_finalize(hep_hist *hist);
+                           hep_hist *hist, hep_cutflow *cutflow)
+#define ANALYSIS(name)                                                      \
+  KERNEL(name##_scalar);                                                    \
+  KERNEL(name##_batch);                                                     \
+  void _mlir_ciface_##name##_finalize(hep_hist *hist, hep_cutflow *cutflow)
+ANALYSIS(demo);
+ANALYSIS(edge);
+ANALYSIS(split);
+ANALYSIS(flat);
 
-typedef void finalizer(hep_hist *);
+typedef void finalizer(hep_hist *, hep_cutflow *);
 
 typedef void kernel(hep_col_f64 *, hep_col_f64 *, hep_col_u8 *, hep_col_u8 *,
-                    hep_col_f64 *, int64_t, int64_t, hep_hist *);
+                    hep_col_f64 *, int64_t, int64_t, hep_hist *,
+                    hep_cutflow *);
+
+/* One analysis: its kernels, the reference results and their shapes. */
+typedef struct {
+  const char *name;
+  kernel *scalar, *batch;
+  finalizer *finalize;
+  const double *hist, *cutflow; /* `cutflow` is NULL if there are no cuts */
+  const char *const *cut_paths, *const *cut_conds; /* names of the rows */
+  int64_t vars, hists, bins, cuts;
+  int copies, cut_copies;
+} analysis;
 
 static int compare(const char *name, const double *got, const double *want,
                    size_t cells) {
@@ -48,60 +60,86 @@ static int compare(const char *name, const double *got, const double *want,
   return bad != 0;
 }
 
-/* The kernels must leave the slots listed in `nominalCopies` empty, and
- * `finalize` must fill them. */
-static int finish(const char *label, finalizer *finalize, hep_hist *h,
-                  const double *got, const double *want, size_t cells,
-                  int copies) {
+static size_t differing(const double *got, const double *want, size_t cells) {
   size_t differ = 0;
   for (size_t k = 0; k < cells; ++k)
     differ += fabs(got[k] - want[k]) > 1e-12 * (1.0 + fabs(want[k]));
-  if ((differ != 0) != (copies != 0)) {
-    fprintf(stderr, "FAIL %s: %zu cells differ before finalize, %d slots to copy\n",
-            label, differ, copies);
-    return 1;
-  }
-  finalize(h);
-  return compare(label, got, want, cells);
+  return differ;
 }
 
-static int check(const char *name, kernel *scalar, kernel *batch,
-                 finalizer *finalize, const double *want, int64_t vars,
-                 int64_t hists, int64_t bins, int copies) {
+/* The kernels must leave the slots listed in `nominalCopies` and `cutCopies`
+ * empty, and `finalize` must fill them. */
+static int finish(const analysis *a, const char *how, double *got,
+                  double *got_cuts, size_t cells, size_t cut_cells) {
+  char label[64];
+  snprintf(label, sizeof label, "%s %s", a->name, how);
+  size_t differ = differing(got, a->hist, cells);
+  size_t cut_differ = differing(got_cuts, a->cutflow, cut_cells);
+  if ((differ != 0) != (a->copies != 0) ||
+      (cut_differ != 0) != (a->cut_copies != 0 && a->cuts != 0)) {
+    fprintf(stderr,
+            "FAIL %s: before finalize %zu histogram and %zu cutflow cells "
+            "differ, %d and %d slots to copy\n",
+            label, differ, cut_differ, a->copies, a->cut_copies);
+    return 1;
+  }
+  hep_hist h = hep_hist_of(got, a->vars, a->hists, a->bins);
+  hep_cutflow c = hep_cutflow_of(got_cuts, a->vars, a->cuts);
+  a->finalize(&h, &c);
+  int fails = compare(label, got, a->hist, cells);
+  if (a->cuts != 0) {
+    snprintf(label, sizeof label, "%s %s cutflow", a->name, how);
+    int bad = compare(label, got_cuts, a->cutflow, cut_cells);
+    for (int64_t k = 0; bad && k < a->cuts; ++k)
+      fprintf(stderr, "  cut row %lld: %s %s\n", (long long)k, a->cut_paths[k],
+              a->cut_conds[k]);
+    fails += bad;
+  }
+  return fails;
+}
+
+static int check(const analysis *a) {
   hep_col_f64 pt = hep_f64(ev_pt, N_EVENTS), nj = hep_f64(ev_njets, N_EVENTS),
               w = hep_f64(ev_weight, N_EVENTS);
   hep_col_u8 tr = hep_u8(ev_pass_trig, N_EVENTS),
              br = hep_u8(ev_is_barrel, N_EVENTS);
-  size_t cells = (size_t)(vars * hists * bins * 3);
+  size_t cells = (size_t)(a->vars * a->hists * a->bins * 3);
+  size_t cut_cells = (size_t)(a->vars * a->cuts * 4);
   double *got = calloc(cells, sizeof *got);
-  hep_hist h = hep_hist_of(got, vars, hists, bins);
-  char label[64];
+  double *got_cuts = calloc(cut_cells + 1, sizeof *got_cuts);
+  hep_hist h = hep_hist_of(got, a->vars, a->hists, a->bins);
+  hep_cutflow c = hep_cutflow_of(got_cuts, a->vars, a->cuts);
   int fails = 0;
 
-  scalar(&pt, &nj, &tr, &br, &w, 0, N_EVENTS, &h);
-  snprintf(label, sizeof label, "%s scalar", name);
-  fails += finish(label, finalize, &h, got, want, cells, copies);
+  a->scalar(&pt, &nj, &tr, &br, &w, 0, N_EVENTS, &h, &c);
+  fails += finish(a, "scalar", got, got_cuts, cells, cut_cells);
 
   /* Whole chunks with the batched kernel, the remainder with the scalar one,
-   * accumulating into the same histogram. */
+   * accumulating into the same buffers. */
   for (size_t k = 0; k < cells; ++k) got[k] = 0.0;
-  batch(&pt, &nj, &tr, &br, &w, 0, N_EVENTS / 8, &h);
-  scalar(&pt, &nj, &tr, &br, &w, N_EVENTS / 8 * 8, N_EVENTS, &h);
-  snprintf(label, sizeof label, "%s batch8+tail", name);
-  fails += finish(label, finalize, &h, got, want, cells, copies);
+  for (size_t k = 0; k < cut_cells; ++k) got_cuts[k] = 0.0;
+  a->batch(&pt, &nj, &tr, &br, &w, 0, N_EVENTS / 8, &h, &c);
+  a->scalar(&pt, &nj, &tr, &br, &w, N_EVENTS / 8 * 8, N_EVENTS, &h, &c);
+  fails += finish(a, "batch8+tail", got, got_cuts, cells, cut_cells);
 
   free(got);
+  free(got_cuts);
   return fails;
 }
 
 int main(void) {
+#define ENTRY(name, NAME, CUTFLOW, PATHS, CONDS)                           \
+  {#name, _mlir_ciface_##name##_scalar, _mlir_ciface_##name##_batch,       \
+   _mlir_ciface_##name##_finalize, name##_expected, CUTFLOW, PATHS, CONDS, \
+   NAME##_VARS, NAME##_HISTS, NAME##_BINS, NAME##_CUTS, NAME##_COPIES,     \
+   NAME##_CUT_COPIES}
+#define WITH_CUTS(name, NAME)                                              \
+  ENTRY(name, NAME, name##_cutflow, name##_cut_paths, name##_cut_conds)
+  const analysis all[] = {
+      WITH_CUTS(demo, DEMO), WITH_CUTS(edge, EDGE), WITH_CUTS(split, SPLIT),
+      ENTRY(flat, FLAT, NULL, NULL, NULL)};
   int fails = 0;
-#define CHECK(name, NAME)                                                   \
-  check(#name, _mlir_ciface_##name##_scalar, _mlir_ciface_##name##_batch,   \
-        _mlir_ciface_##name##_finalize, name##_expected, NAME##_VARS,       \
-        NAME##_HISTS, NAME##_BINS, NAME##_COPIES)
-  fails += CHECK(demo, DEMO);
-  fails += CHECK(edge, EDGE);
-  fails += CHECK(split, SPLIT);
+  for (size_t k = 0; k < sizeof all / sizeof *all; ++k)
+    fails += check(&all[k]);
   return fails != 0;
 }

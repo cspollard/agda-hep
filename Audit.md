@@ -26,14 +26,14 @@ Recommended order of work is in §9.
 
 ## Status (Phases A–C complete)
 
-Phases A–C (§10.6) and variation semantics (§2.4) are done. §1–§9 below describe the code **as originally audited**; they are kept for the reasoning, not as a description of the current code. §10 is still the governing plan. Current plan and open items: [`docs/roadmap.md`](docs/roadmap.md).
+Phases A–C (§10.6), variation semantics (§2.4) and compiled cutflows are done. §1–§9 below describe the code **as originally audited**; they are kept for the reasoning, not as a description of the current code. §10 is still the governing plan. Current plan and open items: [`docs/roadmap.md`](docs/roadmap.md).
 
 | Item | Status |
 |---|---|
 | 1.1 `fillHist` clash / red build | **Fixed** (`Fold.fillBin`). |
 | 1.2 `HEP.agda` omits `StaticProofs` | **Fixed.** `HEP.Everything` is generated. |
 | 1.3 duplicate-SF false positive | **Fixed.** Only nesting is flagged. |
-| 1.4 `Cutflow.onBranch` | **Fixed.** |
+| 1.4 `Cutflow.onBranch` | **Fixed.** Cutflows are per variation and filled by the kernels too. |
 | 1.5 same-name histograms | **Detected, not rejected.** |
 | 1.6 nested `withVar` | **Removed** with `withVar`. |
 | 1.7 Bool/number conflation, §2.1 two languages | **Fixed.** One typed `Expr Γ τ`. |

@@ -51,7 +51,7 @@ The tests are sufficient, not necessary: a `v`-dependent expression whose value 
 
 ### Cutflows
 
-`HEP.Backend.Cutflow` keeps one cutflow per variation. Each event yields the same cuts in the order written, with zero counts where an outer cut failed. `cutflow-aligned` proves that the list of cuts does not depend on the event, weight or variation, so `cutflowStream` may merge entry by entry.
+`HEP.Backend.Cutflow` keeps one cutflow per variation. Each event yields the same cuts in the order written, with zero counts where an outer cut failed. `cutflow-sites` proves that the cuts listed are `cutSites`, read off the syntax, so they do not depend on the event, weight or variation: `cutflowStream` may merge entry by entry, and a kernel can use the position of a cut as its row.
 
 A stream of events is evaluated event by event. `evalStream-++` says splitting the input splits the output, which is why chunked and tail execution are correct, and `evalMoore-correct` presents the analysis as a single-pass Moore machine.
 
@@ -96,7 +96,7 @@ Laws and proofs are over exact `ℚ`. Compiled kernels use `f64` with no fast-ma
 
 ## 6. Open points
 
-- **Variations.** It is not proved that `share` and `fuseCuts` keep the set of variations. The theorems above cover folds that run over events; that the lowering skips and copies the right slots is only tested (`make rt-test`).
+- **Variations.** It is not proved that `share` and `fuseCuts` keep the set of variations. The theorems above cover folds that run over events; that the lowering skips and copies the right slots, and lists the cuts in `cutSites` order, is only tested (`make rt-test`).
 - **Scale-factor invariant.** `Static` flags nesting the same slot, but there is no theorem connecting that flag to the evaluator.
 - **No completeness claim** for the laws: they are sound, not an axiomatisation of `≋`.
 - The static report of a rewritten analysis has not been proved equal to the original's.

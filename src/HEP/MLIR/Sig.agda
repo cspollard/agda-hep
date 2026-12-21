@@ -90,6 +90,15 @@ histShapeStr : ℕ → ℕ → ℕ → String
 histShapeStr nVars nHists nBins =
   "tensor<" ++ show nVars ++ "x" ++ show nHists ++ "x" ++ show nBins ++ "x3xf64>"
 
+-- Cutflow tensor: `[nVars, nCuts, 4]` of `f64` holding
+-- `(passN, failN, passW, failW)` per cut.
+CutTensor : ℕ → ℕ → Obj
+CutTensor nVars nCuts = ‵ tensor ((ι nVars ⊗ ι nCuts) ⊗ ι 4) f64
+
+cutShapeStr : ℕ → ℕ → String
+cutShapeStr nVars nCuts =
+  "tensor<" ++ show nVars ++ "x" ++ show nCuts ++ "x4xf64>"
+
 -- Open signature of HEP primitive operations in `agda-mlir`.
 data ΣHEP : Sig where
   -- Constants (splatted across a batch)
@@ -117,6 +126,11 @@ data ΣHEP : Sig where
                           × MaskObj (batch B) × NumObj (batch B) × NumObj (batch B)
                           × F64 × F64 × F64)
                         (HistTensor nVars nHists nBins)
+  -- Cutflow accumulation: variation, cut row, reached, condition, weight
+  cutAccum    : (w : Width) (nVars nCuts : ℕ)
+              → ΣHEP (CutTensor nVars nCuts × IDX × IDX
+                       × MaskObj w × MaskObj w × NumObj w)
+                     (CutTensor nVars nCuts)
   -- Statistical likelihood primitives (used by `HEP.MLIR.LowerStats`)
   negLogPois  : ΣHEP (F64 × F64) F64
   negLogGauss : ΣHEP F64 F64
@@ -206,6 +220,48 @@ private
       isLast zero    = r
       isLast (suc _) = r ++ "_h" ++ show (B ∸ suc todo)
 
+  -- Add `(1, 0, w, 0)` for a pass, `(0, 1, 0, w)` for a fail and zeros for an
+  -- event that did not reach the cut. A batch adds lane after lane: the ordered
+  -- `vector.reduction` starts from the old cell, so it rounds as the scalar
+  -- kernel does.
+  cutLines : Width → (r ty h v k reached cond wgt : String) → List String
+  cutLines w r ty h v k reached cond wgt =
+      (r ++ "_t = " ++ boolConst w true)
+    ∷ binary (r ++ "_nc") "arith.xori" cond (r ++ "_t") (maskStr w)
+    ∷ binary (r ++ "_p") "arith.andi" reached cond (maskStr w)
+    ∷ binary (r ++ "_f") "arith.andi" reached (r ++ "_nc") (maskStr w)
+    ∷ const (r ++ "_z") (splat w "0.0") (numStr w)
+    ∷ const (r ++ "_u") (splat w "1.0") (numStr w)
+    ∷ pick "0" "_p" (r ++ "_u")
+    ∷ pick "1" "_f" (r ++ "_u")
+    ∷ pick "2" "_p" wgt
+    ∷ pick "3" "_f" wgt
+    ∷ cell "0" h              (r ++ "_s0")
+      ++ˡ cell "1" (r ++ "_s0") (r ++ "_s1")
+      ++ˡ cell "2" (r ++ "_s1") (r ++ "_s2")
+      ++ˡ cell "3" (r ++ "_s2") r
+    where
+      pick : String → String → String → String
+      pick m mask val =
+        r ++ "_d" ++ m ++ " = arith.select " ++ r ++ mask ++ ", " ++ val ++ ", "
+          ++ r ++ "_z : " ++ selectTy w (numStr w)
+
+      add : Width → String → String
+      add one       m =
+        binary (r ++ "_n" ++ m) "arith.addf" (r ++ "_o" ++ m) (r ++ "_d" ++ m) "f64"
+      add (batch B) m =
+        r ++ "_n" ++ m ++ " = vector.reduction <add>, " ++ r ++ "_d" ++ m ++ ", "
+          ++ r ++ "_o" ++ m ++ " : " ++ numStr (batch B) ++ " into f64"
+
+      cell : String → String → String → List String
+      cell m from to =
+        let at = "[" ++ v ++ ", " ++ k ++ ", " ++ r ++ "_c" ++ m ++ "]"
+        in const (r ++ "_c" ++ m) m "index"
+         ∷ (r ++ "_o" ++ m ++ " = tensor.extract " ++ from ++ at ++ " : " ++ ty)
+         ∷ add w m
+         ∷ (to ++ " = tensor.insert " ++ r ++ "_n" ++ m ++ " into " ++ from ++ at ++ " : " ++ ty)
+         ∷ []
+
   column : String → String
   column name = "%col_" ++ name
 
@@ -265,6 +321,8 @@ printHEP (histAccum nv nh nb) (‵ h , ‵ v , ‵ hi , ‵ b , ‵ m , ‵ w , 
   accumLines r (histShapeStr nv nh nb) h v hi b m w x
 printHEP (histAccumBatch B nv nh nb) (‵ h , ‵ v , ‵ hi′ , ‵ m , ‵ w , ‵ x , ‵ n , ‵ lo , ‵ hi) (‵ r) =
   laneLines r (histShapeStr nv nh nb) B B h v hi′ m w x n lo hi
+printHEP (cutAccum w nv nc) (‵ h , ‵ v , ‵ k , ‵ m , ‵ c , ‵ x) (‵ r) =
+  cutLines w r (cutShapeStr nv nc) h v k m c x
 printHEP negLogPois      (‵ obs , ‵ exp)         (‵ r) =
   (r ++ " = func.call @hep_neg_log_pois(" ++ obs ++ ", " ++ exp ++ ") : (f64, f64) -> f64") ∷ []
 printHEP negLogGauss     (‵ θ)                   (‵ r) =
@@ -335,6 +393,10 @@ eqHEP (histAccumBatch B₁ v₁ h₁ b₁) (histAccumBatch B₂ v₂ h₂ b₂)
   with B₁ ℕP.≟ B₂ | v₁ ℕP.≟ v₂ | h₁ ℕP.≟ h₂ | b₁ ℕP.≟ b₂
 ... | yes refl | yes refl | yes refl | yes refl = just refl
 ... | _        | _        | _        | _        = nothing
+eqHEP (cutAccum w₁ v₁ c₁) (cutAccum w₂ v₂ c₂)
+  with w₁ ≟ʷ w₂ | v₁ ℕP.≟ v₂ | c₁ ℕP.≟ c₂
+... | just refl | yes refl | yes refl = just refl
+... | _         | _        | _        = nothing
 eqHEP negLogPois negLogPois     = just refl
 eqHEP negLogGauss negLogGauss   = just refl
 eqHEP _ _                       = nothing

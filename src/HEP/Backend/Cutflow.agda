@@ -18,11 +18,12 @@ open import Data.List.Base
   using (List; []; _∷_; _++_; map; concatMap; foldl; zipWith; filterᵇ)
 open import Data.Maybe.Base using (nothing)
 open import Data.Nat.Base as ℕ using (ℕ)
+open import Data.Product.Base using (_×_; _,_)
 open import Data.Rational.Base using (ℚ; 0ℚ; _+_; _*_)
 open import Data.String.Base using (String)
 
 open import HEP.DSL.Types using (Schema; Event; Row; row; weight; joinPath)
-open import HEP.DSL.Analysis using (Analysis)
+open import HEP.DSL.Analysis
 open import HEP.DSL.Algebra using (AnalysisAlg; foldAnalysis)
 open import HEP.DSL.Show using (showExpr)
 open import HEP.DSL.Variations using (Universe; universes; variations)
@@ -97,6 +98,18 @@ cutflowAlg = record
                    { cWeight = cWeight ctx * evalExpr (cVar ctx) (cRow ctx) wExpr })
   ; onHist1D = λ _ _ _ _ → []
   }
+
+-- The cuts of `a`, placed at channel path `p`, as (path, condition), in the
+-- order of its cutflow (`HEP.Semantics.Dependence.cutflow-sites`). Kernels use
+-- the position in this list as the cut's row.
+cutSites : ∀ {Γ} → String → Analysis Γ → List (String × String)
+cutSites p empty          = []
+cutSites p (a ∥ b)        = cutSites p a ++ cutSites p b
+cutSites p (channel s a)  = cutSites (joinPath p s) a
+cutSites p (when c a)     = (p , showExpr c) ∷ cutSites p a
+cutSites p (branch c t f) = (p , showExpr c) ∷ (cutSites p t ++ cutSites p f)
+cutSites p (withSF k w a) = cutSites p a
+cutSites p (hist1D n x e) = []
 
 -- One event, under each universe in `universes vs`.
 cutflowUnder : ∀ {Γ} → List ℕ → Analysis Γ → Event Γ → List CutEntry
