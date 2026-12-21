@@ -56,3 +56,4 @@ agda --library-file="$HOME/.agda/libraries" -i src -i test -i exe exe/Main.agda
 - [Streaming Folds: Moore Machines & Dense Histograms](docs/moore-and-histograms.md)
 - [DSL & Backend Algebras](docs/dsl-and-algebras.md)
 - [Backends: Static, Eval & VectorIR](docs/backends.md)
+- [Roadmap & Ecosystem Integration Plan (`agda-MLIR`, `agda-reals`, `agda-jet`, `qbs`)](docs/roadmap.md)
