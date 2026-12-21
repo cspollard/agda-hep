@@ -15,11 +15,12 @@ module HEP.Backend.Static where
 open import Data.Bool.Base using (Bool; true; false; _∨_; _∧_)
 open import Data.Bool.ListAction using (any)
 open import Data.List.Base using (List; []; _∷_; _++_; map)
-open import Data.Nat.Base using (ℕ)
+open import Data.Nat.Base using (ℕ; _⊔_)
 open import Data.Nat.Properties using (_≟_)
 open import Data.Product using (_×_; _,_)
 open import Data.String.Base using (String) renaming (_++_ to _++ₛ_)
-open import Relation.Nullary.Decidable using (does)
+import Data.String.Properties as StrP
+open import Relation.Nullary.Decidable using (yes; no; does)
 
 open import HEP.DSL.Analysis using (Analysis)
 open import HEP.DSL.Algebra using (AnalysisAlg; foldAnalysis)
@@ -40,6 +41,16 @@ private
   unionℕ []       ys = ys
   unionℕ (x ∷ xs) ys = insertUnique x (unionℕ xs ys)
 
+insertUniqueHist : (String × ℕ) → List (String × ℕ) → List (String × ℕ)
+insertUniqueHist h []               = h ∷ []
+insertUniqueHist (k , n) ((nm , m) ∷ xs) with k StrP.≟ nm
+... | yes _ = (nm , n ⊔ m) ∷ xs
+... | no  _ = (nm , m) ∷ insertUniqueHist (k , n) xs
+
+unionHists : List (String × ℕ) → List (String × ℕ) → List (String × ℕ)
+unionHists []       ys = ys
+unionHists (x ∷ xs) ys = insertUniqueHist x (unionHists xs ys)
+
 record StaticReport : Set where
   constructor mkReport
   field
@@ -56,7 +67,7 @@ emptyReport = mkReport [] [] [] false
 -- Combine two concurrent (parallel) reports: SF overlap IS a double-count!
 mergePar : StaticReport → StaticReport → StaticReport
 mergePar a b = mkReport
-  (hists a ++ hists b)
+  (unionHists (hists a) (hists b))
   (unionℕ (sfSlots a) (sfSlots b))
   (unionℕ (varIds a) (varIds b))
   (hasDuplicateSF a ∨ hasDuplicateSF b ∨ hasOverlap (sfSlots a) (sfSlots b))
@@ -65,7 +76,7 @@ mergePar a b = mkReport
 -- SF slots appearing in BOTH branches are NOT double-counted!
 mergeBranch : StaticReport → StaticReport → StaticReport
 mergeBranch a b = mkReport
-  (hists a ++ hists b)
+  (unionHists (hists a) (hists b))
   (unionℕ (sfSlots a) (sfSlots b))
   (unionℕ (varIds a) (varIds b))
   (hasDuplicateSF a ∨ hasDuplicateSF b)

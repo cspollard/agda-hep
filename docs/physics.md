@@ -33,3 +33,5 @@ Both modules remain `--without-K --safe` and dependency-light.
 - **`IRCSafeObs rel EqO`** — an observable preserving `_≈jets_`.
 - **`composeIRC`** — proves that composing an `IRCSafeAlg` with an `IRCSafeObs` yields an `EndToEndIRC` event observable.
 - [`HEP.Jet.Adapter`](../src/HEP/Jet/Adapter.agda) — packages `(collinearSafe × infraredSafe)` pairs matching `agda-jet`'s `Jet.Theorems` shape into `IRCSafeAlg` and `certifiedJetObservable`.
+- [`HEP.Jet.FromReals`](../src/HEP/Jet/FromReals.agda) — bridges `agda-reals`'s `OrderedHeytingField` and `IsPseudoOrderedLattice` into `agda-jet`'s `Algebra.OrderedHeytingField` and `HasMin` (`toJetOHF`, `toJetHasMin`).
+- [`HEP.Jet.Bishop`](../src/HEP/Jet/Bishop.agda) — concrete instantiation of `agda-jet`'s `EE-Kt-isIRCSafe` (e⁺e⁻ Durham kₜ ε-δ IRC safety) directly over `agda-reals`'s constructive Bishop reals (`--without-K --safe`).

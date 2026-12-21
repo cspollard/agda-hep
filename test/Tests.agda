@@ -129,7 +129,8 @@ _ = refl
 _ : varIds (analyze exampleAnalysis) ≡ 1 ∷ []
 _ = refl
 
-_ : length (hists (analyze exampleAnalysis)) ≡ 4
+-- Two distinct histograms (`signal/pt`, `signal/njets`), deduplicated across both branches of `condSF`.
+_ : length (hists (analyze exampleAnalysis)) ≡ 2
 _ = refl
 
 -- Duplicate SF in parallel (concurrent path) IS caught statically!
@@ -221,7 +222,7 @@ _ = refl
 _ : nVariations (tensorPlan (compileToBundle exampleAnalysis)) ≡ 2
 _ = refl
 
-_ : nHists (tensorPlan (compileToBundle exampleAnalysis)) ≡ 4
+_ : nHists (tensorPlan (compileToBundle exampleAnalysis)) ≡ 2
 _ = refl
 
 _ : momentsPerBin (tensorPlan (compileToBundle exampleAnalysis)) ≡ 3

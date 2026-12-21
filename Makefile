@@ -10,7 +10,21 @@ AGDA_FLAGS := --library-file=libraries -i src -i test -i exe
 AGDA_FILES := $(shell find src test exe -name '*.agda')
 TEST_FILES := test/Tests.agda test/MLIRTests.agda test/PillarTests.agda test/DeepTests.agda
 
-.PHONY: check layout html htmlserve clean
+.PHONY: check layout html htmlserve rt-test mlir-compile clean
+
+# Build and run the C11 runtime equivalence test against the HEP.Backend.Eval oracle.
+rt-test:
+	clang -std=c11 -O2 -Wall -Wextra -I runtime runtime/hep_rt.c runtime/test_equiv.c -lm -o runtime/test_equiv
+	./runtime/test_equiv
+
+# Lower an emitted MLIR file to LLVM IR and link against runtime/hep_rt.c (requires mlir-opt & mlir-translate).
+MLIR_IN ?= out.mlir
+mlir-compile:
+	@command -v mlir-opt >/dev/null 2>&1 || { echo "mlir-opt not found in PATH"; exit 1; }
+	@command -v mlir-translate >/dev/null 2>&1 || { echo "mlir-translate not found in PATH"; exit 1; }
+	mlir-opt $(MLIR_IN) --one-shot-bufferize --convert-linalg-to-loops --convert-scf-to-cf --convert-arith-to-llvm --convert-func-to-llvm --reconcile-unrealized-casts \
+	  | mlir-translate --mlir-to-llvmir -o runtime/kernel.ll
+	clang -O2 -I runtime runtime/kernel.ll runtime/hep_rt.c -lm -o runtime/kernel
 
 # Full check: enforce module boundaries, then typecheck HEP.Everything, all tests, and exe/Main.
 check: layout

@@ -89,17 +89,19 @@ Integration order:
    - Lists `standard-library-2.3`, `agda-categories`, `deps/agda-reals`, `deps/agda-mlir`, `deps/agda-jet`, `deps/qbs`, and `agda-hep.agda-lib`.
    - Core modules in `src/HEP/{Variation,ScaleFactor,Category,DSL,Backend,Transform,Physics,Stats}` remain `--without-K --safe` and do not import the submodules.
 2. ✅ **Pillar 1 — `HEP.MLIR.*` (using `deps/agda-mlir`)**
-   - `HEP.MLIR.Sig`, `HEP.MLIR.LowerAnalysis`, `HEP.MLIR.LowerStats`, and `HEP.MLIR.StatsAD` compile both `Expr` and `profileNLL` (plus dual-number `(NLL, ∂NLL/∂θ₀)`) into real SSA-named MLIR via `Codegen.Functor.emit` + `Codegen.Emit.render`.
+   - `HEP.MLIR.Sig`, `HEP.MLIR.LowerAnalysis`, `HEP.MLIR.LowerKernel`, `HEP.MLIR.LowerBatch`, `HEP.MLIR.LowerStats`, and `HEP.MLIR.StatsAD` compile scalar `Expr`, full `Analysis` (scalar & width-`B` SoA batch `scf.for` kernels with CSE via `eqHEP`), and `profileNLL` (plus dual-number `(NLL, ∂NLL/∂θ₀)`) into real SSA-named MLIR via `agda-mlir`.
+   - C11 runtime ABI (`runtime/hep_rt.{h,c}`) and equivalence test (`runtime/test_equiv.c`, `make rt-test`) agree with `HEP.Backend.Eval` (see [`TensorPlan.md`](TensorPlan.md) and [`Tutorial.lagda.md`](Tutorial.lagda.md)).
    - Verified in `test/MLIRTests.agda` and `test/DeepTests.agda`.
-   - ⬜ Next: target `agda-mlir`'s `Signature.Full` / `AD.Full.Deriv.gradient¹` for verified tensor reverse-mode AD.
+   - ⬜ Next: target `agda-mlir`'s `Signature.Full` / `AD.Full.Deriv.gradient¹` for verified tensor reverse-mode AD, and run `make mlir-compile` once `mlir-opt`/`mlir-translate` are installed.
 3. ✅ **Pillar 2 — `HEP.Reals.*` (using `deps/agda-reals`)**
    - `HEP.Reals.Kinematics` (`ringFromOHF`) and concrete `HEP.Reals.Bishop` (`bishopRing`, `ℝ-LVec` kinematics).
    - Verified in `test/PillarTests.agda` and `test/DeepTests.agda`.
    - ⬜ Next: evaluate `agda-reals`'s internal logic DSLs for constructive cut specifications.
 4. 🟡 **Pillar 3 — `HEP.Jet.*` (using `deps/agda-jet`)**
    - `HEP.Jet.Adapter` packages `(collinearSafe × infraredSafe)` pairs matching `Jet.Theorems` into `IRCSafeAlg` (verified in `test/PillarTests.agda`).
-   - ✅ `HEP.Jet.FromReals` bridges `agda-reals`'s `OrderedHeytingField` directly to `agda-jet`'s `Algebra.OrderedHeytingField` (`toJetOHF`, verified `--without-K --safe`).
-   - ⬜ Next: plug `EE-Kt-isIRCSafe` / `GenKt-isIRCSafe` directly into `HEP.Jet.Adapter` over a concrete `agda-reals` field.
+   - ✅ `HEP.Jet.FromReals` bridges `agda-reals`'s `OrderedHeytingField` and `IsPseudoOrderedLattice` directly to `agda-jet`'s `Algebra.OrderedHeytingField` and `HasMin` (`toJetOHF`, `toJetHasMin`, verified `--without-K --safe`).
+   - ✅ `HEP.Jet.Bishop` instantiates `Jet.Theorems.EEKtTheorems.EE-Kt-isIRCSafe` directly over `agda-reals`'s constructive Bishop reals (`--without-K --safe`, verified via `make RAMLIMIT=4G check`).
+   - ⬜ Next: construct `ElementaryOps` over Bishop reals to instantiate `GenKt-isIRCSafe` (hadron $k_t$, C/A, anti-$k_t$) and bridge `Jet.Safety.Definitions`'s `IRCSafe` into `HEP.Physics.IRCSafety.IRCSafeAlg`.
 5. 🟡 **Pillar 4 — `HEP.QBS.*` (using `deps/qbs`)**
    - `HEP.QBS.Adapter` defines `QBSStatsKernel` keeping `--lossy-unification` isolated (verified in `test/PillarTests.agda`).
    - ⬜ Next: instantiate `QBSStatsKernel` with concrete `qbs` distributions and entropy/KL definitions.

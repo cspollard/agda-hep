@@ -2,7 +2,7 @@
 
 A prototype Agda library (`--without-K --safe`) exploring a **categorical, statically analyzable HEP analysis DSL** designed to lower cleanly to high-performance backends (e.g., vectorized MLIR).
 
-> **Current status:** All four submodule pillars are wired into the module hierarchy (`HEP.MLIR.*`, `HEP.Reals.*`, `HEP.Jet.*`, `HEP.QBS.*`) under `deps/` with a repo-local [`libraries`](libraries) manifest. `HEP.MLIR.*` lowers both `HEP.DSL.Analysis.Expr` and `HEP.Stats.Model.profileNLL` verbatim through `agda-mlir`'s `Codegen.Functor.emit` + `Codegen.Emit.render`. See [`docs/roadmap.md`](docs/roadmap.md) for deeper integrations (`AD.Full` gradients, concrete `agda-jet` algorithm instances, and `qbs` distributions).
+> **Current status:** All four submodule pillars are wired into the module hierarchy (`HEP.MLIR.*`, `HEP.Reals.*`, `HEP.Jet.*`, `HEP.QBS.*`) under `deps/` with a repo-local [`libraries`](libraries) manifest. `HEP.MLIR.*` lowers scalar `Expr`, full `Analysis` kernels (`LowerKernel` / `LowerBatch`), and `profileNLL` (plus dual-number AD) directly through `agda-mlir`'s `Codegen.Functor.emit` and `Codegen.Prog.program`, verified against a C11 runtime equivalence test (`make rt-test`). `HEP.Jet.Bishop` instantiates `agda-jet`'s `EE-Kt-isIRCSafe` directly over `agda-reals`'s constructive Bishop reals. See [`docs/Tutorial.lagda.md`](docs/Tutorial.lagda.md) for a walkthrough and [`docs/roadmap.md`](docs/roadmap.md) for next steps.
 
 It is inspired by [`haskell-atlas`](..) and replaces dynamic hash-map monad transformer stacks (`MaybeT (WriterT SF (Variation (StrictMap T.Text)))`) with statically indexed families, `Selective` branching, Moore-machine folds, and **backends modeled as algebras** (catamorphisms out of a deep-embedded DSL).
 
@@ -25,7 +25,10 @@ Requires Agda 2.7.0.1 with `standard-library-2.3`, `agda-categories`, and the in
 cd agda-hep
 
 # Check module boundaries, all library modules (--safe), tests, and exe/Main
-make check
+make RAMLIMIT=4G check
+
+# Run the C11 runtime equivalence test against the HEP.Backend.Eval oracle
+make rt-test
 
 # Render browsable HTML documentation to ./html (and optionally serve on :8888)
 make html
@@ -65,15 +68,20 @@ agda --library-file=libraries -i src -i test -i exe test/Tests.agda
 | [`src/HEP/Physics/Kinematics.agda`](src/HEP/Physics/Kinematics.agda) | Ring-parameterized `LVec`, `mass2`, `pt2`, `invMass2`, `deltaR2` |
 | [`src/HEP/Physics/IRCSafety.agda`](src/HEP/Physics/IRCSafety.agda) | Abstract IRC-safety certificate interface & `composeIRC` (`agda-jet` seam) |
 | [`src/HEP/Stats/Model.agda`](src/HEP/Stats/Model.agda) | `StatTemplate`, `linearTemplate`, `profileNLL`, and `InfoMetrics` (`qbs` / AD seam) |
-| [`src/HEP/MLIR/Sig.agda`](src/HEP/MLIR/Sig.agda) | `ΣHEP : Sig` and `printHEP` plugged into `deps/agda-mlir` |
+| [`src/HEP/MLIR/Sig.agda`](src/HEP/MLIR/Sig.agda) | `ΣHEP : Sig`, `printHEP`, `eqHEP : Dec₂ ΣHEP`, `HistTensor`, and SoA batch ops |
 | [`src/HEP/MLIR/LowerAnalysis.agda`](src/HEP/MLIR/LowerAnalysis.agda) | Lowers `Expr` to `Free ΣHEP` → real SSA MLIR via `agda-mlir` |
+| [`src/HEP/MLIR/LowerKernel.agda`](src/HEP/MLIR/LowerKernel.agda) | Lowers full `Analysis` to fused `scf.for` `Prog` → real MLIR (`Codegen.Prog`) |
+| [`src/HEP/MLIR/LowerBatch.agda`](src/HEP/MLIR/LowerBatch.agda) | Vectorized width-`B` SoA batch lowering with `BinTable` → real MLIR |
 | [`src/HEP/MLIR/LowerStats.agda`](src/HEP/MLIR/LowerStats.agda) | Lowers `profileNLL` verbatim to `Free ΣHEP` → real SSA MLIR via `agda-mlir` |
 | [`src/HEP/MLIR/StatsAD.agda`](src/HEP/MLIR/StatsAD.agda) | Dual-number AD lowering of `(profileNLL, ∂profileNLL/∂θ₀)` to real SSA MLIR |
 | [`src/HEP/Reals/Kinematics.agda`](src/HEP/Reals/Kinematics.agda) | `OrderedHeytingField` (`deps/agda-reals`) → `RingOps` / constructive `LVec` |
 | [`src/HEP/Reals/Bishop.agda`](src/HEP/Reals/Bishop.agda) | Concrete Bishop constructive-real `bishopRing` & `ℝ-LVec` kinematics |
 | [`src/HEP/Jet/Adapter.agda`](src/HEP/Jet/Adapter.agda) | Packages `(collinearSafe × infraredSafe)` (`deps/agda-jet` shape) into `IRCSafeAlg` |
-| [`src/HEP/Jet/FromReals.agda`](src/HEP/Jet/FromReals.agda) | Bridges `agda-reals` `OrderedHeytingField` → `agda-jet` `Algebra.OrderedHeytingField` |
+| [`src/HEP/Jet/FromReals.agda`](src/HEP/Jet/FromReals.agda) | Bridges `agda-reals` OHF & pseudo-ordered lattice → `agda-jet` OHF & `HasMin` |
+| [`src/HEP/Jet/Bishop.agda`](src/HEP/Jet/Bishop.agda) | Instantiates `agda-jet`'s `EE-Kt-isIRCSafe` directly over constructive Bishop reals |
 | [`src/HEP/QBS/Adapter.agda`](src/HEP/QBS/Adapter.agda) | `QBSStatsKernel` seam connecting `deps/qbs` to `profileNLL` & KL |
+| [`runtime/hep_rt.h`](runtime/hep_rt.h), [`runtime/hep_rt.c`](runtime/hep_rt.c) | C11 histogram & batch-8 runtime ABI matching `HEP.MLIR.Sig` |
+| [`runtime/test_equiv.c`](runtime/test_equiv.c) | Scalar vs. batch-8 equivalence test against `HEP.Backend.Eval` oracle |
 | [`test/MLIRTests.agda`](test/MLIRTests.agda) | Verifies real `agda-mlir` lowering (`--without-K --safe`) |
 | [`test/PillarTests.agda`](test/PillarTests.agda) | Verifies `HEP.Reals.*`, `HEP.Jet.*`, and `HEP.QBS.*` (`--without-K --safe`) |
 | [`test/DeepTests.agda`](test/DeepTests.agda) | Verifies Bishop-real kinematics & AD-lowered `profileNLL` (`--without-K --safe`) |
@@ -83,10 +91,12 @@ agda --library-file=libraries -i src -i test -i exe test/Tests.agda
 
 ## Design Documentation
 
+- [Tutorial: From Analysis DSL to Vectorized MLIR (Literate Agda)](docs/Tutorial.lagda.md)
 - [Foundations: Variations, Scale Factors & Selective Functors](docs/foundations.md)
 - [Streaming Folds: Moore Machines & Dense Histograms](docs/moore-and-histograms.md)
 - [DSL & Backend Algebras](docs/dsl-and-algebras.md)
-- [Backends: Static, Eval & VectorIR](docs/backends.md)
+- [Backends: Static, Eval, VectorIR & Real MLIR](docs/backends.md)
+- [Vectorized Analysis & Histogram Filling Plan (`TensorPlan.md`)](docs/TensorPlan.md)
 - [Domain Physics: Kinematics & IRC Safety](docs/physics.md)
 - [Statistical Models, Inference & AD](docs/stats.md)
 - [Roadmap & Ecosystem Integration Plan (`agda-MLIR`, `agda-reals`, `agda-jet`, `qbs`)](docs/roadmap.md)

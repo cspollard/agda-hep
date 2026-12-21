@@ -68,11 +68,13 @@ deadBranchElim-sound : ∀ a e → evalEvent (deadBranchElim a) e ≡ evalEvent 
 
 ---
 
-## 6. Extending Toward Real MLIR
+## 6. Real MLIR Backends (`HEP.MLIR.*`) & C11 Runtime
 
-A production MLIR backend slots into the exact same `AnalysisAlg` interface by:
-1. Replacing `Expr` literals/ops with typed `Float`/`f64` and 4-vector primitives.
-2. Using the `StaticReport` output to allocate dense `memref<V×C×B×3×f64>` tensors up front.
-3. Emitting `linalg.add` / `linalg.mul` kernels for `mergeHist` (`hadd`) and `scaleHist` (`scaleH`).
-4. Choosing `arith.select` (branchless SIMD) vs. `scf.if` (short-circuiting) per `Selective` node using cost annotations.
-5. Proving soundness in Agda that the lowering algebra preserves the semantics of `evalAlg`.
+Beyond the `VecStmt` sketch, `agda-hep` lowers directly into `deps/agda-mlir`'s `Syntax.Prog ΣHEP` and `Codegen.Prog`:
+
+- [`HEP.MLIR.Sig`](../src/HEP/MLIR/Sig.agda) — defines `ΣHEP`, `printHEP`, `eqHEP : Dec₂ ΣHEP` (enabling `Codegen.CSE`), static-shape `HistTensor`, and SoA batch types `BatchF64 B` / `BatchI1 B`.
+- [`HEP.MLIR.LowerKernel`](../src/HEP/MLIR/LowerKernel.agda) — lowers full `Analysis` values to a single fused `scf.for` loop with static `(varIdx, histIdx)` indices from `StaticReport`, branchless masked cuts, and register-level SFs.
+- [`HEP.MLIR.LowerBatch`](../src/HEP/MLIR/LowerBatch.agda) — lowers full `Analysis` values over width-`B` SoA chunks (`tensor<Bxf64>` / `tensor<Bxi1>`) with static `(lo, hi)` bounds from `BinTable`.
+- [`runtime/hep_rt.h`](../runtime/hep_rt.h) / [`runtime/hep_rt.c`](../runtime/hep_rt.c) & [`runtime/test_equiv.c`](../runtime/test_equiv.c) — C11 runtime ABI and equivalence test verified against `HEP.Backend.Eval` (`make rt-test`).
+
+See [`TensorPlan.md`](TensorPlan.md) for the staged plan and [`Tutorial.lagda.md`](Tutorial.lagda.md) for a worked literate Agda example.
