@@ -62,6 +62,7 @@ deadBranchElim-sound : ∀ a vs e → evalUnder vs (deadBranchElim a) e ≡ eval
 
 - [`HEP.MLIR.Sig`](../src/HEP/MLIR/Sig.agda) — `ΣHEP`, `printHEP` and `eqHEP : Dec₂ ΣHEP` (enabling `Codegen.CSE`). Elementwise ops are indexed by a lane `Width` (`one` or `batch B`).
 - [`HEP.MLIR.LowerAnalysis`](../src/HEP/MLIR/LowerAnalysis.agda) — one lowering for both widths, from the core program that `HEP.Core.Elaborate` makes of an analysis: a single fused `scf.for` loop filling histograms and cutflow, with branchless masked cuts, register-level scale factors, typed column loads, and axes and indices fixed at compile time.
+- [`HEP.MLIR.Model`](../src/HEP/MLIR/Model.agda), [`Correct`](../src/HEP/MLIR/Correct.agda), [`Kernel`](../src/HEP/MLIR/Kernel.agda) — a reference model of the operations and the proof that the analysis kernel is right in it.
 - [`runtime/hep_rt.h`](../runtime/hep_rt.h) — the C view of a kernel: one buffer per column, the weights, an index range, and the histogram and cutflow buffers it adds into.
 - [`exe/Emit.agda`](../exe/Emit.agda) and [`runtime/test_kernel.c`](../runtime/test_kernel.c) — the differential test (`make rt-test`).
 

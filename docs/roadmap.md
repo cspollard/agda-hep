@@ -11,7 +11,7 @@ The goal: an ergonomic, powerful library for defining HEP analysis tasks, where 
 | C | Denotation, equational laws, proof-carrying rewrites with a trace, [`Semantics.md`](Semantics.md) | ✅ Done (open points below) |
 | — | Systematic variations that change values (`varied`), with laws and lowering | ✅ Done |
 | — | Cutflows per variation, in Agda and in the kernels | ✅ Done |
-| D | A reducer core (folds over events and objects), then jagged collections: [`PhaseD.md`](PhaseD.md) | 🟡 Core done (D0) |
+| D | A reducer core (folds over events and objects), then jagged collections: [`PhaseD.md`](PhaseD.md) | 🟡 Core and proved lowering done (D0, D1) |
 | E | `collect` feature tensors for SBI (a reducer), then differentiable semantics | ⬜ |
 | F | Connect stats (`StatTemplate`) and, if needed, reals / IRC refinement | ⬜ |
 

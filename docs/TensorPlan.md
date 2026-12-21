@@ -8,7 +8,8 @@ How an `Analysis` becomes a kernel today, and what is left. Usage, calling conve
 - **One lowering** ([`HEP.MLIR.LowerAnalysis`](../src/HEP/MLIR/LowerAnalysis.agda)) over a lane width, one `scf.for`, cuts as masks, scale factors as multiplies, repeated subexpressions removed by `agda-mlir`'s CSE.
 - **Self-contained ops** ([`HEP.MLIR.Sig`](../src/HEP/MLIR/Sig.agda)): column loads from `memref` arguments, inline binning, `tensor.extract` / `tensor.insert` accumulation that bufferizes in place.
 - **Variations** are resolved when the kernel is generated. A histogram slot is filled only if the variation reaches the histogram, and cutflow rows only if some cut or weight depends on it; `emitFinalize` copies nominal into the rest.
-- **Tested** by `make rt-test`.
+- **Proved** against a model of the operations ([`HEP.MLIR.Kernel`](../src/HEP/MLIR/Kernel.agda)): the loop body then `finalize` fills every cell correctly.
+- **Tested** by `make rt-test`: the printed text, floating point and the toolchain.
 
 ## Follow-ups
 
