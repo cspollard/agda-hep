@@ -95,6 +95,24 @@ inChannel label = mkStep (channel label) tt
 underVar : ℕ → GStep ⊤
 underVar varId = mkStep (withVar varId) tt
 
--- Finalize a `GStep` pipeline around a leaf histogram bundle.
+applyCondSF : Expr → ℕ → Expr → Expr → GStep ⊤
+applyCondSF cond slotId thenSF elseSF = mkStep (condSF cond slotId thenSF elseSF) tt
+
+-- Emit a histogram fill alongside the rest of the pipeline (single fused pass).
+fillHist : String → ℕ → Expr → GStep ⊤
+fillHist name nBins obs = mkStep (λ rest → hist1D name nBins obs ∥ rest) tt
+
+-- Emit a histogram fill tagged with systematic variation `v`.
+fillVar : ℕ → String → ℕ → Expr → GStep ⊤
+fillVar v name nBins obs = mkStep (λ rest → withVar v (hist1D name nBins obs) ∥ rest) tt
+
+-- Run a sub-pipeline without leaking its cuts/SFs/variations to following steps.
+scoped : ∀ {A : Set} → GStep A → GStep ⊤
+scoped (mkStep w _) = mkStep (λ rest → w empty ∥ rest) tt
+
+-- Finalize a `GStep` pipeline around a leaf histogram bundle, or with `empty`.
 runPipeline : ∀ {A : Set} → GStep A → Analysis → Analysis
 runPipeline (mkStep w _) body = w body
+
+buildAnalysis : ∀ {A : Set} → GStep A → Analysis
+buildAnalysis (mkStep w _) = w empty
