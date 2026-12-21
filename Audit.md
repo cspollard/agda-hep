@@ -24,6 +24,31 @@ Recommended order of work is in §9.
 
 ---
 
+## Status (Phase A complete)
+
+Phase A (§10.6) is done. State of each item:
+
+| Item | Status |
+|---|---|
+| 1.1 `fillHist` clash / red build | **Fixed.** `Fold.fillHist` renamed `fillBin`; `make check` is green. |
+| 1.2 `HEP.agda` omits `StaticProofs` | **Fixed.** `HEP.Everything` is now generated (`make everything`). |
+| 1.3 duplicate-SF false positive | **Fixed.** Siblings may share a slot; only nesting is flagged. Invariant documented in `Static.agda` and `docs/backends.md`. |
+| 1.4 `Cutflow.onBranch` | **Fixed.** Records pass/fail like `when`. |
+| 1.5 same-name histograms | **Detected, not rejected.** `hasHistConflict` flags differing bin counts; merging still happens. |
+| 1.6 nested `withVar` | **Detected.** `hasNestedVar`; rule: nested scopes are an error. |
+| 1.7 Bool/number conflation, 1.9 axes, 1.10 ℕ weights | Open (Phase B). |
+| 1.8 numeric domains | Docs now call `rt-test` differential testing. The numeric model is still unstated (Phase C/§5). |
+| §2.5 `GStep` comment | **Fixed** (comment now says it is ungraded). |
+| §6 `Agda.md`, README table, roadmap | **Done.** `Agda.md` is `docs/Design-notes.md`; README has a layer map; roadmap refreshed. |
+| §7 hard-coded `libraries`, CI, untracked files, `.gitignore`, `html` vs `check`, one Agda run, generated test list, tutorial checked, `agda-lib` include, HTTPS submodules | **Done.** CI is written but untested. |
+| §7 `emit` target, test split by module, `clean` of nested `_build`, trimming unused `qbs` submodule | Open. |
+| §4 proofs/tests gaps, §5 `docs/Semantics.md`, §3 module restructure, §8 stubs | Open (Phases B–F). |
+
+Next: Phase B (typed schema and single `Expr`; axes in the AST; shared `Plan`; collapse lowerings).
+
+---
+
+
 ## 1. Correctness and breakage (fix first)
 
 | # | Issue | Where |

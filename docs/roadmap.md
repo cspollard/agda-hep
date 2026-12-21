@@ -11,6 +11,21 @@
 
 ---
 
+## Current Plan (from `Audit.md` §10.6)
+
+| Phase | Deliverable | Status |
+|---|---|---|
+| A | Fix build and the correctness items, commit, CI | ✅ Done |
+| B | Typed column schema + single `Expr`; axes in the AST; one shared `Plan`; collapse `VectorIR`/`MLIRBridge`/`Lower*` duplication | ⬜ Next |
+| C | Moore/streaming denotation, proven equational laws for `Analysis`, rewrites with a trace printer; write `docs/Semantics.md` | ⬜ |
+| D | Jagged collections with laws and lowering | ⬜ |
+| E | Reducer generalisation (`collect` feature tensors for SBI), then differentiable semantics | ⬜ |
+| F | Connect stats (`StatTemplate`) and, if needed, reals/IRC refinement | ⬜ |
+
+The phase lists below are the earlier ecosystem-integration plan; where they disagree with this table, this table wins.
+
+---
+
 ## Key Discovery from Inspecting `agda-MLIR`
 
 `agda-MLIR` already implements the exact categorical compiler architecture `agda-hep` wants—so `agda-hep` should **target `agda-MLIR` directly rather than re-implementing SSA/MLIR codegen**:
