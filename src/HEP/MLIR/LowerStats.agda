@@ -15,10 +15,11 @@ open import Codegen.Emit using (module Emit)
 
 open import HEP.Physics.Kinematics using (RingOps)
 open import HEP.Stats.Model using (LikelihoodOps; StatTemplate; NuisanceParams; linearTemplate; profileNLL)
-open import HEP.MLIR.Sig using (ΣHEP; F64; printHEP; one; constF; addF; subF; mulF; negLogPois; negLogGauss)
+open import HEP.MLIR.Sig using (ΣHEP; F64; one; constF; addF; subF; mulF; negLogPois; negLogGauss)
 open import HEP.DSL.Types using (natD)
 open import Syntax.Free ΣHEP using (_⇒_; id; _∘_; gen; !; π₁; π₂; ⟨_,_⟩)
 
+open import HEP.MLIR.Body using (printHEP)
 open Emit printHEP using (func; render)
 
 -- Symbolic scalar terms over a fixed input object `Γ` in `agda-mlir`'s `Free ΣHEP`.

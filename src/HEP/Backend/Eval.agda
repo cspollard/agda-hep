@@ -7,10 +7,11 @@
 module HEP.Backend.Eval where
 
 open import Data.Bool.Base using (Bool; false; _∧_; _∨_; not; if_then_else_)
-open import Data.List.Base using (List; []; _∷_; _++_; concatMap; applyUpTo; filterᵇ; length)
+open import Data.List.Base
+  using (List; []; _∷_; _++_; concatMap; applyUpTo; filterᵇ; foldr; length)
 open import Data.Maybe.Base using (Maybe; just; nothing)
 open import Data.Nat.Base using (ℕ; suc; _∸_; _≡ᵇ_)
-open import Data.Rational.Base using (ℚ; _+_; _*_; _-_; _≤ᵇ_)
+open import Data.Rational.Base using (ℚ; 0ℚ; _+_; _*_; _-_; _≤ᵇ_)
 import Data.Rational.Properties as ℚP
 open import Data.String.Base using (String)
 open import Relation.Nullary.Decidable.Core using (does)
@@ -25,25 +26,27 @@ active : Universe → ℕ → Bool
 active nothing  _ = false
 active (just u) v = u ≡ᵇ v
 
--- Expression evaluation algebra for a single row under one variation.
-evalExprAlg : ∀ {Γ} → Universe → Row Γ → ExprAlg Γ ⟦_⟧ᵀ
-evalExprAlg u row = record
-  { onCol  = lookupRow row
-  ; onLit  = toℚ
-  ; onLitB = λ b → b
-  ; onAdd  = _+_
-  ; onMul  = _*_
-  ; onGe   = λ a b → b ≤ᵇ a
-  ; onEqN  = λ a b → does (a ℚP.≟ b)
-  ; onAnd  = _∧_
-  ; onOr   = _∨_
-  ; onNot  = not
-  ; onIte  = λ c t f → if c then t else f
-  ; onVaried = λ v nom shifted → if active u v then shifted else nom
+-- Expression evaluation algebra under one variation: a function of the row.
+evalExprAlg : Universe → ExprAlg (λ Γ τ → Row Γ → ⟦ τ ⟧ᵀ)
+evalExprAlg u = record
+  { onCol  = λ c row → lookupRow row c
+  ; onLit  = λ d _ → toℚ d
+  ; onLitB = λ b _ → b
+  ; onAdd  = λ a b row → a row + b row
+  ; onMul  = λ a b row → a row * b row
+  ; onGe   = λ a b row → b row ≤ᵇ a row
+  ; onEqN  = λ a b row → does (a row ℚP.≟ b row)
+  ; onAnd  = λ a b row → a row ∧ b row
+  ; onOr   = λ a b row → a row ∨ b row
+  ; onNot  = λ a row → not (a row)
+  ; onIte  = λ c t f row → if c row then t row else f row
+  ; onVaried = λ v nom shifted row → if active u v then shifted row else nom row
+  ; onSum  = λ c body row →
+               foldr (λ o s → body (innerRow o row) + s) 0ℚ (lookupRow row c)
   }
 
 evalExpr : ∀ {Γ τ} → Universe → Row Γ → Expr Γ τ → ⟦ τ ⟧ᵀ
-evalExpr u row = foldExpr (evalExprAlg u row)
+evalExpr u row e = foldExpr (evalExprAlg u) e row
 
 -- Reference binning. The compiled kernels mirror it (`HEP.MLIR.Sig`), but
 -- work in `f64`, so values very close to an edge may differ:

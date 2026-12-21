@@ -22,24 +22,18 @@ private
     τ σ : BTy
 
 private
-  _≟ᵇ_ : (σ τ : BTy) → Dec (σ ≡ τ)
-  num  ≟ᵇ num  = yes refl
-  num  ≟ᵇ bool = no λ ()
-  bool ≟ᵇ num  = no λ ()
-  bool ≟ᵇ bool = yes refl
-
   -- Compare references of possibly different types (works without K).
-  refEq : (r : Ref Γ τ) (s : Ref Γ σ)
-        → Maybe (_≡_ {A = Σ BTy (Ref Γ)} (τ , r) (σ , s))
+  refEq : ∀ {c d} (r : Ref Γ c) (s : Ref Γ d)
+        → Maybe (_≡_ {A = Σ CTy (Ref Γ)} (c , r) (d , s))
   refEq here      here      = just refl
   refEq (there r) (there s) with refEq r s
   ... | just refl = just refl
   ... | nothing   = nothing
   refEq _ _ = nothing
 
-_≟ʳ_ : (r s : Ref Γ τ) → Maybe (r ≡ s)
+_≟ʳ_ : ∀ {c} (r s : Ref Γ c) → Maybe (r ≡ s)
 r ≟ʳ s with refEq r s
-... | just p  = just (,-injectiveʳ-≡ (Decidable⇒UIP.≡-irrelevant _≟ᵇ_) p refl)
+... | just p  = just (,-injectiveʳ-≡ (Decidable⇒UIP.≡-irrelevant _≟ᶜ_) p refl)
 ... | nothing = nothing
 
 _≟ᴰ_ : (x y : Decimal) → Maybe (x ≡ y)
@@ -80,4 +74,9 @@ ite a b c ≟ᴱ ite d e f with a ≟ᴱ d | b ≟ᴱ e | c ≟ᴱ f
 varied v a b ≟ᴱ varied u c d with v ≟ᴺ u | a ≟ᴱ c | b ≟ᴱ d
 ... | yes refl | just refl | just refl = just refl
 ... | _        | _         | _         = nothing
+sum r a   ≟ᴱ sum s b   with refEq r s
+... | nothing   = nothing
+... | just refl with a ≟ᴱ b
+...   | just refl = just refl
+...   | nothing   = nothing
 _         ≟ᴱ _         = nothing

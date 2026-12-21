@@ -72,6 +72,7 @@ exprVars-unique : ∀ {τ} (e : Expr Γ τ) → Unique (exprVars e)
 exprVars-unique (col _)      = []
 exprVars-unique (lit _)      = []
 exprVars-unique (litB _)     = []
+exprVars-unique (sum _ body)  = exprVars-unique body
 exprVars-unique (add a b)    = unionℕ-unique (exprVars a) (exprVars-unique b)
 exprVars-unique (mul a b)    = unionℕ-unique (exprVars a) (exprVars-unique b)
 exprVars-unique (ge a b)     = unionℕ-unique (exprVars a) (exprVars-unique b)

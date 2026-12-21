@@ -16,7 +16,7 @@ The **reference evaluator is the specification.** `⟦ a ⟧ ctx` is the list of
 | `withSF k w a` | `a`, with the weight multiplied by `w` |
 | `hist1D n x e` | one fill of `e` on axis `x` with the current weight, tagged with the active variation |
 
-The one expression form that looks at the active variation is `varied v nominal shifted`: it is `shifted` when `v` is active and `nominal` otherwise. It can appear in any cut, weight or observable.
+The one expression form that looks at the active variation is `varied v nominal shifted`: it is `shifted` when `v` is active and `nominal` otherwise. It can appear in any cut, weight or observable, including inside a `sum` over a collection, where it shifts every object that reads it.
 
 ### Variations
 

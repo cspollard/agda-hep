@@ -15,8 +15,9 @@ module HEP.MLIR.Model where
 
 open import Data.Bool.Base using (Bool; true; false; _∧_; _∨_; not; if_then_else_)
 open import Data.Fin.Base using (Fin; zero; suc; toℕ)
-open import Data.List.Base using (List; []; _∷_; foldl; allFin)
+open import Data.List.Base using (List; []; _∷_; foldl; foldr; allFin)
 open import Data.Nat.Base using (ℕ; zero; suc; _≡ᵇ_) renaming (_+_ to _+ℕ_; _*_ to _*ℕ_)
+open import Data.Maybe.Base using (nothing)
 open import Data.Product.Base using (_×_; _,_; proj₁; proj₂)
 open import Data.Rational.Base using (ℚ; 0ℚ; 1ℚ; _+_; _*_; _≤ᵇ_)
 import Data.Rational.Properties as ℚP
@@ -25,8 +26,10 @@ open import Data.Unit.Base using (⊤; tt)
 open import Relation.Nullary.Decidable.Core using (does)
 
 open import Syntax.Ty using (Scalar; i1; f64; index; Ty; scalar; tensor; Obj)
-open import HEP.DSL.Types using (toℚ)
-open import HEP.Backend.Eval using (binOf)
+open import HEP.DSL.Types using (toℚ; num; Schema; Row; inner)
+open import HEP.DSL.Analysis using (Expr)
+open import HEP.Backend.Eval using (binOf; evalExpr)
+open import HEP.Core.Ragged using (range; innerFrom)
 open import HEP.Category.Fold using (BinMoments; mkMoments; sumw; sumw2; sumwx)
 open import HEP.Core.Reducer using (Counts; nPass; nFail; wPass; wFail)
 open import HEP.MLIR.Sig
@@ -37,6 +40,10 @@ record Env : Set where
     numCol   : String → ℕ → ℚ
     boolCol  : String → ℕ → Bool
     wgtCol   : ℕ → ℚ
+    -- Collections: where each event's objects start, and one array per field.
+    offCol   : String → ℕ → ℕ
+    objNum   : String → String → ℕ → ℚ
+    objBool  : String → String → ℕ → Bool
     -- The likelihood primitives are not modelled; any functions will do.
     nllPois  : ℚ → ℚ → ℚ
     nllGauss : ℚ → ℚ
@@ -136,6 +143,24 @@ addTensor : ∀ {I : Set} → (I → ℚ) → (I → ℚ) → I → ℚ
 addTensor t d c = t c + d c
 
 ------------------------------------------------------------------------
+-- Sums over the objects of an event
+------------------------------------------------------------------------
+
+-- What the body of a sum reads for object `j` of event `i`.
+bodyRow : Env → String → ∀ fs Γ → ℕ → ℕ → Row (inner fs Γ)
+bodyRow env c fs Γ i j =
+  innerFrom (λ f → Env.objNum env c f j) (λ f → Env.objBool env c f j)
+            (λ x → Env.numCol env x i) (λ x → Env.boolCol env x i) fs Γ
+
+-- The objects of event `i`.
+objectsOf : Env → String → ℕ → List ℕ
+objectsOf env c i = range (Env.offCol env c i) (Env.offCol env c (suc i))
+
+sumAt : Env → String → ∀ fs Γ → Expr (inner fs Γ) num → ℕ → ℚ
+sumAt env c fs Γ body i =
+  foldr (λ j s → evalExpr nothing (bodyRow env c fs Γ i j) body + s) 0ℚ (objectsOf env c i)
+
+------------------------------------------------------------------------
 -- The primitives
 ------------------------------------------------------------------------
 
@@ -158,6 +183,10 @@ gens env (selectI w)     (c , t , f) =
 gens env (loadNum w x)   i           = nums w (λ l → Env.numCol env x (eventAt w i l))
 gens env (loadMask w x)  i           = masks w (λ l → Env.boolCol env x (eventAt w i l))
 gens env (loadWeight w)  i           = nums w (λ l → Env.wgtCol env (eventAt w i l))
+gens env (loadObjNum c f)  j         = Env.objNum env c f j
+gens env (loadObjMask c f) j         = Env.objBool env c f j
+gens env (sumOver w c fs Γ body) i   =
+  nums w (λ l → sumAt env c fs Γ body (eventAt w i l))
 gens env (binIndex x)    v           = binOf x v
 gens env (histAccum nv nh nb) (t , v , h , b , m , w , x) =
   addTensor t (fillDelta v h b m w x)

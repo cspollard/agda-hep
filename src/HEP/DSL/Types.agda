@@ -9,8 +9,12 @@
 module HEP.DSL.Types where
 
 open import Data.Bool.Base using (Bool; true; false; _∧_; if_then_else_; T)
+open import Data.Empty using (⊥)
 open import Data.Integer.Base as ℤ using (+_)
 open import Data.List.Base using (List; []; _∷_; replicate)
+open import Data.List.Properties using (≡-dec)
+open import Data.Product.Base using (Σ; _×_; _,_; proj₂)
+open import Data.Product.Properties using () renaming (≡-dec to ×-≡-dec)
 open import Data.Maybe.Base using (Maybe; just; nothing; is-just)
 import Data.Nat.Base as ℕ
 open ℕ using (ℕ)
@@ -21,7 +25,7 @@ import Data.Rational.Properties as ℚP
 open import Data.String.Base using (String; _++_; fromList; toList) renaming (length to lengthₛ)
 import Data.String.Properties as StrP
 open import Relation.Binary.PropositionalEquality.Core using (_≡_; refl)
-open import Relation.Nullary.Decidable.Core using (does; yes; no)
+open import Relation.Nullary.Decidable.Core using (Dec; does; yes; no)
 
 -- Sample kind: Data vs. Monte Carlo (not yet used to restrict the DSL).
 data DataKind : Set where
@@ -40,65 +44,162 @@ data BTy : Set where
 ⟦ num  ⟧ᵀ = ℚ
 ⟦ bool ⟧ᵀ = Bool
 
-_≟ᵀ_ : (σ τ : BTy) → Maybe (σ ≡ τ)
-num  ≟ᵀ num  = just refl
-bool ≟ᵀ bool = just refl
-_    ≟ᵀ _    = nothing
-
 ------------------------------------------------------------------------
 -- Schemas and typed column references
 ------------------------------------------------------------------------
 
+-- A field of the objects in a collection, e.g. a jet's `pt`.
+Field : Set
+Field = String × BTy
+
+Fields : Set
+Fields = List Field
+
+-- A column holds one scalar per event, or a collection: any number of objects
+-- per event, each with the same scalar fields.
+data CTy : Set where
+  val  : BTy → CTy
+  objs : Fields → CTy
+
 record Column : Set where
-  constructor _∶_
+  constructor column
   field
     colName : String
-    colType : BTy
+    colType : CTy
 
 open Column public
 
 infix 6 _∶_
+pattern _∶_ n τ = column n (val τ)
+
+-- A collection column, e.g. `"jets" ∶* (("pt" , num) ∷ ("btag" , bool) ∷ [])`.
+infix 6 _∶*_
+pattern _∶*_ n fs = column n (objs fs)
 
 Schema : Set
 Schema = List Column
 
--- A reference to a column of type `τ` (de Bruijn style membership).
-data Ref : Schema → BTy → Set where
-  here  : ∀ {n τ Γ} → Ref ((n ∶ τ) ∷ Γ) τ
-  there : ∀ {c τ Γ} → Ref Γ τ → Ref (c ∷ Γ) τ
+-- The scalar columns of a schema.
+scalars : Schema → Schema
+scalars []                    = []
+scalars (column n (val τ) ∷ Γ) = column n (val τ) ∷ scalars Γ
+scalars (column _ (objs _) ∷ Γ) = scalars Γ
 
-refName : ∀ {Γ τ} → Ref Γ τ → String
+-- What an expression about one object reads: the object's fields, then the
+-- event's scalar columns. A field hides an event column of the same name.
+inner : Fields → Schema → Schema
+inner []             Γ = scalars Γ
+inner ((n , τ) ∷ fs) Γ = column n (val τ) ∷ inner fs Γ
+
+-- A reference to a column of type `c` (de Bruijn style membership).
+data Ref : Schema → CTy → Set where
+  here  : ∀ {n c Γ} → Ref (column n c ∷ Γ) c
+  there : ∀ {d c Γ} → Ref Γ c → Ref (d ∷ Γ) c
+
+refName : ∀ {Γ c} → Ref Γ c → String
 refName (here {n}) = n
 refName (there r)  = refName r
 
--- Find the column called `name` with type `τ` (the first column with that name
+_≟ᵇᵗ_ : (σ τ : BTy) → Dec (σ ≡ τ)
+num  ≟ᵇᵗ num  = yes refl
+num  ≟ᵇᵗ bool = no λ ()
+bool ≟ᵇᵗ num  = no λ ()
+bool ≟ᵇᵗ bool = yes refl
+
+_≟ᶠˢ_ : (fs gs : Fields) → Dec (fs ≡ gs)
+_≟ᶠˢ_ = ≡-dec (×-≡-dec StrP._≟_ _≟ᵇᵗ_)
+
+_≟ᶜ_ : (c d : CTy) → Dec (c ≡ d)
+val σ   ≟ᶜ val τ   with σ ≟ᵇᵗ τ
+... | yes refl = yes refl
+... | no ¬p    = no λ { refl → ¬p refl }
+objs fs ≟ᶜ objs gs with fs ≟ᶠˢ gs
+... | yes refl = yes refl
+... | no ¬p    = no λ { refl → ¬p refl }
+val _   ≟ᶜ objs _  = no λ ()
+objs _  ≟ᶜ val _   = no λ ()
+
+_≟ˢ_ : (Γ Δ : Schema) → Dec (Γ ≡ Δ)
+_≟ˢ_ = ≡-dec eqColumn
+  where
+    eqColumn : (c d : Column) → Dec (c ≡ d)
+    eqColumn (column m c) (column n d) with m StrP.≟ n | c ≟ᶜ d
+    ... | yes refl | yes refl = yes refl
+    ... | no ¬p    | _        = no λ { refl → ¬p refl }
+    ... | _        | no ¬p    = no λ { refl → ¬p refl }
+
+-- Inside a `sum` there are no collections.
+noColls : ∀ fs {Γ gs} → Ref (inner fs Γ) (objs gs) → ⊥
+
+-- Find the column called `name` with type `c` (the first column with that name
 -- decides: a type mismatch there is a failure).
-findRef : (name : String) (τ : BTy) (Γ : Schema) → Maybe (Ref Γ τ)
-findRef name τ []            = nothing
-findRef name τ ((n ∶ σ) ∷ Γ) with does (name StrP.≟ n) | σ ≟ᵀ τ
-... | true  | just refl = just here
-... | true  | nothing   = nothing
-... | false | _         with findRef name τ Γ
+findRef : (name : String) (c : CTy) (Γ : Schema) → Maybe (Ref Γ c)
+findRef name c []                = nothing
+findRef name c (column n d ∷ Γ) with does (name StrP.≟ n) | d ≟ᶜ c
+... | true  | yes refl = just here
+... | true  | no _     = nothing
+... | false | _        with findRef name c Γ
 ...   | just r  = just (there r)
 ...   | nothing = nothing
+
+-- The collection called `name`, whatever its fields.
+findColl : (name : String) (Γ : Schema) → Maybe (Σ Fields λ fs → Ref Γ (objs fs))
+findColl name []               = nothing
+findColl name (column n d ∷ Γ) with does (name StrP.≟ n) | d
+... | true  | objs fs = just (fs , here)
+... | true  | val _   = nothing
+... | false | _       with findColl name Γ
+...   | just (fs , r) = just (fs , there r)
+...   | nothing       = nothing
 
 -- Extract the value of a `Maybe` statically known to be `just`.
 fromIsJust : ∀ {A : Set} (m : Maybe A) → T (is-just m) → A
 fromIsJust (just x) _ = x
 
 ------------------------------------------------------------------------
--- Rows and events
+-- Objects, rows and events
 ------------------------------------------------------------------------
+
+-- One object of a collection.
+data ORow : Fields → Set where
+  []  : ORow []
+  _∷_ : ∀ {f fs} → ⟦ proj₂ f ⟧ᵀ → ORow fs → ORow (f ∷ fs)
+
+⟦_⟧ᶜ : CTy → Set
+⟦ val τ   ⟧ᶜ = ⟦ τ ⟧ᵀ
+⟦ objs fs ⟧ᶜ = List (ORow fs)
 
 data Row : Schema → Set where
   []  : Row []
-  _∷_ : ∀ {c Γ} → ⟦ colType c ⟧ᵀ → Row Γ → Row (c ∷ Γ)
+  _∷_ : ∀ {c Γ} → ⟦ colType c ⟧ᶜ → Row Γ → Row (c ∷ Γ)
 
 infixr 5 _∷_
 
-lookupRow : ∀ {Γ τ} → Row Γ → Ref Γ τ → ⟦ τ ⟧ᵀ
+lookupRow : ∀ {Γ c} → Row Γ → Ref Γ c → ⟦ c ⟧ᶜ
 lookupRow (x ∷ _)  here      = x
 lookupRow (_ ∷ xs) (there r) = lookupRow xs r
+
+scalarRow : ∀ Γ → Row Γ → Row (scalars Γ)
+scalarRow []                      []       = []
+scalarRow (column n (val τ) ∷ Γ)  (x ∷ r)  = x ∷ scalarRow Γ r
+scalarRow (column _ (objs _) ∷ Γ) (_ ∷ r)  = scalarRow Γ r
+
+innerRow : ∀ {fs Γ} → ORow fs → Row Γ → Row (inner fs Γ)
+innerRow {[]}           {Γ} []      r = scalarRow Γ r
+innerRow {(n , τ) ∷ fs}     (x ∷ o) r = x ∷ innerRow o r
+
+noColls []             {Γ} r        = scalarsOnly Γ r
+  where
+    scalarsOnly : ∀ Γ {gs} → Ref (scalars Γ) (objs gs) → ⊥
+    scalarsOnly (column n (val τ) ∷ Γ) (there r) = scalarsOnly Γ r
+    scalarsOnly (column _ (objs _) ∷ Γ) r        = scalarsOnly Γ r
+noColls ((n , τ) ∷ fs)     (there r) = noColls fs r
+
+-- Does a reference into `inner fs Γ` read the object rather than the event?
+ofObject : ∀ fs {Γ c} → Ref (inner fs Γ) c → Bool
+ofObject []       _         = false
+ofObject (_ ∷ fs) here      = true
+ofObject (_ ∷ fs) (there r) = ofObject fs r
 
 record Event (Γ : Schema) : Set where
   constructor mkEvent

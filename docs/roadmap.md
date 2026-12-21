@@ -11,13 +11,13 @@ The goal: an ergonomic, powerful library for defining HEP analysis tasks, where 
 | C | Denotation, equational laws, proof-carrying rewrites with a trace, [`Semantics.md`](Semantics.md) | ✅ Done (open points below) |
 | — | Systematic variations that change values (`varied`), with laws and lowering | ✅ Done |
 | — | Cutflows per variation, in Agda and in the kernels | ✅ Done |
-| D | A reducer core (folds over events and objects), then jagged collections: [`PhaseD.md`](PhaseD.md) | 🟡 Core and proved lowering done (D0, D1) |
+| D | A reducer core (folds over events and objects), then jagged collections: [`PhaseD.md`](PhaseD.md) | 🟡 Core, proved lowering, sums over one collection (D0–D2) |
 | E | `collect` feature tensors for SBI (a reducer), then differentiable semantics | ⬜ |
 | F | Connect stats (`StatTemplate`) and, if needed, reals / IRC refinement | ⬜ |
 
 ## Phase D: folds over events and objects
 
-Designed in [`PhaseD.md`](PhaseD.md). The main point: an analysis is a fold over events, and channels, bins, cutflows and sums over jets are all instances of it. **D0 is done:** `Analysis` elaborates into a core of guarded, weighted emissions into reducers, histograms and cutflows are two reducers, and one lowering fills both. **D1 is done:** the kernel body and `finalize`, in a model of the MLIR operations, are proved to fill what `Eval` and `Cutflow` say ([`PhaseD.md`](PhaseD.md), "D1 as built"). **Next is D2**, one collection with `count` and `sum`. Jets are then lists in the specification and ragged arrays in the kernels.
+Designed in [`PhaseD.md`](PhaseD.md). The main point: an analysis is a fold over events, and channels, bins, cutflows and sums over jets are all instances of it. **D0 is done:** `Analysis` elaborates into a core of guarded, weighted emissions into reducers, histograms and cutflows are two reducers, and one lowering fills both. **D1 is done:** the kernel body and `finalize`, in a model of the MLIR operations, are proved to fill what `Eval` and `Cutflow` say ([`PhaseD.md`](PhaseD.md), "D1 as built"). **D2 is done:** a schema can hold a collection, with `sum` and `count` over it; jets are lists in the specification and ragged arrays in the kernels. **Next is D3**, per-object histograms, cuts and scale factors.
 
 ## Open items from earlier phases
 

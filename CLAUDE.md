@@ -4,7 +4,7 @@ An Agda DSL for HEP analyses with proofs, compiled through MLIR. Read [`README.m
 
 ## State
 
-Phases A–C, systematic variations (`varied`) and cutflows (Agda and kernels) are done, as are steps D0 and D1 of Phase D: `Analysis` elaborates into a reducer core (`HEP.Core`), which the kernels are lowered from, and `HEP.MLIR.Kernel` proves the lowering against a model of the operations. Next is D2; see [`docs/PhaseD.md`](docs/PhaseD.md). A fresh checkout needs `git submodule update --init`.
+Phases A–C, systematic variations (`varied`) and cutflows (Agda and kernels) are done, as are steps D0 to D2 of Phase D (D2: collection columns with `sum`/`count`, ragged arrays in kernels): `Analysis` elaborates into a reducer core (`HEP.Core`), which the kernels are lowered from, and `HEP.MLIR.Kernel` proves the lowering against a model of the operations. Next is D3; see [`docs/PhaseD.md`](docs/PhaseD.md). A fresh checkout needs `git submodule update --init`.
 
 ## Commands
 
@@ -33,7 +33,7 @@ make rt-test             # compile kernels with LLVM/MLIR 23 and compare with Ev
 - Kernels leave variation slots they do not reach empty; `emitFinalize` fills them. A new backend or harness must call it.
 - MLIR text: a scalar boolean constant is `arith.constant true` with no type. Batched values print as `vector<Bxt>` although their `agda-mlir` object type says `tensor`.
 - Kernels are printed by `emitKernel` using `agda-mlir`'s block printer and CSE, not `Codegen.Prog`, which cannot take function arguments.
-- `runtime/test_kernel.c` and `exe/Emit.agda` hard-code the four columns of `HEP.Examples.Toy`; a new column or schema needs both.
+- `runtime/test_kernel.c` and `exe/Emit.agda` hard-code the columns of `HEP.Examples.Toy` and `HEP.Examples.Jets`; a new column or schema needs both (in C, a wrapper macro per schema).
 - Type-checking does not validate emitted MLIR. Run `make rt-test` after any change under `HEP/MLIR`.
 - A new `ΣHEP` operation needs a case in `HEP.MLIR.Model`, and a change to the lowering a matching change to `HEP.MLIR.Correct`.
 - Proofs about `sem (lowerProgram …)` or rationals can exhaust the heap when an implicit argument is left to unification: give summands and predicates explicitly, and use helper lemmas instead of `with` or `rewrite` on large goals. Evaluating the model on concrete events inside Agda does not fit in 6 GB.

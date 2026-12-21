@@ -9,25 +9,52 @@
 #include "expected.h"
 #include "hep_rt.h"
 
-#define KERNEL(name)                                                        \
-  void _mlir_ciface_##name(hep_col_f64 *pt, hep_col_f64 *njets,             \
-                           hep_col_u8 *pass_trig, hep_col_u8 *is_barrel,    \
-                           hep_col_f64 *weight, int64_t begin, int64_t end, \
-                           hep_hist *hist, hep_cutflow *cutflow)
-#define ANALYSIS(name)                                                      \
-  KERNEL(name##_scalar);                                                    \
-  KERNEL(name##_batch);                                                     \
+/* Every analysis is run as `void (begin, end, hist, cutflow)`: a wrapper per
+ * kernel binds the columns of its schema. */
+#define BUFFERS int64_t begin, int64_t end, hep_hist *hist, hep_cutflow *cutflow
+
+#define TOY_KERNEL(name)                                                    \
+  void _mlir_ciface_##name(hep_col_f64 *, hep_col_f64 *, hep_col_u8 *,      \
+                           hep_col_u8 *, hep_col_f64 *, int64_t, int64_t,   \
+                           hep_hist *, hep_cutflow *);                      \
+  static void run_##name(BUFFERS) {                                         \
+    hep_col_f64 pt = hep_f64(ev_pt, N_EVENTS),                              \
+                nj = hep_f64(ev_njets, N_EVENTS),                           \
+                w = hep_f64(ev_weight, N_EVENTS);                           \
+    hep_col_u8 tr = hep_u8(ev_pass_trig, N_EVENTS),                         \
+               br = hep_u8(ev_is_barrel, N_EVENTS);                         \
+    _mlir_ciface_##name(&pt, &nj, &tr, &br, &w, begin, end, hist, cutflow); \
+  }
+
+/* A collection is passed as its offsets and then one array per field. */
+#define JET_KERNEL(name)                                                    \
+  void _mlir_ciface_##name(hep_col_f64 *, hep_col_i64 *, hep_col_f64 *,     \
+                           hep_col_u8 *, hep_col_u8 *, hep_col_f64 *,       \
+                           int64_t, int64_t, hep_hist *, hep_cutflow *);    \
+  static void run_##name(BUFFERS) {                                         \
+    hep_col_f64 met = hep_f64(jet_met, N_EVENTS),                           \
+                pt = hep_f64(jet_pt, N_JETS),                               \
+                w = hep_f64(jet_weight, N_EVENTS);                          \
+    hep_col_i64 off = hep_i64(jet_offsets, N_EVENTS + 1);                   \
+    hep_col_u8 btag = hep_u8(jet_btag, N_JETS),                             \
+               tr = hep_u8(jet_pass_trig, N_EVENTS);                        \
+    _mlir_ciface_##name(&met, &off, &pt, &btag, &tr, &w, begin, end, hist,  \
+                        cutflow);                                           \
+  }
+
+#define ANALYSIS(name, KERNEL)                                              \
+  KERNEL(name##_scalar)                                                     \
+  KERNEL(name##_batch)                                                      \
   void _mlir_ciface_##name##_finalize(hep_hist *hist, hep_cutflow *cutflow)
-ANALYSIS(demo);
-ANALYSIS(edge);
-ANALYSIS(split);
-ANALYSIS(flat);
+ANALYSIS(demo, TOY_KERNEL);
+ANALYSIS(edge, TOY_KERNEL);
+ANALYSIS(split, TOY_KERNEL);
+ANALYSIS(flat, TOY_KERNEL);
+ANALYSIS(jets, JET_KERNEL);
 
 typedef void finalizer(hep_hist *, hep_cutflow *);
 
-typedef void kernel(hep_col_f64 *, hep_col_f64 *, hep_col_u8 *, hep_col_u8 *,
-                    hep_col_f64 *, int64_t, int64_t, hep_hist *,
-                    hep_cutflow *);
+typedef void kernel(int64_t, int64_t, hep_hist *, hep_cutflow *);
 
 /* One analysis: its kernels, the reference results and their shapes. */
 typedef struct {
@@ -99,10 +126,6 @@ static int finish(const analysis *a, const char *how, double *got,
 }
 
 static int check(const analysis *a) {
-  hep_col_f64 pt = hep_f64(ev_pt, N_EVENTS), nj = hep_f64(ev_njets, N_EVENTS),
-              w = hep_f64(ev_weight, N_EVENTS);
-  hep_col_u8 tr = hep_u8(ev_pass_trig, N_EVENTS),
-             br = hep_u8(ev_is_barrel, N_EVENTS);
   size_t cells = (size_t)(a->vars * a->hists * a->bins * 3);
   size_t cut_cells = (size_t)(a->vars * a->cuts * 4);
   double *got = calloc(cells, sizeof *got);
@@ -111,15 +134,15 @@ static int check(const analysis *a) {
   hep_cutflow c = hep_cutflow_of(got_cuts, a->vars, a->cuts);
   int fails = 0;
 
-  a->scalar(&pt, &nj, &tr, &br, &w, 0, N_EVENTS, &h, &c);
+  a->scalar(0, N_EVENTS, &h, &c);
   fails += finish(a, "scalar", got, got_cuts, cells, cut_cells);
 
   /* Whole chunks with the batched kernel, the remainder with the scalar one,
    * accumulating into the same buffers. */
   for (size_t k = 0; k < cells; ++k) got[k] = 0.0;
   for (size_t k = 0; k < cut_cells; ++k) got_cuts[k] = 0.0;
-  a->batch(&pt, &nj, &tr, &br, &w, 0, N_EVENTS / 8, &h, &c);
-  a->scalar(&pt, &nj, &tr, &br, &w, N_EVENTS / 8 * 8, N_EVENTS, &h, &c);
+  a->batch(0, N_EVENTS / 8, &h, &c);
+  a->scalar(N_EVENTS / 8 * 8, N_EVENTS, &h, &c);
   fails += finish(a, "batch8+tail", got, got_cuts, cells, cut_cells);
 
   free(got);
@@ -129,7 +152,7 @@ static int check(const analysis *a) {
 
 int main(void) {
 #define ENTRY(name, NAME, CUTFLOW, PATHS, CONDS)                           \
-  {#name, _mlir_ciface_##name##_scalar, _mlir_ciface_##name##_batch,       \
+  {#name, run_##name##_scalar, run_##name##_batch,                         \
    _mlir_ciface_##name##_finalize, name##_expected, CUTFLOW, PATHS, CONDS, \
    NAME##_VARS, NAME##_HISTS, NAME##_BINS, NAME##_CUTS, NAME##_COPIES,     \
    NAME##_CUT_COPIES}
@@ -137,7 +160,7 @@ int main(void) {
   ENTRY(name, NAME, name##_cutflow, name##_cut_paths, name##_cut_conds)
   const analysis all[] = {
       WITH_CUTS(demo, DEMO), WITH_CUTS(edge, EDGE), WITH_CUTS(split, SPLIT),
-      ENTRY(flat, FLAT, NULL, NULL, NULL)};
+      WITH_CUTS(jets, JETS), ENTRY(flat, FLAT, NULL, NULL, NULL)};
   int fails = 0;
   for (size_t k = 0; k < sizeof all / sizeof *all; ++k)
     fails += check(&all[k]);

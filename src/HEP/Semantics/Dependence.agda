@@ -9,12 +9,12 @@
 module HEP.Semantics.Dependence where
 
 open import Data.Bool.Base using (Bool; true; false; _∧_; _∨_; not; if_then_else_; T)
-open import Data.List.Base using (List; []; _∷_; _++_; map; filterᵇ)
+open import Data.List.Base using (List; []; _∷_; _++_; map; filterᵇ; foldr)
 open import Data.List.Properties using (map-++; filter-++; map-∘; map-cong)
 open import Data.Maybe.Base using (just; nothing)
 open import Data.Nat.Base using (ℕ)
 open import Data.Product.Base using (_×_; _,_)
-open import Data.Rational.Base using (ℚ; _+_; _*_; _≤ᵇ_)
+open import Data.Rational.Base using (ℚ; 0ℚ; _+_; _*_; _≤ᵇ_)
 import Data.Rational.Properties as ℚP
 open import Data.String.Base using (String)
 open import Data.Sum.Base as Sum using (_⊎_; inj₁; inj₂)
@@ -70,6 +70,12 @@ private
             (evalExpr-unused v r b (∨-falseʳ (uses v a) p))
 
 evalExpr-unused v r (col _)     _ = refl
+evalExpr-unused v r (sum c body) p = over (lookupRow r c)
+  where
+    over : ∀ os → foldr (λ o s → evalExpr (just v) (innerRow o r) body + s) 0ℚ os
+                  ≡ foldr (λ o s → evalExpr nothing (innerRow o r) body + s) 0ℚ os
+    over []       = refl
+    over (o ∷ os) = cong₂ _+_ (evalExpr-unused v (innerRow o r) body p) (over os)
 evalExpr-unused v r (lit _)     _ = refl
 evalExpr-unused v r (litB _)    _ = refl
 evalExpr-unused v r (add a b)   p = both _+_ v r a b p

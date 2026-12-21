@@ -21,31 +21,33 @@ open import Data.Nat.Base using (ℕ)
 open import Data.Rational.Base using (ℚ)
 open import Data.String.Base using (String)
 
-open import HEP.DSL.Types using (Schema; BTy; num; bool; ⟦_⟧ᵀ; Ref; Decimal; Axis)
+open import HEP.DSL.Types
+  using (Schema; BTy; num; bool; ⟦_⟧ᵀ; val; objs; inner; Ref; Decimal; Axis)
 open import HEP.DSL.Analysis
 
 -- Algebra over typed expressions: a carrier `F τ` for every value type.
-record ExprAlg (Γ : Schema) (F : BTy → Set) : Set where
+-- The body of a `sum` lives in another schema, so an algebra is indexed by it.
+record ExprAlg (F : Schema → BTy → Set) : Set where
   field
-    onCol  : ∀ {τ} → Ref Γ τ → F τ
-    onLit  : Decimal → F num
-    onLitB : Bool → F bool
-    onAdd  : F num → F num → F num
-    onMul  : F num → F num → F num
-    onGe   : F num → F num → F bool
-    onEqN  : F num → F num → F bool
-    onAnd  : F bool → F bool → F bool
-    onOr   : F bool → F bool → F bool
-    onNot  : F bool → F bool
-    onIte  : ∀ {τ} → F bool → F τ → F τ → F τ
-    onVaried : ∀ {τ} → ℕ → F τ → F τ → F τ
+    onCol    : ∀ {Γ τ} → Ref Γ (val τ) → F Γ τ
+    onLit    : ∀ {Γ} → Decimal → F Γ num
+    onLitB   : ∀ {Γ} → Bool → F Γ bool
+    onAdd    : ∀ {Γ} → F Γ num → F Γ num → F Γ num
+    onMul    : ∀ {Γ} → F Γ num → F Γ num → F Γ num
+    onGe     : ∀ {Γ} → F Γ num → F Γ num → F Γ bool
+    onEqN    : ∀ {Γ} → F Γ num → F Γ num → F Γ bool
+    onAnd    : ∀ {Γ} → F Γ bool → F Γ bool → F Γ bool
+    onOr     : ∀ {Γ} → F Γ bool → F Γ bool → F Γ bool
+    onNot    : ∀ {Γ} → F Γ bool → F Γ bool
+    onIte    : ∀ {Γ τ} → F Γ bool → F Γ τ → F Γ τ → F Γ τ
+    onVaried : ∀ {Γ τ} → ℕ → F Γ τ → F Γ τ → F Γ τ
+    onSum    : ∀ {Γ fs} → Ref Γ (objs fs) → F (inner fs Γ) num → F Γ num
 
--- Catamorphism (fold) over `Expr`.
-foldExpr : ∀ {Γ F} → ExprAlg Γ F → ∀ {τ} → Expr Γ τ → F τ
-foldExpr {Γ} {F} alg = go
+foldExpr : ∀ {F} → ExprAlg F → ∀ {Γ τ} → Expr Γ τ → F Γ τ
+foldExpr {F} alg = go
   where
     open ExprAlg alg
-    go : ∀ {τ} → Expr Γ τ → F τ
+    go : ∀ {Γ τ} → Expr Γ τ → F Γ τ
     go (col r)     = onCol r
     go (lit d)     = onLit d
     go (litB b)    = onLitB b
@@ -58,10 +60,8 @@ foldExpr {Γ} {F} alg = go
     go (notB a)    = onNot (go a)
     go (ite c t f) = onIte (go c) (go t) (go f)
     go (varied v a b) = onVaried v (go a) (go b)
+    go (sum c body)   = onSum c (go body)
 
--- Algebra over the `Analysis` DSL.
--- `onWhen` and `onBranch` correspond to `Selective` (`whenS` / `ifS`), and
--- `onEmpty` / `onPar` to the SMC product.
 record AnalysisAlg (Γ : Schema) (R : Set) : Set where
   field
     onEmpty  : R
@@ -102,13 +102,13 @@ record ValueAlg (Γ : Schema) (S : Set) : Set where
 
 -- The `AnalysisAlg` it becomes once we know how to evaluate expressions.
 reading : ∀ {Γ S} → ValueAlg Γ S → (∀ {τ} → Expr Γ τ → ⟦ τ ⟧ᵀ) → AnalysisAlg Γ S
-reading φ val = record
+reading φ value = record
   { onEmpty  = vEmpty
   ; onPar    = vPar
   ; onChan   = vChan
-  ; onWhen   = λ c body → vWhen c (val c) body
-  ; onBranch = λ c t f → vBranch c (val c) t f
-  ; onSF     = λ k w body → vSF k w (val w) body
-  ; onHist1D = λ n x e → vHist1D n x e (val e)
+  ; onWhen   = λ c body → vWhen c (value c) body
+  ; onBranch = λ c t f → vBranch c (value c) t f
+  ; onSF     = λ k w body → vSF k w (value w) body
+  ; onHist1D = λ n x e → vHist1D n x e (value e)
   }
   where open ValueAlg φ

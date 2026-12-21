@@ -159,17 +159,17 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
   --------------------------------------------------------------------------
 
   private
-    sum : Universe → Cell p n → List Emission → ℚ
-    sum u = total (neededBy a) u
+    emitted : Universe → Cell p n → List Emission → ℚ
+    emitted u = total (neededBy a) u
 
     lanePart : Universe → Cell p n → ℕ → Fin (lanes w) → ℚ
     lanePart u c i l =
-      sum u c (run u (row (event (eventAt w i l))) (weight (event (eventAt w i l))) program)
+      emitted u c (run u (row (event (eventAt w i l))) (weight (event (eventAt w i l))) program)
 
     masked-root : ∀ u i c l → added env st w p n (neededBy a) program (rootCtx w u) i c l
                             ≡ lanePart u c i l
     masked-root u i c l =
-      cong₂ (λ m x → if m then sum u c (run u (row (event (eventAt w i l))) x program) else 0ℚ)
+      cong₂ (λ m x → if m then emitted u c (run u (row (event (eventAt w i l))) x program) else 0ℚ)
             (root-mask w) (trans (root-weight w) (storesWgt _))
       where
         root-mask : ∀ w′ {l′} → maskAt w′ (sem (KernelCtx.kMask (rootCtx w′ u)) i) l′ ≡ true
@@ -201,7 +201,7 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
   loop-correct
     : ∀ is (o : Out) c
     → read (loop o is) c
-      ≡ read o c + Sum.reduce (λ u → sum u c (runStream u program (events is))) (universes vs)
+      ≡ read o c + Sum.reduce (λ u → emitted u c (runStream u program (events is))) (universes vs)
   loop-correct is o c =
     trans (Sum.reduce-foldl (λ o′ i → sem (updateOf w a) (i , o′)) (λ o′ → read o′ c)
              (iteration (universes vs) c)
@@ -211,13 +211,13 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
                (Sum.reduce-cong stream (universes vs))))
     where
       stream : ∀ u → Sum.reduce (λ i → Sum.reduce (lanePart u c i) Ls) is
-                     ≡ sum u c (runStream u program (events is))
+                     ≡ emitted u c (runStream u program (events is))
       stream u = sym
         (trans (Sum.reduce-concatMap (contrib (neededBy a) u c)
                   (λ e → run u (row e) (weight e) program) (events is))
-          (trans (Sum.reduce-concatMap (λ e → sum u c (run u (row e) (weight e) program))
+          (trans (Sum.reduce-concatMap (λ e → emitted u c (run u (row e) (weight e) program))
                     (λ i → map (λ l → event (eventAt w i l)) Ls) is)
-                 (Sum.reduce-cong (λ i → Sum.reduce-map (λ e → sum u c (run u (row e) (weight e) program))
+                 (Sum.reduce-cong (λ i → Sum.reduce-map (λ e → emitted u c (run u (row e) (weight e) program))
                                   (λ l → event (eventAt w i l)) Ls) is)))
 
   -- The same holds of the SSA code that is printed: `agda-mlir` proves code
@@ -276,7 +276,7 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
       es = events is
 
       filled : ∀ c → read (loop o₀ is) c
-             ≡ Sum.reduce (λ u → sum u c (runStream u program es)) (universes vs)
+             ≡ Sum.reduce (λ u → emitted u c (runStream u program es)) (universes vs)
       filled c =
         trans (loop-correct is o₀ c)
           (trans (cong (_+ _) (zeroed c)) (ℚP.+-identityˡ _))
@@ -361,7 +361,7 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
 
         one-universe
           : ∀ u v → toℕ v ≡ findVarIdx u vs
-          → sum u (cell v) (runStream u program es)
+          → emitted u (cell v) (runStream u program es)
             ≡ (if need u then momentAt k (bins u) else 0ℚ)
         one-universe u v at-v =
           trans (cong-emissions (one-emission u v at-v) (planned nonempty u es))
@@ -382,11 +382,11 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
           → read (loop o₀ is) (cell v) ≡ (if need u then momentAt k (bins u) else 0ℚ)
         looped u u∈ v at-v =
           trans (filled (cell v))
-            (trans (only u∈ (λ u′ → sum u′ (cell v) (runStream u′ program es)) elsewhere)
+            (trans (only u∈ (λ u′ → emitted u′ (cell v) (runStream u′ program es)) elsewhere)
                    (one-universe u v at-v))
           where
             elsewhere : ∀ u′ → u′ ∈ universes vs → findVarIdx u′ vs ≢ findVarIdx u vs
-                      → sum u′ (cell v) (runStream u′ program es) ≡ 0ℚ
+                      → emitted u′ (cell v) (runStream u′ program es) ≡ 0ℚ
             elsewhere u′ _ d =
               Sum.reduce-zero zero-at (runStream u′ program es)
               where
@@ -488,7 +488,7 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
 
         one-universe
           : ∀ u v → toℕ v ≡ findVarIdx u vs
-          → sum u (cell v) (runStream u program es)
+          → emitted u (cell v) (runStream u program es)
             ≡ (if need u then fieldAt f (line u) else 0ℚ)
         one-universe u v at-v =
           trans (Sum.reduce-cong (one-emission u v at-v) (runStream u program es))
@@ -508,11 +508,11 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
           → read (loop o₀ is) (cell v) ≡ (if need u then fieldAt f (line u) else 0ℚ)
         looped u u∈ v at-v =
           trans (filled (cell v))
-            (trans (only u∈ (λ u′ → sum u′ (cell v) (runStream u′ program es)) elsewhere)
+            (trans (only u∈ (λ u′ → emitted u′ (cell v) (runStream u′ program es)) elsewhere)
                    (one-universe u v at-v))
           where
             elsewhere : ∀ u′ → u′ ∈ universes vs → findVarIdx u′ vs ≢ findVarIdx u vs
-                      → sum u′ (cell v) (runStream u′ program es) ≡ 0ℚ
+                      → emitted u′ (cell v) (runStream u′ program es) ≡ 0ℚ
             elsewhere u′ _ d =
               Sum.reduce-zero zero-at (runStream u′ program es)
               where

@@ -38,6 +38,7 @@ uses v (orB a b)      = uses v a ∨ uses v b
 uses v (notB a)       = uses v a
 uses v (ite c t f)    = uses v c ∨ uses v t ∨ uses v f
 uses v (varied u a b) = (v ≡ᵇ u) ∨ uses v a
+uses v (sum _ body)   = uses v body
 
 sameHist : String → String → Bool
 sameHist p h = does (p StrP.≟ h)

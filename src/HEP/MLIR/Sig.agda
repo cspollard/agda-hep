@@ -39,7 +39,12 @@ open import Syntax.Sig using (Sig)
 open import Syntax.DecEq using (Dec₂; Het₂; ⌊_⌋)
 open import Codegen.Emit using (PrintGen; Names; commaSep)
 
-open import HEP.DSL.Types using (Decimal; mkDec; natD; showDec; toℚ; Axis; mkAxis)
+open import HEP.DSL.Types
+  using (Decimal; mkDec; natD; showDec; toℚ; Axis; mkAxis; Schema; Fields; inner; num;
+         _≟ˢ_; _≟ᶠˢ_)
+open import HEP.DSL.Analysis using (Expr)
+open import HEP.DSL.Equality using (_≟ᴱ_)
+
 
 -- Shorthand MLIR scalar & tensor objects used across `HEP.MLIR.*`.
 F64 : Obj
@@ -118,6 +123,13 @@ data ΣHEP : Sig where
   loadNum     : (w : Width) → String → ΣHEP IDX (NumObj w)
   loadMask    : (w : Width) → String → ΣHEP IDX (MaskObj w)
   loadWeight  : (w : Width) → ΣHEP IDX (NumObj w)
+  -- A field of object `j`: collection, field
+  loadObjNum  : String → String → ΣHEP IDX F64
+  loadObjMask : String → String → ΣHEP IDX I1
+  -- The sum of the body over the objects each event owns, by a loop. The
+  -- index is the event (or chunk) index. `varied` has been decided already.
+  sumOver     : (w : Width) → String → (fs : Fields) (Γ : Schema)
+              → Expr (inner fs Γ) num → ΣHEP IDX (NumObj w)
   -- Binning and histogram accumulation
   binIndex    : Axis → ΣHEP F64 IDX                      -- observable
   histAccum   : (nVars nHists nBins : ℕ)
@@ -281,6 +293,9 @@ private
   column : String → String
   column name = "%col_" ++ name
 
+  objColumn : String → String → String
+  objColumn c f = "%obj_" ++ c ++ "." ++ f
+
   -- `vector.load` of the chunk at index `i`.
   chunk : (r src i ety : String) (B : ℕ) → List String
   chunk r src i ety B =
@@ -307,44 +322,54 @@ private
        ∷ binary r "arith.cmpi ne," (r ++ "_b") (r ++ "_z") ("vector<" ++ show B ++ "xi8>")
        ∷ []
 
+-- Prints the loop of one `sumOver`, given its result and index names. It is a
+-- parameter because the body is lowered and printed with this same printer
+-- (`HEP.MLIR.Body`).
+LoopPrinter : Set
+LoopPrinter = (w : Width) → String → (fs : Fields) (Γ : Schema)
+            → Expr (inner fs Γ) num → (r i : String) → List String
+
 -- Real MLIR dialect printer plugged into `agda-mlir`'s `Codegen.Emit`.
-printHEP : PrintGen ΣHEP
-printHEP (constF w d)    _ (‵ r) =
+printWith : LoopPrinter → PrintGen ΣHEP
+printWith loop (constF w d)    _ (‵ r) =
   (r ++ " = arith.constant " ++ splat w (showDec d) ++ " : " ++ numStr w) ∷ []
-printHEP (constB w b)    _ (‵ r) = (r ++ " = " ++ boolConst w b) ∷ []
-printHEP (constIdx n)    _ (‵ r) =
+printWith loop (constB w b)    _ (‵ r) = (r ++ " = " ++ boolConst w b) ∷ []
+printWith loop (constIdx n)    _ (‵ r) =
   (r ++ " = arith.constant " ++ show n ++ " : index") ∷ []
-printHEP (addF w)   (‵ a , ‵ b) (‵ r) = binary r "arith.addf" a b (numStr w) ∷ []
-printHEP (subF w)   (‵ a , ‵ b) (‵ r) = binary r "arith.subf" a b (numStr w) ∷ []
-printHEP (mulF w)   (‵ a , ‵ b) (‵ r) = binary r "arith.mulf" a b (numStr w) ∷ []
-printHEP (cmpGeF w) (‵ a , ‵ b) (‵ r) = binary r "arith.cmpf oge," a b (numStr w) ∷ []
-printHEP (cmpEqF w) (‵ a , ‵ b) (‵ r) = binary r "arith.cmpf oeq," a b (numStr w) ∷ []
-printHEP (andI w)   (‵ a , ‵ b) (‵ r) = binary r "arith.andi" a b (maskStr w) ∷ []
-printHEP (orI w)    (‵ a , ‵ b) (‵ r) = binary r "arith.ori" a b (maskStr w) ∷ []
-printHEP (notI w)   (‵ a) (‵ r) =
+printWith loop (addF w)   (‵ a , ‵ b) (‵ r) = binary r "arith.addf" a b (numStr w) ∷ []
+printWith loop (subF w)   (‵ a , ‵ b) (‵ r) = binary r "arith.subf" a b (numStr w) ∷ []
+printWith loop (mulF w)   (‵ a , ‵ b) (‵ r) = binary r "arith.mulf" a b (numStr w) ∷ []
+printWith loop (cmpGeF w) (‵ a , ‵ b) (‵ r) = binary r "arith.cmpf oge," a b (numStr w) ∷ []
+printWith loop (cmpEqF w) (‵ a , ‵ b) (‵ r) = binary r "arith.cmpf oeq," a b (numStr w) ∷ []
+printWith loop (andI w)   (‵ a , ‵ b) (‵ r) = binary r "arith.andi" a b (maskStr w) ∷ []
+printWith loop (orI w)    (‵ a , ‵ b) (‵ r) = binary r "arith.ori" a b (maskStr w) ∷ []
+printWith loop (notI w)   (‵ a) (‵ r) =
   -- `xor` with an all-true constant, declared next to its only use.
   (r ++ "_t = " ++ boolConst w true)
   ∷ binary r "arith.xori" a (r ++ "_t") (maskStr w) ∷ []
-printHEP (selectF w) (‵ c , ‵ t , ‵ f) (‵ r) =
+printWith loop (selectF w) (‵ c , ‵ t , ‵ f) (‵ r) =
   (r ++ " = arith.select " ++ c ++ ", " ++ t ++ ", " ++ f ++ " : " ++ selectTy w (numStr w)) ∷ []
-printHEP (selectI w) (‵ c , ‵ t , ‵ f) (‵ r) =
+printWith loop (selectI w) (‵ c , ‵ t , ‵ f) (‵ r) =
   (r ++ " = arith.select " ++ c ++ ", " ++ t ++ ", " ++ f ++ " : " ++ selectTy w (maskStr w)) ∷ []
-printHEP (loadNum w name)  (‵ i) (‵ r) = loadF64 w r (column name) i
-printHEP (loadMask w name) (‵ i) (‵ r) = loadBool w r (column name) i
-printHEP (loadWeight w)    (‵ i) (‵ r) = loadF64 w r "%weight" i
-printHEP (binIndex ax) (‵ obs) (‵ r) =
+printWith loop (loadNum w name)  (‵ i) (‵ r) = loadF64 w r (column name) i
+printWith loop (loadMask w name) (‵ i) (‵ r) = loadBool w r (column name) i
+printWith loop (loadWeight w)    (‵ i) (‵ r) = loadF64 w r "%weight" i
+printWith loop (loadObjNum c f)  (‵ j) (‵ r) = loadF64 one r (objColumn c f) j
+printWith loop (loadObjMask c f) (‵ j) (‵ r) = loadBool one r (objColumn c f) j
+printWith loop (sumOver w c fs Γ body) (‵ i) (‵ r) = loop w c fs Γ body r i
+printWith loop (binIndex ax) (‵ obs) (‵ r) =
   binConsts r ax ++ˡ binLines r obs (r ++ "_n") (r ++ "_lo") (r ++ "_hi")
-printHEP (histAccum nv nh nb) (‵ h , ‵ v , ‵ hi , ‵ b , ‵ m , ‵ w , ‵ x) (‵ r) =
+printWith loop (histAccum nv nh nb) (‵ h , ‵ v , ‵ hi , ‵ b , ‵ m , ‵ w , ‵ x) (‵ r) =
   accumLines r (histShapeStr nv nh nb) h v hi b m w x
-printHEP (histAccumBatch B nv nh nb ax) (‵ h , ‵ v , ‵ hi′ , ‵ m , ‵ w , ‵ x) (‵ r) =
+printWith loop (histAccumBatch B nv nh nb ax) (‵ h , ‵ v , ‵ hi′ , ‵ m , ‵ w , ‵ x) (‵ r) =
   binConsts r ax
     ++ˡ laneLines r (histShapeStr nv nh nb) B B h v hi′ m w x
                   (r ++ "_n") (r ++ "_lo") (r ++ "_hi")
-printHEP (cutAccum w nv nc) (‵ h , ‵ v , ‵ k , ‵ m , ‵ c , ‵ x) (‵ r) =
+printWith loop (cutAccum w nv nc) (‵ h , ‵ v , ‵ k , ‵ m , ‵ c , ‵ x) (‵ r) =
   cutLines w r (cutShapeStr nv nc) h v k m c x
-printHEP negLogPois      (‵ obs , ‵ exp)         (‵ r) =
+printWith loop negLogPois      (‵ obs , ‵ exp)         (‵ r) =
   (r ++ " = func.call @hep_neg_log_pois(" ++ obs ++ ", " ++ exp ++ ") : (f64, f64) -> f64") ∷ []
-printHEP negLogGauss     (‵ θ)                   (‵ r) =
+printWith loop negLogGauss     (‵ θ)                   (‵ r) =
   (r ++ " = func.call @hep_neg_log_gauss(" ++ θ ++ ") : (f64) -> f64") ∷ []
 
 private
@@ -409,6 +434,18 @@ eqHEP (loadNum v a) (loadNum w b) with v ≟ʷ w | a StrP.≟ b
 eqHEP (loadMask v a) (loadMask w b) with v ≟ʷ w | a StrP.≟ b
 ... | just refl | yes refl = just refl
 ... | _         | _        = nothing
+eqHEP (loadObjNum c f) (loadObjNum d g) with c StrP.≟ d | f StrP.≟ g
+... | yes refl | yes refl = just refl
+... | _        | _        = nothing
+eqHEP (loadObjMask c f) (loadObjMask d g) with c StrP.≟ d | f StrP.≟ g
+... | yes refl | yes refl = just refl
+... | _        | _        = nothing
+eqHEP (sumOver v c fs Γ a) (sumOver w d gs Δ b)
+  with v ≟ʷ w | c StrP.≟ d | fs ≟ᶠˢ gs | Γ ≟ˢ Δ
+... | just refl | yes refl | yes refl | yes refl with a ≟ᴱ b
+...   | just refl = just refl
+...   | nothing   = nothing
+eqHEP (sumOver v c fs Γ a) (sumOver w d gs Δ b) | _ | _ | _ | _ = nothing
 eqHEP (binIndex x) (binIndex y) with x ≟ˣ y
 ... | just refl = just refl
 ... | nothing   = nothing

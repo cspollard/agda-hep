@@ -34,7 +34,9 @@ open import HEP.Backend.Eval using (active)
 open import HEP.Backend.Plan
 open import HEP.Core.Program using (Summary; moments; counts; Site; Program; skip; _&_; guard; scale; put)
 open import HEP.Core.Elaborate using (elaborate)
+open import HEP.Core.Resolve using (resolve)
 open import HEP.MLIR.Sig
+open import HEP.MLIR.Body using (ValObj; loadCol; select; printHEP)
 open import Syntax.Free ΣHEP using (_⇒_; _∘_; gen; !; π₁; π₂; ⟨_,_⟩)
 open import Codegen.Block ΣHEP using (ext; ε)
 open import Codegen.Functor ΣHEP using (emit)
@@ -45,20 +47,6 @@ open Emit printHEP using (func; render; printBlockWith)
 ------------------------------------------------------------------------
 -- Expressions: functions of the event (or chunk) index
 ------------------------------------------------------------------------
-
-ValObj : Width → BTy → Obj
-ValObj w num  = NumObj w
-ValObj w bool = MaskObj w
-
-private
-  loadCol : (w : Width) (τ : BTy) → String → IDX ⇒ ValObj w τ
-  loadCol w num  name = gen (loadNum w name)
-  loadCol w bool name = gen (loadMask w name)
-
-  select : (w : Width) (τ : BTy)
-         → IDX ⇒ MaskObj w → IDX ⇒ ValObj w τ → IDX ⇒ ValObj w τ → IDX ⇒ ValObj w τ
-  select w num  c t f = gen (selectF w) ∘ ⟨ c , ⟨ t , f ⟩ ⟩
-  select w bool c t f = gen (selectI w) ∘ ⟨ c , ⟨ t , f ⟩ ⟩
 
 -- The universe is known at lowering time, so `varied` picks a side here and
 -- costs nothing at run time.
@@ -79,6 +67,7 @@ lowerExpr {Γ} w u = go
     go (notB a)        = gen (notI w) ∘ go a
     go (ite {τ} c t f) = select w τ (go c) (go t) (go f)
     go (varied v a b)  = if active u v then go b else go a
+    go (sum {fs} c body) = gen (sumOver w (refName c) fs Γ (resolve u body))
 
 -- A scalar expression as a function of the event index.
 emitExprMLIR : ∀ {Γ} → String → Expr Γ num → String
@@ -226,9 +215,16 @@ private
   memrefTy num  = "memref<?xf64>"
   memrefTy bool = "memref<?xi8>"
 
+  fieldArgs : String → Fields → String
+  fieldArgs c []             = ""
+  fieldArgs c ((n , τ) ∷ fs) =
+    "%obj_" ++ c ++ "." ++ n ++ ": " ++ memrefTy τ ++ ", " ++ fieldArgs c fs
+
   columnArgs : Schema → String
-  columnArgs []            = ""
-  columnArgs ((n ∶ τ) ∷ Γ) = "%col_" ++ n ++ ": " ++ memrefTy τ ++ ", " ++ columnArgs Γ
+  columnArgs []             = ""
+  columnArgs ((n ∶ τ) ∷ Γ)  = "%col_" ++ n ++ ": " ++ memrefTy τ ++ ", " ++ columnArgs Γ
+  columnArgs ((c ∶* fs) ∷ Γ) =
+    "%off_" ++ c ++ ": memref<?xi64>, " ++ fieldArgs c fs ++ columnArgs Γ
 
 -- `@name(columns…, %weight, %begin, %end, %hist, %cutflow)`: a single fused
 -- `scf.for` over indices `[begin, end)` that ADDS its fills into `%hist` and its

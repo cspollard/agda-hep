@@ -15,7 +15,9 @@ import HEP.Category.Moore
 import HEP.Category.Selective
 import HEP.Core.Elaborate
 import HEP.Core.Program
+import HEP.Core.Ragged
 import HEP.Core.Reducer
+import HEP.Core.Resolve
 import HEP.DSL.Algebra
 import HEP.DSL.Analysis
 import HEP.DSL.Dependence
@@ -24,10 +26,12 @@ import HEP.DSL.Show
 import HEP.DSL.Surface
 import HEP.DSL.Types
 import HEP.DSL.Variations
+import HEP.Examples.Jets
 import HEP.Examples.Toy
 import HEP.Jet.Adapter
 import HEP.Jet.Bishop
 import HEP.Jet.FromReals
+import HEP.MLIR.Body
 import HEP.MLIR.Correct
 import HEP.MLIR.Kernel
 import HEP.MLIR.LowerAnalysis

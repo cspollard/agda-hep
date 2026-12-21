@@ -12,7 +12,7 @@ open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.DSL.Algebra
 
-showExprAlg : ∀ {Γ} → ExprAlg Γ (λ _ → String)
+showExprAlg : ExprAlg (λ _ _ → String)
 showExprAlg = record
   { onCol  = refName
   ; onLit  = showDec
@@ -26,6 +26,7 @@ showExprAlg = record
   ; onNot  = λ a → "!" ++ a
   ; onIte  = λ c t f → "(" ++ c ++ " ? " ++ t ++ " : " ++ f ++ ")"
   ; onVaried = λ v a b → "vary[" ++ show v ++ "](" ++ a ++ " -> " ++ b ++ ")"
+  ; onSum  = λ c body → "sum(" ++ refName c ++ ", " ++ body ++ ")"
   }
 
 showExpr : ∀ {Γ τ} → Expr Γ τ → String

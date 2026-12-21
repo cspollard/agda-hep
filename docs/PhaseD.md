@@ -1,6 +1,6 @@
 # Phase D design: one fold, over events and over objects
 
-Steps D0 and D1 are built (§5 says what differs from the sketches). The rest is a proposal, and its code sketches are not checked by Agda.
+Steps D0 to D2 are built (§5 says what differs from the sketches). The rest is a proposal, and its code sketches are not checked by Agda.
 
 ## 1. The idea
 
@@ -167,6 +167,29 @@ Not proved, only tested by `rt-test`:
 - how a harness splits events between batched and scalar kernels and merges their buffers.
 
 The proof work turned up one bug: for nested or empty channel names the plan could name a histogram differently from `Eval`, so its index was wrong. The plan now takes histogram names from the core program.
+
+### D2 as built
+
+| Piece | Where |
+|---|---|
+| Collection columns, `sum`, `sumOver`, `countOf` | `HEP.DSL.Types`, `HEP.DSL.Analysis` |
+| Meaning: a fold over the event's list | `HEP.Backend.Eval` |
+| Ragged arrays; slicing a flattened list gives the list back | `HEP.Core.Ragged` |
+| `varied` decided in the syntax, for the loop body | `HEP.Core.Resolve` |
+| The `sumOver` operation, the body's lowering, the loop printer | `HEP.MLIR.Sig`, `HEP.MLIR.Body` |
+| Model and proofs | `HEP.MLIR.Model`, `HEP.MLIR.Correct` |
+| Example | `HEP.Examples.Jets` |
+
+The kernel theorem of D1 now covers sums. It assumes each collection's arrays hold the events (`Stores.storesObjs`); `test/KernelTests.agda` shows that offsets and flat arrays built from any list of jet events do.
+
+Differences from the sketches in §3 and §4:
+
+- There is no `Δ` of bound objects and no general `reduce`. `sum c body` is one expression, and the body's schema is the object's fields followed by the event's scalar columns, so sums cannot nest. `count` is the sum of 1. D3 to D5 will need more.
+- There is no separate columnar specification: the model reads the arrays, and `Stores` relates them to the lists.
+- A collection is a column of the schema, so existing schemas are unchanged.
+- The loop is one operation of `ΣHEP` whose printed form is an `scf.for`. Its body is lowered into the same signature and printed by the same printer, and `loop-body-correct` proves that adding the body up over an event's slice gives the model's value. The loop text around it is tested, like the outer loop.
+- Sums of numbers only. A batched kernel runs one loop per lane.
+- The kernels do not check offsets: they must be non-decreasing and within the field arrays.
 
 ## 6. Open questions
 

@@ -7,8 +7,10 @@
 module HEP.MLIR.Correct where
 
 open import Data.Bool.Base using (Bool; true; false; _∧_; _∨_; not; if_then_else_)
+open import Data.Empty using (⊥-elim)
 open import Data.Fin.Base using (Fin; zero; suc; toℕ)
-open import Data.List.Base using (List; []; _∷_; _++_; foldl; map; concatMap; allFin)
+open import Data.List.Base using (List; []; _∷_; _++_; foldl; foldr; map; concatMap; allFin)
+open import Data.Maybe.Base using (nothing)
 open import Data.Nat.Base using (ℕ; zero; suc; _≡ᵇ_)
 open import Data.Product.Base using (_×_; _,_; proj₁; proj₂)
 open import Data.Rational.Base using (ℚ; 0ℚ; 1ℚ; _+_; _*_; _≤ᵇ_)
@@ -26,12 +28,15 @@ open import HEP.DSL.Dependence using (reaches; selects)
 open import HEP.Backend.Eval using (evalExpr; binOf; active)
 open import HEP.Backend.Plan
 open import HEP.Category.Fold using (BinMoments; mkMoments)
+open import HEP.Core.Ragged
+open import HEP.Core.Resolve using (resolve; resolve-correct)
 open import HEP.Core.Reducer
 open import HEP.Core.Program
 open import HEP.Core.Elaborate using (elaborate)
 open import HEP.MLIR.Sig
 open import HEP.MLIR.Model
 open import HEP.MLIR.LowerAnalysis
+open import HEP.MLIR.Body using (ValObj; lowerBody)
 
 open import Codegen.Correct ΣHEP V using (SetsCC; toS)
 open import Syntax.Free.Universal ΣHEP SetsCC V using (⟦_⟧ₒ; module Interpret)
@@ -44,11 +49,18 @@ module Sum = Reduce sumℚ
 -- The columns hold the events: the structure-of-arrays view of the input.
 record Stores {Γ} (env : Env) (event : ℕ → Event Γ) : Set where
   field
-    storesNum  : ∀ (r : Ref Γ num) j
+    storesNum  : ∀ (r : Ref Γ (val num)) j
                → Env.numCol env (refName r) j ≡ lookupRow (row (event j)) r
-    storesBool : ∀ (r : Ref Γ bool) j
+    storesBool : ∀ (r : Ref Γ (val bool)) j
                → Env.boolCol env (refName r) j ≡ lookupRow (row (event j)) r
     storesWgt  : ∀ j → Env.wgtCol env j ≡ weight (event j)
+    -- A collection is ragged arrays: event `i` owns the slice of every field
+    -- array between its offset and the next.
+    storesObjs : ∀ {fs} (r : Ref Γ (objs fs)) i
+               → lookupRow (row (event i)) r
+                 ≡ map (objectAt fs (Env.objNum env (refName r))
+                                    (Env.objBool env (refName r)))
+                       (objectsOf env (refName r) i)
 
 open Stores
 
@@ -110,6 +122,64 @@ module _ (env : Env) where
   lane w num  = numAt w
   lane w bool = maskAt w
 
+  private
+    cong₃ : ∀ {A B C D : Set} (f : A → B → C → D) {a a′ b b′ c c′}
+          → a ≡ a′ → b ≡ b′ → c ≡ c′ → f a b c ≡ f a′ b′ c′
+    cong₃ f refl refl refl = refl
+
+  -- The body of a sum computes its expression for one object.
+  lowerBody-correct
+    : ∀ fs Γ c {τ} (e : Expr (inner fs Γ) τ) i j
+    → lane one τ (sem (lowerBody fs Γ c e) (i , j)) zero
+      ≡ evalExpr nothing (bodyRow env c fs Γ i j) e
+  lowerBody-correct fs Γ c {num} (col r) i j
+    with ofObject fs r | lookup-innerNum (λ f → Env.objNum env c f j) (λ f → Env.objBool env c f j)
+                           (λ x → Env.numCol env x i) (λ x → Env.boolCol env x i) fs Γ r
+  ... | true  | p = sym p
+  ... | false | p = sym p
+  lowerBody-correct fs Γ c {bool} (col r) i j
+    with ofObject fs r | lookup-innerBool (λ f → Env.objNum env c f j) (λ f → Env.objBool env c f j)
+                           (λ x → Env.numCol env x i) (λ x → Env.boolCol env x i) fs Γ r
+  ... | true  | p = sym p
+  ... | false | p = sym p
+  lowerBody-correct fs Γ c (lit d)  i j = refl
+  lowerBody-correct fs Γ c (litB b) i j = refl
+  lowerBody-correct fs Γ c (add a b) i j =
+    cong₂ _+_ (lowerBody-correct fs Γ c a i j) (lowerBody-correct fs Γ c b i j)
+  lowerBody-correct fs Γ c (mul a b) i j =
+    cong₂ _*_ (lowerBody-correct fs Γ c a i j) (lowerBody-correct fs Γ c b i j)
+  lowerBody-correct fs Γ c (ge a b) i j =
+    cong₂ (λ x y → y ≤ᵇ x) (lowerBody-correct fs Γ c a i j) (lowerBody-correct fs Γ c b i j)
+  lowerBody-correct fs Γ c (eqN a b) i j =
+    cong₂ (λ x y → does (x ℚP.≟ y))
+          (lowerBody-correct fs Γ c a i j) (lowerBody-correct fs Γ c b i j)
+  lowerBody-correct fs Γ c (andB a b) i j =
+    cong₂ _∧_ (lowerBody-correct fs Γ c a i j) (lowerBody-correct fs Γ c b i j)
+  lowerBody-correct fs Γ c (orB a b) i j =
+    cong₂ _∨_ (lowerBody-correct fs Γ c a i j) (lowerBody-correct fs Γ c b i j)
+  lowerBody-correct fs Γ c (notB a) i j = cong not (lowerBody-correct fs Γ c a i j)
+  lowerBody-correct fs Γ c (ite {num} b t f) i j =
+    cong₃ (λ x y z → if x then y else z) (lowerBody-correct fs Γ c b i j)
+          (lowerBody-correct fs Γ c t i j) (lowerBody-correct fs Γ c f i j)
+  lowerBody-correct fs Γ c (ite {bool} b t f) i j =
+    cong₃ (λ x y z → if x then y else z) (lowerBody-correct fs Γ c b i j)
+          (lowerBody-correct fs Γ c t i j) (lowerBody-correct fs Γ c f i j)
+  lowerBody-correct fs Γ c (varied v a b) i j = lowerBody-correct fs Γ c a i j
+  lowerBody-correct fs Γ c (sum r _) i j = ⊥-elim (noColls fs r)
+
+  -- So adding the body up over an event's objects, as the printed loop does,
+  -- gives what the model takes `sumOver` to mean.
+  loop-body-correct
+    : ∀ fs Γ c (e : Expr (inner fs Γ) num) i
+    → foldr (λ j s → sem (lowerBody fs Γ c e) (i , j) + s) 0ℚ (objectsOf env c i)
+      ≡ sumAt env c fs Γ e i
+  loop-body-correct fs Γ c e i = over (objectsOf env c i)
+    where
+      over : ∀ js → foldr (λ j s → sem (lowerBody fs Γ c e) (i , j) + s) 0ℚ js
+                    ≡ foldr (λ j s → evalExpr nothing (bodyRow env c fs Γ i j) e + s) 0ℚ js
+      over []       = refl
+      over (j ∷ js) = cong₂ _+_ (lowerBody-correct fs Γ c e i j) (over js)
+
   module _ {Γ} {event : ℕ → Event Γ} (st : Stores env event) (w : Width) (u : Universe) where
 
     private
@@ -126,6 +196,37 @@ module _ (env : Env) where
       : ∀ {τ} (e : Expr Γ τ) i l
       → lane w τ (sem (lowerExpr w u e) i) l
         ≡ evalExpr u (row (event (eventAt w i l))) e
+    lowerExpr-correct (sum {fs} r body) i l =
+      trans (numAt-nums w _ l)
+        (trans (over (objectsOf env c n))
+               (sym (cong (foldr (λ o s → evalExpr u (innerRow o (row (event n))) body + s) 0ℚ)
+                          (storesObjs st r n))))
+      where
+        n = eventAt w i l
+        c = refName r
+        objectOf : ℕ → ORow fs
+        objectOf = objectAt fs (Env.objNum env c) (Env.objBool env c)
+
+        columns : Agrees (λ x → Env.numCol env x n) (λ x → Env.boolCol env x n) (row (event n))
+        columns = record
+          { agreeNum  = λ x → storesNum st x n
+          ; agreeBool = λ x → storesBool st x n
+          }
+
+        one-object : ∀ j → evalExpr nothing (bodyRow env c fs Γ n j) (resolve u body)
+                           ≡ evalExpr u (innerRow (objectOf j) (row (event n))) body
+        one-object j =
+          trans (resolve-correct u (bodyRow env c fs Γ n j) body)
+                (cong (λ r′ → evalExpr u r′ body)
+                      (sym (innerRow-from fs (Env.objNum env c) (Env.objBool env c) j
+                                          (row (event n)) columns)))
+
+        over : ∀ js
+             → foldr (λ j s → evalExpr nothing (bodyRow env c fs Γ n j) (resolve u body) + s) 0ℚ js
+               ≡ foldr (λ o s → evalExpr u (innerRow o (row (event n))) body + s) 0ℚ
+                       (map objectOf js)
+        over []       = refl
+        over (j ∷ js) = cong₂ _+_ (one-object j) (over js)
     lowerExpr-correct (col {num} r) i l =
       trans (numAt-nums w _ l) (storesNum st r _)
     lowerExpr-correct (col {bool} r) i l =

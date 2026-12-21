@@ -17,13 +17,14 @@ module HEP.DSL.Analysis where
 open import Data.Bool.Base using (Bool; T)
 open import Data.Maybe.Base using (is-just)
 open import Data.Nat.Base using (ℕ)
+open import Data.Product.Base using (proj₁; proj₂)
 open import Data.String.Base using (String)
 
 open import HEP.DSL.Types
 
 -- The one expression language: typed, first-order, reading columns of `Γ`.
 data Expr (Γ : Schema) : BTy → Set where
-  col   : ∀ {τ} → Ref Γ τ → Expr Γ τ
+  col   : ∀ {τ} → Ref Γ (val τ) → Expr Γ τ
   lit   : Decimal → Expr Γ num
   litB  : Bool → Expr Γ bool
   add   : Expr Γ num → Expr Γ num → Expr Γ num
@@ -39,6 +40,9 @@ data Expr (Γ : Schema) : BTy → Set where
   -- analysis is being run under variation `v`, and `nominal` otherwise. It may
   -- appear in cuts, weights and observables alike.
   varied : ∀ {τ} → ℕ → Expr Γ τ → Expr Γ τ → Expr Γ τ
+  -- Sum over the objects of a collection. The body reads the object's fields
+  -- and the event's scalars, so sums do not nest.
+  sum    : ∀ {fs} → Ref Γ (objs fs) → Expr (inner fs Γ) num → Expr Γ num
 
 litN : ∀ {Γ} → ℕ → Expr Γ num
 litN n = lit (natD n)
@@ -47,8 +51,17 @@ litN n = lit (natD n)
 -- type error. The schema must be known from the context.
 infix 10 #_
 
-#_ : ∀ {Γ τ} (name : String) {_ : T (is-just (findRef name τ Γ))} → Expr Γ τ
-#_ {Γ} {τ} name {p} = col (fromIsJust (findRef name τ Γ) p)
+#_ : ∀ {Γ τ} (name : String) {_ : T (is-just (findRef name (val τ) Γ))} → Expr Γ τ
+#_ {Γ} {τ} name {p} = col (fromIsJust (findRef name (val τ) Γ) p)
+
+-- `sumOver "jets" (# "pt")` is the scalar sum of jet `pt`.
+sumOver : ∀ {Γ} (name : String) {p : T (is-just (findColl name Γ))}
+        → Expr (inner (proj₁ (fromIsJust (findColl name Γ) p)) Γ) num → Expr Γ num
+sumOver {Γ} name {p} body = sum (proj₂ (fromIsJust (findColl name Γ) p)) body
+
+-- The number of objects in a collection.
+countOf : ∀ {Γ} (name : String) {_ : T (is-just (findColl name Γ))} → Expr Γ num
+countOf name {p} = sumOver name {p} (litN 1)
 
 -- Composable Analysis DSL (free SMC + Selective + scoped SF/Var effects).
 data Analysis (Γ : Schema) : Set where

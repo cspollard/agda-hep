@@ -25,7 +25,7 @@ universes vs = nothing ∷ map just vs
 unionℕ : List ℕ → List ℕ → List ℕ
 unionℕ xs ys = foldr (λ k zs → if any (k ≡ᵇ_) zs then zs else k ∷ zs) ys xs
 
-exprVarsAlg : ∀ {Γ} → ExprAlg Γ (λ _ → List ℕ)
+exprVarsAlg : ExprAlg (λ _ _ → List ℕ)
 exprVarsAlg = record
   { onCol    = λ _ → []
   ; onLit    = λ _ → []
@@ -39,6 +39,7 @@ exprVarsAlg = record
   ; onNot    = λ a → a
   ; onIte    = λ c t f → unionℕ c (unionℕ t f)
   ; onVaried = λ v a b → unionℕ (v ∷ []) (unionℕ a b)
+  ; onSum    = λ _ body → body
   }
 
 exprVars : ∀ {Γ τ} → Expr Γ τ → List ℕ

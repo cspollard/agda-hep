@@ -25,7 +25,7 @@ This document covers the deep-embedded analysis language and its initial-algebra
 
 Both syntax trees are indexed by the schema `Γ`:
 
-1. **`Expr Γ τ`** — the single, typed expression language: `col`, `lit`, `litB`, `add`, `mul`, `ge`, `eqN`, `andB`, `orB`, `notB` and branchless `ite`. `# "pt"` looks a column up by name; a missing column or a type mismatch is a type error.
+1. **`Expr Γ τ`** — the single, typed expression language: `col`, `lit`, `litB`, `add`, `mul`, `ge`, `eqN`, `andB`, `orB`, `notB`, branchless `ite` and `sum` over a collection. `# "pt"` looks a column up by name; a missing column or a type mismatch is a type error.
 2. **`Analysis Γ`** — composable analysis graphs:
    - **Applicative / SMC fan-out:** `empty`, `_∥_` (shares a single event stream).
    - **Channel scoping:** `channel` (and helper `channelWithCut`).
@@ -33,13 +33,13 @@ Both syntax trees are indexed by the schema `Γ`:
    - **Scale factors:** `withSF` (slot ID + weight expression). Systematic variations are not a scope but an expression, `varied v nominal shifted`.
    - **Leaf reductions:** `hist1D` (name, axis, observable).
 
-Every constructor is plain syntax, with no host functions, so every backend can inspect the analysis before running any event. Jagged collections are not supported yet.
+Every constructor is plain syntax, with no host functions, so every backend can inspect the analysis before running any event. A schema column may be a collection of objects with scalar fields (`"jets" ∶* fields`); `sumOver "jets" e` adds up `e`, which reads one object's fields and the event's scalars, and `countOf "jets"` counts. Sums do not nest. There are no per-object histograms or cuts yet.
 
 ---
 
 ## 3. Backends as Algebras (`HEP.DSL.Algebra`)
 
-- **`ExprAlg Γ F`** with `foldExpr : ExprAlg Γ F → Expr Γ τ → F τ`.
+- **`ExprAlg F`** with `foldExpr : ExprAlg F → Expr Γ τ → F Γ τ`; the schema is an argument because the body of a `sum` has its own.
 - **`AnalysisAlg Γ R`** with `foldAnalysis : AnalysisAlg Γ R → Analysis Γ → R`:
   - `onEmpty`, `onPar` — monoidal fan-out
   - `onChan` — channel label scoping

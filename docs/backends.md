@@ -60,8 +60,9 @@ deadBranchElim-sound : ∀ a vs e → evalUnder vs (deadBranchElim a) e ≡ eval
 
 `agda-hep` lowers into `deps/agda-mlir`'s `Syntax.Prog ΣHEP` and `Codegen.Prog`:
 
-- [`HEP.MLIR.Sig`](../src/HEP/MLIR/Sig.agda) — `ΣHEP`, `printHEP` and `eqHEP : Dec₂ ΣHEP` (enabling `Codegen.CSE`). Elementwise ops are indexed by a lane `Width` (`one` or `batch B`).
+- [`HEP.MLIR.Sig`](../src/HEP/MLIR/Sig.agda) — `ΣHEP`, its printer and `eqHEP : Dec₂ ΣHEP` (enabling `Codegen.CSE`). Elementwise ops are indexed by a lane `Width` (`one` or `batch B`).
 - [`HEP.MLIR.LowerAnalysis`](../src/HEP/MLIR/LowerAnalysis.agda) — one lowering for both widths, from the core program that `HEP.Core.Elaborate` makes of an analysis: a single fused `scf.for` loop filling histograms and cutflow, with branchless masked cuts, register-level scale factors, typed column loads, and axes and indices fixed at compile time.
+- [`HEP.MLIR.Body`](../src/HEP/MLIR/Body.agda) — the body of a `sum` and its `scf.for`; `printHEP` is here.
 - [`HEP.MLIR.Model`](../src/HEP/MLIR/Model.agda), [`Correct`](../src/HEP/MLIR/Correct.agda), [`Kernel`](../src/HEP/MLIR/Kernel.agda) — a reference model of the operations and the proof that the analysis kernel is right in it.
 - [`runtime/hep_rt.h`](../runtime/hep_rt.h) — the C view of a kernel: one buffer per column, the weights, an index range, and the histogram and cutflow buffers it adds into.
 - [`exe/Emit.agda`](../exe/Emit.agda) and [`runtime/test_kernel.c`](../runtime/test_kernel.c) — the differential test (`make rt-test`).
@@ -79,6 +80,8 @@ and `emitFinalize name a` prints the function that completes its results:
 ```
 @name(%hist, %cutflow)
 ```
+
+A collection column `jets` is passed as `%off_jets: memref<?xi64>` followed by one flat array `%obj_jets.<field>` per field, in place of its `%col_` argument. Event `i` owns entries `[off[i], off[i+1])`, so there is one more offset than there are events. The offsets must be non-decreasing and within the arrays; the kernel does not check. A `sum` is an inner loop over that range (one per lane when batched). It adds in array order, which in `f64` can differ in the last bits from another order.
 
 **Call finalize after filling and merging, before reading either buffer.** For each variation, the kernel only fills the histograms that variation can change (`Plan.histVariations`), and only fills its cutflow if some cut or weight depends on it (`Plan.cutVariations`). The other slots stay zero until finalize copies the nominal ones into them (`Plan.nominalCopies`, `Plan.cutCopies`). It overwrites, so calling it again is harmless.
 
