@@ -27,4 +27,6 @@ This document covers [`HEP.Stats.Model`](../src/HEP/Stats/Model.agda), the Phase
 - [`HEP.MLIR.StatsAD`](../src/HEP/MLIR/StatsAD.agda) — provides dual-number `dualRing` / `dualQuadLikelihood` and lowers **`(profileNLL, ∂profileNLL/∂θ₀)`** into real SSA-named MLIR (verified in [`test/DeepTests.agda`](../test/DeepTests.agda)).
 - [`HEP.QBS.Adapter`](../src/HEP/QBS/Adapter.agda) — provides the `QBSStatsKernel` seam keeping `HEP.Stats.Model` independent of `qbs`'s `--lossy-unification` flag.
 
+The emitted likelihood code calls `@hep_neg_log_*` symbols that nothing implements, so unlike the analysis kernels it cannot be linked or run. The `AD` here is a dual-number lowering, not `agda-mlir`'s reverse mode. The likelihood is a toy: linear morphing only and no MC-statistics uncertainties. Nothing yet turns analysis histograms into a `StatTemplate`.
+
 Next steps for the statistical pillar: wire concrete `qbs` distributions into `QBSStatsKernel` and target `agda-mlir`'s `Signature.Full` / `AD.Full.Deriv.gradient¹` for verified tensor reverse-mode AD.

@@ -16,11 +16,11 @@ Both modules remain `--without-K --safe` and dependency-light.
 - **`LVec R`** — Lorentz 4-vector `(energy, px, py, pz)` with Minkowski signature `(+, -, -, -)`.
 - Total ring-only operations: `zeroLVec`, `addLVec`, `scaleLVec`, `dotMinkowski`, `mass2`, `pt2`, `invMass2`, and `deltaR2`.
 - **`intRing`** — exact `ℤ` instance for `refl`-checked tests in [`test/Tests.agda`](../test/Tests.agda).
-- **Instantiations:**
-  - `intRing` — exact `ℤ` instance for `refl`-checked tests in [`test/Tests.agda`](../test/Tests.agda).
+- **Other instantiations:**
   - [`HEP.Reals.Kinematics`](../src/HEP/Reals/Kinematics.agda) — generic adapter from `agda-reals`'s `OrderedHeytingField`.
   - [`HEP.Reals.Bishop`](../src/HEP/Reals/Bishop.agda) — concrete Bishop constructive-real `bishopRing` and `ℝ-LVec` kinematics (verified in [`test/DeepTests.agda`](../test/DeepTests.agda)).
-  - `f64` via `agda-MLIR` for compiled SIMD/MLIR kernels.
+
+Neither kinematics nor IRC safety is connected to the analysis DSL or to compiled kernels yet: there are no four-vector columns.
 
 ---
 

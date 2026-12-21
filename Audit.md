@@ -26,38 +26,31 @@ Recommended order of work is in §9.
 
 ## Status (Phases A–C complete)
 
-Phases A–C (§10.6) are done. §1–§8 below describe the code as it was audited. State of each item:
+Phases A–C (§10.6) are done. §1–§9 below describe the code **as originally audited**; they are kept for the reasoning, not as a description of the current code. §10 is still the governing plan. Current plan and open items: [`docs/roadmap.md`](docs/roadmap.md).
 
 | Item | Status |
 |---|---|
-| 1.1 `fillHist` clash / red build | **Fixed.** `Fold.fillHist` renamed `fillBin`; `make check` is green. |
-| 1.2 `HEP.agda` omits `StaticProofs` | **Fixed.** `HEP.Everything` is now generated (`make everything`). |
-| 1.3 duplicate-SF false positive | **Fixed.** Siblings may share a slot; only nesting is flagged. Invariant documented in `Static.agda` and `docs/backends.md`. |
-| 1.4 `Cutflow.onBranch` | **Fixed.** Records pass/fail like `when`. |
-| 1.5 same-name histograms | **Detected, not rejected.** `hasHistConflict` flags differing axes; merging still happens. |
-| 1.6 nested `withVar` | **Detected.** `hasNestedVar`; rule: nested scopes are an error. |
-| 1.7 Bool/number conflation, §2.1 two languages | **Fixed.** One typed `Expr Γ τ`; `TypedExpr` deleted. |
-| 1.9, §2.3 axes | **Fixed.** `Axis` in `hist1D`; `BinTable` and the `[0,100]` default are gone. Still 1D only. |
-| 1.10 ℕ weights | **Fixed.** Oracle and cutflow use `ℚ`; exact decimal literals. |
-| §2.2 hard-coded schema | **Fixed** for scalar columns (`Schema`, `# "name"`). Collections are Phase D. |
-| §3 third lowering, duplicated helpers | **Done.** `Backend.Plan`; one width-generic `MLIR.LowerAnalysis`; `VectorIR` → `DSL.Show`; `MLIRBridge` deleted. |
-| Found in B: kernels ignored the event weight | **Fixed.** |
-| Found in B: `StaticProofs` proved a copy of `findHistIdx`, not the lowering's | **Fixed.** It now imports `Plan`'s. |
-| Found in B: emitted kernels were not linkable and discarded the histogram; `rt-test` did not run them | **Fixed** for analysis kernels; `rt-test` compiles them and compares with `Eval`. Stats kernels still do not link. |
-| §4 hand-copied C test vectors, §9.7 generate them from Agda | **Done** (`exe/Emit.agda`). |
-| 1.8 numeric domains | Docs now call `rt-test` differential testing. The numeric model is still unstated (Phase C/§5). |
-| §2.5 `GStep` comment | **Fixed** (comment now says it is ungraded). |
-| §6 `Agda.md`, README table, roadmap | **Done.** `Agda.md` is `docs/Design-notes.md`; README has a layer map; roadmap refreshed. |
-| §7 hard-coded `libraries`, CI, untracked files, `.gitignore`, `html` vs `check`, one Agda run, generated test list, tutorial checked, `agda-lib` include, HTTPS submodules | **Done.** CI is written but untested. |
-| §7 `emit` target, test split by module, `clean` of nested `_build`, trimming unused `qbs` submodule | Open. |
-| §4 proofs/tests gaps, §5 `docs/Semantics.md`, §3 module restructure, §8 stubs | Open (Phases B–F). |
-
-Phase C (§10.1): denotation, `≋`, the laws and proof-carrying `share` / `fuseCuts` are in `HEP.Semantics*` and `docs/Semantics.md`. Still open there: variation semantics, an SF-invariant theorem, and §2.6 (`Selective` and `Fold` are still unused by the pipeline).
-
-Next: Phase D (jagged collections).
+| 1.1 `fillHist` clash / red build | **Fixed** (`Fold.fillBin`). |
+| 1.2 `HEP.agda` omits `StaticProofs` | **Fixed.** `HEP.Everything` is generated. |
+| 1.3 duplicate-SF false positive | **Fixed.** Only nesting is flagged. |
+| 1.4 `Cutflow.onBranch` | **Fixed.** |
+| 1.5 same-name histograms, 1.6 nested `withVar` | **Detected, not rejected.** |
+| 1.7 Bool/number conflation, §2.1 two languages | **Fixed.** One typed `Expr Γ τ`. |
+| 1.8 numeric domains | **Stated** (`docs/Semantics.md` §5). |
+| 1.9 / §2.3 axes, 1.10 ℕ weights | **Fixed.** Still 1D only. |
+| §2.2 hard-coded schema | **Fixed** for scalar columns. Collections are Phase D. |
+| §2.4 variation and SF semantics | Open. |
+| §2.5 `GStep` comment | **Fixed.** |
+| §2.6 `Selective`, `Fold` unused | Open. `Moore` is now used by `HEP.Semantics`. |
+| §3 lowerings and helpers | **Done** (`Backend.Plan`, one `MLIR.LowerAnalysis`, `DSL.Show`). Module renaming / curation open. |
+| §4 proofs and tests | Laws and rewrites proved; C test data generated from Agda. A lowering-correctness theorem and splitting `Tests.agda` by module are open. |
+| §5 state the invariants | **Done** (`docs/Semantics.md`); the SF invariant has no theorem. |
+| §6 documentation, §7 build and CI | **Done.** `clean` of nested `_build` and trimming `qbs` are open. |
+| §8 stubs | Open. |
+| Found in B: kernels ignored the event weight; `StaticProofs` proved a copy of `findHistIdx` | **Fixed.** |
+| Found in B: kernels were not linkable and `rt-test` did not run them | **Fixed** for analysis kernels. Stats kernels still do not link. |
 
 ---
-
 
 ## 1. Correctness and breakage (fix first)
 

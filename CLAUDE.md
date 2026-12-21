@@ -1,0 +1,34 @@
+# agda-hep: notes for agents
+
+An Agda DSL for HEP analyses with proofs, compiled through MLIR. Read [`README.md`](README.md) for the layout, [`docs/roadmap.md`](docs/roadmap.md) for what is next and what is open, and [`docs/Semantics.md`](docs/Semantics.md) before touching the DSL or rewrites.
+
+## State
+
+Phases A–C are done; Phase D (jagged collections) is next and not started. The maintainer may prefer real systematic-variation semantics first: ask.
+
+## Commands
+
+```bash
+make libraries STDLIB=<agda-stdlib v2.3> CATEGORIES=<agda-categories>   # once
+make RAMLIMIT=4G check   # layout rule, library, tests, tutorial, executables (~30 s incremental)
+make rt-test             # compile kernels with LLVM/MLIR 23 and compare with Eval
+```
+
+`make rt-test` finds LLVM through `brew --prefix llvm`, or `LLVM_BIN=...`. CI (`.github/workflows/check.yml`) runs both, using a prebuilt Agda from `wenkokke/setup-agda` on `ubuntu-22.04`, as `agda-reals` and `agda-mlir` do.
+
+## Rules
+
+- `--without-K --safe` everywhere except the executables. Core directories do not import submodules (`make layout`).
+- Do not edit `deps/*`: they are separate repositories.
+- `HEP.Backend.Eval` is the specification. A change to meaning starts there, then the laws, then the lowering, then `rt-test`.
+- Say what is proved and what is only tested.
+- New test modules are `test/*Tests.agda`; `make check` picks them up. `HEP.Everything` is generated, do not edit it.
+
+## Things that cost time
+
+- Without K, matching two indexed values (e.g. two `Ref Γ τ`) can fail to unify; compare at different indices and recover equality with UIP on the index (see `HEP.DSL.Equality`).
+- `HEP` (the umbrella) clashes with `IO`: hide `when`, `_>>=_`, `_>>_` as appropriate.
+- MLIR text: a scalar boolean constant is `arith.constant true` with no type. Batched values print as `vector<Bxt>` although their `agda-mlir` object type says `tensor`.
+- Kernels are printed by `emitKernel` using `agda-mlir`'s block printer and CSE, not `Codegen.Prog`, which cannot take function arguments.
+- `runtime/test_kernel.c` and `exe/Emit.agda` hard-code the four columns of `HEP.Examples.Toy`; a new column or schema needs both.
+- Type-checking does not validate emitted MLIR. Run `make rt-test` after any change under `HEP/MLIR`.

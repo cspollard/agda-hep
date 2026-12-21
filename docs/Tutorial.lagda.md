@@ -5,8 +5,8 @@ This literate Agda tutorial walks through a single end-to-end example in `agda-h
 1. Define a declarative, statically inspectable physics analysis.
 2. Audit its histogram schema and scale-factor (SF) disjointness **without running any events**.
 3. Evaluate it on a synthetic 8-event batch with the pure-Agda reference oracle (`HEP.Backend.Eval`).
-4. Lower it to real SSA-named MLIR — both scalar (`LowerKernel`) and vectorized width-8 SoA batches (`LowerBatch`) — via `deps/agda-mlir`.
-5. Run the matching C11 runtime equivalence test (`make rt-test`).
+4. Lower it to MLIR kernels, scalar and width-8 batched, via `deps/agda-mlir`.
+5. Compile them and compare with the evaluator (`make rt-test`).
 
 Everything in this file is typechecked by Agda with `--without-K --safe`:
 

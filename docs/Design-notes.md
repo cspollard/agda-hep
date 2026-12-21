@@ -2,6 +2,8 @@
 
 This document reviews `haskell-atlas` with an eye toward rebuilding its pure analysis core as an `agda-categories`-based DSL compiled down to performant code (e.g., MLIR), while preserving the algebraic insights that make the Haskell library work well.
 
+> **Historical.** These are the notes that started the project. They describe intentions, not the current code; see [`roadmap.md`](roadmap.md) and the other documents for that.
+
 ---
 
 ## 1. Repository Architecture at a Glance

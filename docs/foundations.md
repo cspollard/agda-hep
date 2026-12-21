@@ -10,6 +10,10 @@ All three compile under `{-# OPTIONS --without-K --safe #-}` with no postulates 
 
 ---
 
+The analysis pipeline does not currently use these modules (`Variation` is used by `HEP.Stats.Model`).
+
+---
+
 ## 1. Pointed Finite-Index Variations (`HEP.Variation`)
 
 In `haskell-atlas`, systematic variations are stored as `Variation (StrictMap T.Text) a`, which allocates and aligns hash maps on every event. (The earlier `agda-variation` prototype explored AVL maps with key proofs.)
@@ -44,8 +48,8 @@ SFSlots n = Vec Bool n
 
 - Combining two `SF` records via `combineSF` requires a proof of `Disjoint s₁ s₂`:
   no slot index may be `true` in both masks.
-- Double-counting a scale factor therefore becomes a **compile-time type error**.
-- At lowering time, each active slot corresponds to a scalar register multiplied into the event weight (`runSF`).
+- Within this module, double-counting a scale factor is therefore a **type error**.
+- **The analysis DSL does not use this module.** `withSF` takes a plain slot number, and nesting the same slot is detected after the fact by `HEP.Backend.Static` (`hasDuplicateSF`).
 
 ---
 
@@ -68,5 +72,5 @@ select : F (A ⊎ B) → F (A → B) → F B
 from which `branch`, `ifS`, and `whenS` are derived. Unlike `>>=`, `select` never hides continuations inside arbitrary functions—both branches remain statically inspectable.
 
 Two canonical instances are provided:
-- **`ConstSelective`**: for any monoid `(M, _⊕_, ε)`, `Const M` is a `Selective` functor that combines both branches with `_⊕_`. This is the theoretical basis for [`HEP.Backend.Static`](../src/HEP/Backend/Static.agda).
+- **`ConstSelective`**: for any monoid `(M, _⊕_, ε)`, `Const M` is a `Selective` functor that combines both branches with `_⊕_`. It is the idea behind [`HEP.Backend.Static`](../src/HEP/Backend/Static.agda), which is nevertheless written directly as an `AnalysisAlg` and does not instantiate it.
 - **`IdSelective`**: executes only the taken branch at runtime (short-circuiting semantics).

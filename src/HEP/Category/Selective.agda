@@ -75,7 +75,8 @@ record Selective (F : Set → Set) : Set₁ where
 
 -- Constant functor: for any monoid (M, _⊕_, ε), `Const M` is a Selective
 -- functor that statically over-approximates both branches by combining them
--- with `_⊕_`. This is the foundation of our Static analysis backend!
+-- with `_⊕_`. `HEP.Backend.Static` follows this idea but does not
+-- instantiate it.
 record Const (M : Set) (A : Set) : Set where
   constructor mkConst
   field

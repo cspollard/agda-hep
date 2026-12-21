@@ -1,45 +1,63 @@
 name: check
-on: [push, pull_request]
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check:
-    runs-on: ubuntu-latest
+    # As in agda-reals and agda-mlir: setup-agda ships a prebuilt Agda 2.7.0.1
+    # binary for 22.04 only (not 24.04 / ubuntu-latest).
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-      - name: Cache Agda
-        id: agda
-        uses: actions/cache@v4
+
+      - uses: wenkokke/setup-agda@v2
         with:
-          # The binary needs its data files, which live in the store.
-          path: |
-            ~/.cabal/bin
-            ~/.cabal/store
-          key: agda-2.7.0.1-with-store
+          agda-version: 2.7.0.1
+          agda-stdlib-version: none
+
+      # `make rt-test` compiles exe/Emit.agda, which needs a GHC.
       - uses: haskell-actions/setup@v2
-        if: steps.agda.outputs.cache-hit != 'true'
         with:
-          ghc-version: '9.8'
-      - name: Install Agda
-        if: steps.agda.outputs.cache-hit != 'true'
-        run: cabal install Agda-2.7.0.1 --install-method=copy --overwrite-policy=always
+          ghc-version: '9.4'
+
+      # setup-agda only knows stdlib <= 2.1.1, so fetch the pinned libraries ourselves.
       - name: Fetch stdlib and agda-categories
         run: |
           git clone --depth 1 --branch v2.3 https://github.com/agda/agda-stdlib.git "$HOME/agda-stdlib"
           git clone https://github.com/agda/agda-categories.git "$HOME/agda-categories"
           git -C "$HOME/agda-categories" checkout 02be9337
+
+      # Agda rechecks any interface whose source changed, so a stale cache is safe.
+      - name: Cache Agda interfaces
+        uses: actions/cache@v4
+        with:
+          path: |
+            _build
+            deps/*/_build
+            ~/agda-stdlib/_build
+            ~/agda-categories/_build
+          key: agdai-2.7.0.1-${{ github.sha }}
+          restore-keys: agdai-2.7.0.1-
+
       - name: Write libraries
         run: make libraries STDLIB="$HOME/agda-stdlib" CATEGORIES="$HOME/agda-categories"
+
       - name: Typecheck
-        run: |
-          export PATH="$HOME/.cabal/bin:$PATH"
-          make check RAMLIMIT=0
+        run: make check RAMLIMIT=0
+
       - name: Install LLVM and MLIR
         run: |
           wget -q https://apt.llvm.org/llvm.sh
           sudo bash llvm.sh 23
           sudo apt-get install -y libmlir-23-dev mlir-23-tools
+
       - name: Kernel differential test
-        run: |
-          export PATH="$HOME/.cabal/bin:$PATH"
-          make rt-test LLVM_BIN=/usr/lib/llvm-23/bin RAMLIMIT=0
+        run: make rt-test LLVM_BIN=/usr/lib/llvm-23/bin RAMLIMIT=0
