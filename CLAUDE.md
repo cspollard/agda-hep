@@ -14,7 +14,7 @@ make RAMLIMIT=4G check   # layout rule, library, tests, tutorial, executables (~
 make rt-test             # compile kernels with LLVM/MLIR 23 and compare with Eval
 ```
 
-`make rt-test` finds LLVM through `brew --prefix llvm`, or `LLVM_BIN=...`. CI (`.github/workflows/check.yml`) runs both, using a prebuilt Agda from `wenkokke/setup-agda` on `ubuntu-22.04`, as `agda-reals` and `agda-mlir` do.
+`make rt-test` finds LLVM through `brew --prefix llvm`, or `LLVM_BIN=...`. CI (`.github/workflows/check.yml`) runs both, using a prebuilt Agda from `wenkokke/setup-agda` on `ubuntu-22.04`, as `agda-reals` and `agda-mlir` do. A run takes about 9 minutes without cached interfaces; `57ed17c` passed, including the kernel test on Linux.
 
 ## Rules
 
