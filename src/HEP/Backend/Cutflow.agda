@@ -54,6 +54,8 @@ private
   ifBool false _ y = y
 
 -- Cutflow backend algebra:
+--   * `onBranch` records the condition's pass/fail like `onWhen` (pass = the
+--     then-arm was taken) and then descends into the selected arm.
 --   * `onWhen` records (pass=1, fail=0, passW=w, failW=0) when the cut passes,
 --     and (pass=0, fail=1, passW=0, failW=w) when the cut fails — preserving
 --     the accumulated SF weight `w` even on failure!
@@ -72,7 +74,12 @@ cutflowAlg = record
                        (mkCutEntry (cPath ctx) 0 1 0 w)
                  in entry ∷ ifBool p (body ctx) []
   ; onBranch = λ cond t f ctx →
-                 ifBool (asBool (evalExpr (cEvent ctx) cond)) (t ctx) (f ctx)
+                 let w = cWeight ctx
+                     p = asBool (evalExpr (cEvent ctx) cond)
+                     entry = ifBool p
+                       (mkCutEntry (cPath ctx) 1 0 w 0)
+                       (mkCutEntry (cPath ctx) 0 1 0 w)
+                 in entry ∷ ifBool p (t ctx) (f ctx)
   ; onSF     = λ _ wExpr body ctx →
                  let sfVal = asNat (evalExpr (cEvent ctx) wExpr)
                  in body (record ctx { cWeight = cWeight ctx * sfVal })

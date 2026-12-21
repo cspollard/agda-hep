@@ -1,5 +1,8 @@
 {-# OPTIONS --without-K --safe #-}
 
+-- NOTE: this module is currently an INTERFACE only; it imports nothing from
+-- `qbs` and no instance exists yet.
+--
 -- Pillar 4 adapter seam: integrating `qbs` (`deps/qbs`) with `HEP.Stats.Model`.
 --
 -- `qbs` supplies quasi-Borel spaces (`QBS.Probability`, `QBS.Statistical`,

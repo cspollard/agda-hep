@@ -81,10 +81,10 @@ natOps = record
   }
 
 h1 : Hist 2 ℕ
-h1 = fillHist natOps (emptyHist natOps) (zero , 10 , 2)
+h1 = fillBin natOps (emptyHist natOps) (zero , 10 , 2)
 
 h2 : Hist 2 ℕ
-h2 = fillHist natOps (emptyHist natOps) (zero , 20 , 3)
+h2 = fillBin natOps (emptyHist natOps) (zero , 20 , 3)
 
 hMerged : Hist 2 ℕ
 hMerged = mergeHist natOps h1 h2
@@ -133,13 +133,50 @@ _ = refl
 _ : length (hists (analyze exampleAnalysis)) ≡ 2
 _ = refl
 
--- Duplicate SF in parallel (concurrent path) IS caught statically!
-badAnalysis : Analysis
-badAnalysis =
+-- Fan-out with the same SF slot in sibling analyses is fine: each histogram
+-- sees the SF once.
+fanOutSF : Analysis
+fanOutSF =
   withSF 0 (litN 2) (hist1D "a" 10 varPt)
   ∥ withSF 0 (litN 3) (hist1D "b" 10 varPt)
 
+_ : hasDuplicateSF (analyze fanOutSF) ≡ false
+_ = refl
+
+-- Nesting the same slot IS a double count and is caught statically.
+badAnalysis : Analysis
+badAnalysis =
+  withSF 0 (litN 2) (withSF 0 (litN 3) (hist1D "a" 10 varPt))
+
 _ : hasDuplicateSF (analyze badAnalysis) ≡ true
+_ = refl
+
+-- A channel body containing an SF, duplicated into channels, is not flagged.
+chanSF : Analysis
+chanSF = channel "a" (withSF 0 (litN 2) (hist1D "h" 10 varPt))
+       ∥ channel "b" (withSF 0 (litN 2) (hist1D "h" 10 varPt))
+
+_ : hasDuplicateSF (analyze chanSF) ≡ false
+_ = refl
+
+-- Same histogram path with different bin counts is reported.
+clashAnalysis : Analysis
+clashAnalysis = hist1D "pt" 10 varPt ∥ hist1D "pt" 20 varPt
+
+_ : hasHistConflict (analyze clashAnalysis) ≡ true
+_ = refl
+
+_ : hasHistConflict (analyze exampleAnalysis) ≡ false
+_ = refl
+
+-- Nested variation scopes are reported.
+nestedVar : Analysis
+nestedVar = withVar 1 (withVar 2 (hist1D "pt" 10 varPt))
+
+_ : hasNestedVar (analyze nestedVar) ≡ true
+_ = refl
+
+_ : hasNestedVar (analyze exampleAnalysis) ≡ false
 _ = refl
 
 ------------------------------------------------------------------------
@@ -242,6 +279,13 @@ _ = refl
 
 _ : evalCutflow sfThenCut evtBarrel
   ≡ mkCutEntry "sr" 1 0 3 0 ∷ []
+_ = refl
+
+-- `branch` records its condition too, so the failing arm's weight is kept.
+branchCut : Analysis
+branchCut = withSF 0 (litN 3) (channel "b" (branch varBarrel ptH ptH))
+
+_ : evalCutflow branchCut evtBarrel ≡ mkCutEntry "b" 1 0 3 0 ∷ []
 _ = refl
 
 -- Dead-branch elimination simplifies `when (litB false)` to `empty`

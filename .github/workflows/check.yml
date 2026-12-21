@@ -1,0 +1,35 @@
+name: check
+on: [push, pull_request]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Cache Agda
+        id: agda
+        uses: actions/cache@v4
+        with:
+          path: ~/.cabal/bin
+          key: agda-2.7.0.1
+      - uses: haskell-actions/setup@v2
+        if: steps.agda.outputs.cache-hit != 'true'
+        with:
+          ghc-version: '9.8'
+      - name: Install Agda
+        if: steps.agda.outputs.cache-hit != 'true'
+        run: cabal install Agda-2.7.0.1 --install-method=copy --overwrite-policy=always
+      - name: Fetch stdlib and agda-categories
+        run: |
+          git clone --depth 1 --branch v2.3 https://github.com/agda/agda-stdlib.git "$HOME/agda-stdlib"
+          git clone https://github.com/agda/agda-categories.git "$HOME/agda-categories"
+          git -C "$HOME/agda-categories" checkout 02be9337
+      - name: Write libraries
+        run: make libraries STDLIB="$HOME/agda-stdlib" CATEGORIES="$HOME/agda-categories"
+      - name: Typecheck
+        run: |
+          export PATH="$HOME/.cabal/bin:$PATH"
+          make check RAMLIMIT=0
+      - name: C runtime differential test
+        run: make rt-test

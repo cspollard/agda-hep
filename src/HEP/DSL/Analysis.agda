@@ -2,7 +2,7 @@
 
 -- Deep-embedded HEP Analysis DSL.
 --
--- Design goals (from Agda.md):
+-- Design goals (from docs/Design-notes.md):
 --   1. No opaque host closures: every expression and branch is inspectable AST.
 --   2. Applicative / SMC fan-out (`empty`, `_∥_`) for multi-histogram analyses.
 --   3. Selective branching (`when`, `branch`) for cuts, triggers, and

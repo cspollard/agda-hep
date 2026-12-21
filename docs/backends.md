@@ -18,9 +18,11 @@
 - `hists : List (String × ℕ)` — all reachable histograms and bin counts.
 - `sfSlots : List ℕ` — all referenced scale-factor slot IDs.
 - `varIds : List ℕ` — all referenced systematic variation IDs.
-- `hasDuplicateSF : Bool` — **path-sensitive** duplicate-SF detection:
-  - In `mergePar` (concurrent `_∥_` branches), overlapping SF slot IDs **are** flagged as duplicates.
-  - In `mergeBranch` (mutually exclusive `Selective` `branch`), using the same SF slot in both branches (e.g., barrel vs. endcap SF) is **not** flagged as a duplicate.
+- `hasDuplicateSF : Bool` — duplicate-SF detection. Double counting means **nesting**: `withSF k (… withSF k …)`.
+  - Sibling `_∥_` analyses see the same event and weight context, so they may share a slot (fan-out is **not** flagged).
+  - Mutually exclusive `branch` arms may share a slot (e.g., barrel vs. endcap SF).
+- `hasHistConflict : Bool` — two histograms with the same path but different bin counts.
+- `hasNestedVar : Bool` — a `withVar` nested in another `withVar` (an error: backends use the innermost scope).
 
 Both cases are checked by `refl` in [`test/Tests.agda`](../test/Tests.agda).
 
@@ -36,7 +38,7 @@ Using exact `ℕ` arithmetic keeps the oracle `--without-K --safe` and lets test
 
 ## 3. Cutflow & Inefficiency SF Backend (`HEP.Backend.Cutflow`)
 
-`cutflowAlg : AnalysisAlg CutflowM` tracks **both** `passN`/`passW` and `failN`/`failW` at every `when` cut. Even when an event fails a cut, its accumulated scale-factor weight is preserved in `failW`—closing the inefficiency-SF `TODO`s from `haskell-atlas` (`physObjH` and `collapsePO`). `mergeCutEntry` provides the pointwise monoid merge matching `mergeHist`.
+`cutflowAlg : AnalysisAlg CutflowM` tracks **both** `passN`/`passW` and `failN`/`failW` at every `when` cut and `branch` condition. Even when an event fails a cut, its accumulated scale-factor weight is preserved in `failW`—closing the inefficiency-SF `TODO`s from `haskell-atlas` (`physObjH` and `collapsePO`). `mergeCutEntry` provides the pointwise monoid merge matching `mergeHist`.
 
 ---
 
@@ -75,6 +77,6 @@ Beyond the `VecStmt` sketch, `agda-hep` lowers directly into `deps/agda-mlir`'s 
 - [`HEP.MLIR.Sig`](../src/HEP/MLIR/Sig.agda) — defines `ΣHEP`, `printHEP`, `eqHEP : Dec₂ ΣHEP` (enabling `Codegen.CSE`), static-shape `HistTensor`, and SoA batch types `BatchF64 B` / `BatchI1 B`.
 - [`HEP.MLIR.LowerKernel`](../src/HEP/MLIR/LowerKernel.agda) — lowers full `Analysis` values to a single fused `scf.for` loop with static `(varIdx, histIdx)` indices from `StaticReport`, branchless masked cuts, and register-level SFs.
 - [`HEP.MLIR.LowerBatch`](../src/HEP/MLIR/LowerBatch.agda) — lowers full `Analysis` values over width-`B` SoA chunks (`tensor<Bxf64>` / `tensor<Bxi1>`) with static `(lo, hi)` bounds from `BinTable`.
-- [`runtime/hep_rt.h`](../runtime/hep_rt.h) / [`runtime/hep_rt.c`](../runtime/hep_rt.c) & [`runtime/test_equiv.c`](../runtime/test_equiv.c) — C11 runtime ABI and equivalence test verified against `HEP.Backend.Eval` (`make rt-test`).
+- [`runtime/hep_rt.h`](../runtime/hep_rt.h) / [`runtime/hep_rt.c`](../runtime/hep_rt.c) & [`runtime/test_equiv.c`](../runtime/test_equiv.c) — C11 runtime ABI and a differential test against `HEP.Backend.Eval` on hand-chosen events (`make rt-test`). This is testing, not verification: the oracle is exact `ℕ`, the kernel is `f64`, and booleans are encoded as 0/1.
 
 See [`TensorPlan.md`](TensorPlan.md) for the staged plan and [`Tutorial.lagda.md`](Tutorial.lagda.md) for a worked literate Agda example.

@@ -6,8 +6,9 @@
 -- directly into the inspectable `Analysis` AST:
 --   * Applicative / monoidal fan-out: `ptH`, `nJetsH`, `basicKinH`, `channelsWithLabels`
 --   * Selective control flow: `cut`, `whenS`, `condSF`
---   * Graded per-event pipelines (`PhysPipe`) supporting clean `do`-notation
---     that statically tracks systematic variation & SF slot usage!
+--   * `GStep`: a writer-style `do`-notation wrapper. It builds an
+--     `Analysis → Analysis` function and carries NO static grading; variation
+--     and SF usage are checked afterwards by `HEP.Backend.Static.analyze`.
 module HEP.DSL.Surface where
 
 open import Data.List.Base using (List; []; _∷_; foldr)
@@ -58,8 +59,8 @@ trigAndPt minPt = andB varTrig (ge varPt (litN minPt))
 -- Graded per-event pipeline wrapper (supports clean Agda `do`-notation!)
 ------------------------------------------------------------------------
 
--- A graded analysis step `GAnalysis vars sfs` is an `Analysis` transformer
--- whose static variation and SF-slot counts are surfaced in the type signature.
+-- An analysis step: an `Analysis` transformer plus a returned value.
+-- (Ungraded: nothing about variations or SF slots appears in the type.)
 -- Binding composes steps sequentially (inside the same fused event pass).
 record GStep (A : Set) : Set where
   constructor mkStep

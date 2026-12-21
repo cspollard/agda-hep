@@ -85,9 +85,9 @@ updateAt {A = A} i f xs = go i xs
     go (Fin.suc j) (x ∷ xs) = x ∷ go j xs
 
 -- Fill a single weighted entry `(binIndex, xValue, weight)` into a dense histogram.
-fillHist : ∀ {nBins W} → NumOps W → Hist nBins W → (Fin nBins × W × W) → Hist nBins W
-fillHist ops h (b , x , w) = updateAt b (addMoments ops (singleFill ops x w)) h
+fillBin : ∀ {nBins W} → NumOps W → Hist nBins W → (Fin nBins × W × W) → Hist nBins W
+fillBin ops h (b , x , w) = updateAt b (addMoments ops (singleFill ops x w)) h
 
 -- Histogram fill as a Moore machine.
 histMoore : ∀ {nBins W} → NumOps W → Moore (Fin nBins × W × W) (Hist nBins W)
-histMoore {nBins} {W} ops = mkMoore (Hist nBins W) (emptyHist ops) (fillHist ops) (λ h → h)
+histMoore {nBins} {W} ops = mkMoore (Hist nBins W) (emptyHist ops) (fillBin ops) (λ h → h)
