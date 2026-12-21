@@ -98,7 +98,8 @@ Integration order:
    - ⬜ Next: evaluate `agda-reals`'s internal logic DSLs for constructive cut specifications.
 4. 🟡 **Pillar 3 — `HEP.Jet.*` (using `deps/agda-jet`)**
    - `HEP.Jet.Adapter` packages `(collinearSafe × infraredSafe)` pairs matching `Jet.Theorems` into `IRCSafeAlg` (verified in `test/PillarTests.agda`).
-   - ⬜ Next: reconcile `JetAlg`'s local `Algebra.OrderedHeytingField` with `agda-reals`'s to plug in `EE-Kt-isIRCSafe` / `GenKt-isIRCSafe` directly.
+   - ✅ `HEP.Jet.FromReals` bridges `agda-reals`'s `OrderedHeytingField` directly to `agda-jet`'s `Algebra.OrderedHeytingField` (`toJetOHF`, verified `--without-K --safe`).
+   - ⬜ Next: plug `EE-Kt-isIRCSafe` / `GenKt-isIRCSafe` directly into `HEP.Jet.Adapter` over a concrete `agda-reals` field.
 5. 🟡 **Pillar 4 — `HEP.QBS.*` (using `deps/qbs`)**
    - `HEP.QBS.Adapter` defines `QBSStatsKernel` keeping `--lossy-unification` isolated (verified in `test/PillarTests.agda`).
    - ⬜ Next: instantiate `QBSStatsKernel` with concrete `qbs` distributions and entropy/KL definitions.

@@ -4,6 +4,7 @@ depend:
   agda-categories
   agda-reals
   agda-mlir
+  JetAlg
 include:
   src
   exe

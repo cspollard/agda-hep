@@ -63,6 +63,7 @@ agda --library-file="$HOME/.agda/libraries" -i src -i test -i exe exe/Main.agda
 | [`src/HEP/Reals/Kinematics.agda`](src/HEP/Reals/Kinematics.agda) | `OrderedHeytingField` (`deps/agda-reals`) → `RingOps` / constructive `LVec` |
 | [`src/HEP/Reals/Bishop.agda`](src/HEP/Reals/Bishop.agda) | Concrete Bishop constructive-real `bishopRing` & `ℝ-LVec` kinematics |
 | [`src/HEP/Jet/Adapter.agda`](src/HEP/Jet/Adapter.agda) | Packages `(collinearSafe × infraredSafe)` (`deps/agda-jet` shape) into `IRCSafeAlg` |
+| [`src/HEP/Jet/FromReals.agda`](src/HEP/Jet/FromReals.agda) | Bridges `agda-reals` `OrderedHeytingField` → `agda-jet` `Algebra.OrderedHeytingField` |
 | [`src/HEP/QBS/Adapter.agda`](src/HEP/QBS/Adapter.agda) | `QBSStatsKernel` seam connecting `deps/qbs` to `profileNLL` & KL |
 | [`test/MLIRTests.agda`](test/MLIRTests.agda) | Verifies real `agda-mlir` lowering (`--without-K --safe`) |
 | [`test/PillarTests.agda`](test/PillarTests.agda) | Verifies `HEP.Reals.*`, `HEP.Jet.*`, and `HEP.QBS.*` (`--without-K --safe`) |
