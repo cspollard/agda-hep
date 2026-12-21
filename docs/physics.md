@@ -16,8 +16,10 @@ Both modules remain `--without-K --safe` and dependency-light.
 - **`LVec R`** — Lorentz 4-vector `(energy, px, py, pz)` with Minkowski signature `(+, -, -, -)`.
 - Total ring-only operations: `zeroLVec`, `addLVec`, `scaleLVec`, `dotMinkowski`, `mass2`, `pt2`, `invMass2`, and `deltaR2`.
 - **`intRing`** — exact `ℤ` instance for `refl`-checked tests in [`test/Tests.agda`](../test/Tests.agda).
-- **Two planned instantiations:**
-  - `agda-reals` (plus `sqrt`/`log` for `eta`, `phi`, `mass`, `deltaR`) for constructive proofs.
+- **Instantiations:**
+  - `intRing` — exact `ℤ` instance for `refl`-checked tests in [`test/Tests.agda`](../test/Tests.agda).
+  - [`HEP.Reals.Kinematics`](../src/HEP/Reals/Kinematics.agda) — generic adapter from `agda-reals`'s `OrderedHeytingField`.
+  - [`HEP.Reals.Bishop`](../src/HEP/Reals/Bishop.agda) — concrete Bishop constructive-real `bishopRing` and `ℝ-LVec` kinematics (verified in [`test/DeepTests.agda`](../test/DeepTests.agda)).
   - `f64` via `agda-MLIR` for compiled SIMD/MLIR kernels.
 
 ---
@@ -30,3 +32,4 @@ Both modules remain `--without-K --safe` and dependency-light.
 - **`IRCSafeAlg rel`** — a jet clustering function bundled with `ir-safe` and `c-safe` proofs.
 - **`IRCSafeObs rel EqO`** — an observable preserving `_≈jets_`.
 - **`composeIRC`** — proves that composing an `IRCSafeAlg` with an `IRCSafeObs` yields an `EndToEndIRC` event observable.
+- [`HEP.Jet.Adapter`](../src/HEP/Jet/Adapter.agda) — packages `(collinearSafe × infraredSafe)` pairs matching `agda-jet`'s `Jet.Theorems` shape into `IRCSafeAlg` and `certifiedJetObservable`.

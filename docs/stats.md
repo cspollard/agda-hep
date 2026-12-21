@@ -21,6 +21,10 @@ This document covers [`HEP.Stats.Model`](../src/HEP/Stats/Model.agda), the Phase
 
 ## Current Status
 
-`HEP.Stats.Model` is currently a **pure, abstract Agda specification** verified against a toy `ℤ` instance in [`test/Tests.agda`](../test/Tests.agda). It is **not** yet lowered to real MLIR or differentiated via `agda-mlir` (nor does `agda-hep` core depend on `agda-mlir`, `agda-reals`, `agda-jet`, or `qbs` yet).
+`HEP.Stats.Model` is now lowered verbatim into real SSA-named MLIR via `agda-mlir` (`deps/agda-mlir`):
 
-Lowering `linearTemplate` and `profileNLL` into `agda-mlir`'s `Syntax.Free` / `AD` / `Codegen.Prog` (to obtain compiled MLIR and reverse-mode AD gradients w.r.t. `μ` and `θ`) is planned for the `agda-hep-mlir` adapter package described in [`docs/roadmap.md`](roadmap.md).
+- [`HEP.MLIR.LowerStats`](../src/HEP/MLIR/LowerStats.agda) — provides `ringMLIR` / `likelihoodMLIR` and lowers `profileNLL` into `Syntax.Free ΣHEP` → `Codegen.Functor.emit` → `Codegen.Emit.render`.
+- [`HEP.MLIR.StatsAD`](../src/HEP/MLIR/StatsAD.agda) — provides dual-number `dualRing` / `dualQuadLikelihood` and lowers **`(profileNLL, ∂profileNLL/∂θ₀)`** into real SSA-named MLIR (verified in [`test/DeepTests.agda`](../test/DeepTests.agda)).
+- [`HEP.QBS.Adapter`](../src/HEP/QBS/Adapter.agda) — provides the `QBSStatsKernel` seam keeping `HEP.Stats.Model` independent of `qbs`'s `--lossy-unification` flag.
+
+Next steps for the statistical pillar: wire concrete `qbs` distributions into `QBSStatsKernel` and target `agda-mlir`'s `Signature.Full` / `AD.Full.Deriv.gradient¹` for verified tensor reverse-mode AD.
