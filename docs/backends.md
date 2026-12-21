@@ -87,6 +87,8 @@ It needs no runtime library: binning is inline arithmetic and accumulation is `t
 
 ### Testing
 
+[`HEP.MLIR.Kernel`](../src/HEP/MLIR/Kernel.agda) proves, in an exact model of the operations, that the loop body followed by `finalize` fills every histogram and cutflow cell correctly ([`PhaseD.md`](PhaseD.md), "D1 as built"). The test below covers what that leaves out: the printed text, floating point and the toolchain.
+
 `make rt-test` (needs `mlir-opt`, `mlir-translate` and `clang` from one LLVM release; tested with 23) compiles the kernels and compares every histogram and cutflow cell with `HEP.Backend.Eval` and `HEP.Backend.Cutflow` on about a thousand pseudo-random events, for the demo analysis, one covering the other operators, one whose variations each reach only some histograms and one with no cuts. It also checks that unreached slots are empty before finalize. The expected values are generated from Agda, not copied.
 
 This is differential testing, not verification. The oracle is exact `ℚ` and the kernel is `f64`: test values are multiples of 0.25 so that inputs and bin edges are exact, and sums are compared to a relative `1e-12`. Arbitrary inputs near a bin edge may bin differently.

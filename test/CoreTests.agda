@@ -5,13 +5,16 @@
 module CoreTests where
 
 open import Data.Bool.Base using (true; false)
-open import Data.List.Base using (List; []; _∷_)
+open import Data.List.Base using (List; []; _∷_; map)
+open import Data.Product.Base using (proj₁)
 open import Data.Maybe.Base using (nothing)
 open import Data.Nat.Base using (ℕ)
 open import Data.Rational.Base using (ℚ; 0ℚ)
 open import Relation.Binary.PropositionalEquality using (_≡_; refl)
 
 open import HEP.DSL.Types
+open import HEP.DSL.Analysis using (channel)
+open import HEP.Backend.Plan using (planOf; planHists)
 open import HEP.Examples.Toy
 open import HEP.Category.Fold using (mkMoments)
 open import HEP.Core.Reducer
@@ -45,4 +48,10 @@ _ : cutState 1 out ≡ mkCounts 1 1 (q 1) (q 2)
 _ = refl
 
 _ : cutState 2 out ≡ mkCounts 0 0 0ℚ 0ℚ
+_ = refl
+
+-- An empty channel name is still a path segment, in the plan as in the
+-- evaluator: the plan reads its histograms off the elaborated program.
+_ : map proj₁ (planHists (planOf {Toy} (channel "a" (channel "" ptH))))
+  ≡ "a//pt" ∷ []
 _ = refl

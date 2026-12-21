@@ -7,6 +7,7 @@ module HEP.Everything where
 import HEP.Backend.Cutflow
 import HEP.Backend.Eval
 import HEP.Backend.Plan
+import HEP.Backend.PlanProofs
 import HEP.Backend.Static
 import HEP.Backend.StaticProofs
 import HEP.Category.Fold
@@ -27,8 +28,11 @@ import HEP.Examples.Toy
 import HEP.Jet.Adapter
 import HEP.Jet.Bishop
 import HEP.Jet.FromReals
+import HEP.MLIR.Correct
+import HEP.MLIR.Kernel
 import HEP.MLIR.LowerAnalysis
 import HEP.MLIR.LowerStats
+import HEP.MLIR.Model
 import HEP.MLIR.Sig
 import HEP.MLIR.StatsAD
 import HEP.Physics.IRCSafety

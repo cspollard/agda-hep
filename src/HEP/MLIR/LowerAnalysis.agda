@@ -19,7 +19,6 @@ open import Data.Maybe.Base using (Maybe; just; nothing)
 open import Data.Nat.Base using (ℕ; zero; suc)
 open import Data.Nat.Show using (show)
 open import Data.Product.Base using (_×_; _,_; proj₁; proj₂)
-open import Data.Rational.Base using (_≤ᵇ_)
 open import Data.String.Base using (String; _++_; unlines; fromList; toList)
 open import Function.Base using (case_of_)
 
@@ -120,38 +119,39 @@ private
   idxC : ∀ {A} → ℕ → A ⇒ IDX
   idxC n = gen (constIdx n) ∘ !
 
-  f64C : ∀ {A} → Decimal → A ⇒ F64
-  f64C d = gen (constF one d) ∘ !
+-- Accumulate one fill (or one batch of fills) into slot `(v, h)`.
+-- An axis with no bins has no cells.
+accum : (w : Width) (p : Plan) (v h : ℕ) → Axis
+      → IDX ⇒ MaskObj w → IDX ⇒ NumObj w → IDX ⇒ NumObj w → HistFn p
+accum w p v h (mkAxis zero    _  _)  _    _   _   = π₂
+accum w p v h x@(mkAxis (suc _) _ _) mask wgt obs = go w mask wgt obs
+  where
+    go : (w : Width)
+       → IDX ⇒ MaskObj w → IDX ⇒ NumObj w → IDX ⇒ NumObj w → HistFn p
+    go one mask wgt obs =
+      gen (histAccum (nVarSlots p) (nHistSlots p) (nBinSlots p))
+        ∘ ⟨ π₂ , ⟨ idxC v , ⟨ idxC h , ⟨ gen (binIndex x) ∘ (obs ∘ π₁)
+            , ⟨ mask ∘ π₁ , ⟨ wgt ∘ π₁ , obs ∘ π₁ ⟩ ⟩ ⟩ ⟩ ⟩ ⟩
+    go (batch B) mask wgt obs =
+      gen (histAccumBatch B (nVarSlots p) (nHistSlots p) (nBinSlots p) x)
+        ∘ ⟨ π₂ , ⟨ idxC v , ⟨ idxC h , ⟨ mask ∘ π₁ , ⟨ wgt ∘ π₁ , obs ∘ π₁ ⟩ ⟩ ⟩ ⟩ ⟩
 
-  -- Accumulate one fill (or one batch of fills) into slot `(v, h)`.
-  -- A degenerate axis fills nothing (no bins) or only bin 0 (`hi ≤ lo`),
-  -- matching `HEP.Backend.Eval.binOf`.
-  accum : (w : Width) (p : Plan) (v h : ℕ) → Axis
-        → IDX ⇒ MaskObj w → IDX ⇒ NumObj w → IDX ⇒ NumObj w → HistFn p
-  accum w p v h (mkAxis zero    _  _)  _    _   _   = π₂
-  accum w p v h (mkAxis (suc n) lo hi) mask wgt obs = go w mask wgt obs
-    where
-      -- With a single bin the range is irrelevant.
-      degenerate : Bool
-      degenerate = toℚ hi ≤ᵇ toℚ lo
-      bins : ℕ
-      bins = if degenerate then 1 else suc n
-      hi′ : Decimal
-      hi′ = if degenerate then natD 1 else hi
-      lo′ : Decimal
-      lo′ = if degenerate then natD 0 else lo
+-- Accumulate into one of the two outputs, leaving the other alone.
+putHist : ∀ {Γ} (w : Width) (p : Plan) (n : ℕ) → String → Axis → Expr Γ num
+        → KernelCtx w → KernelFn p n
+putHist w p n path x e ctx =
+  ⟨ accum w p (findVarIdx (kUniverse ctx) (planVars p)) (findHistIdx path (planHists p))
+          x (kMask ctx) (kWeight ctx) (lowerExpr w (kUniverse ctx) e)
+      ∘ ⟨ π₁ , π₁ ∘ π₂ ⟩
+  , π₂ ∘ π₂ ⟩
 
-      go : (w : Width)
-         → IDX ⇒ MaskObj w → IDX ⇒ NumObj w → IDX ⇒ NumObj w → HistFn p
-      go one mask wgt obs =
-        let o   = obs ∘ π₁
-            bin = gen binIndex ∘ ⟨ o , ⟨ f64C (natD bins) , ⟨ f64C lo′ , f64C hi′ ⟩ ⟩ ⟩
-        in gen (histAccum (nVarSlots p) (nHistSlots p) (nBinSlots p))
-             ∘ ⟨ π₂ , ⟨ idxC v , ⟨ idxC h , ⟨ bin , ⟨ mask ∘ π₁ , ⟨ wgt ∘ π₁ , o ⟩ ⟩ ⟩ ⟩ ⟩ ⟩
-      go (batch B) mask wgt obs =
-        gen (histAccumBatch B (nVarSlots p) (nHistSlots p) (nBinSlots p))
-          ∘ ⟨ π₂ , ⟨ idxC v , ⟨ idxC h , ⟨ mask ∘ π₁ , ⟨ wgt ∘ π₁ , ⟨ obs ∘ π₁
-              , ⟨ f64C (natD bins) , ⟨ f64C lo′ , f64C hi′ ⟩ ⟩ ⟩ ⟩ ⟩ ⟩ ⟩ ⟩
+putCut : ∀ {Γ} (w : Width) (p : Plan) (n row : ℕ) → Expr Γ bool
+       → KernelCtx w → KernelFn p n
+putCut w p n k c ctx =
+  ⟨ π₁ ∘ π₂
+  , gen (cutAccum w (nVarSlots p) n)
+      ∘ ⟨ π₂ ∘ π₂ , ⟨ idxC (findVarIdx (kUniverse ctx) (planVars p)) , ⟨ idxC k
+          , ⟨ kMask ctx ∘ π₁ , ⟨ lowerExpr w (kUniverse ctx) c ∘ π₁ , kWeight ctx ∘ π₁ ⟩ ⟩ ⟩ ⟩ ⟩ ⟩
 
 -- `needed s site`: must this output be filled in the current universe?
 -- Each summary has its own accumulation primitive; everything else about a
@@ -173,19 +173,10 @@ lowerProgram {Γ} w p n needed = go
       go a (record ctx { kWeight = gen (mulF w) ∘ ⟨ kWeight ctx , lower ctx v ⟩ })
     go (put moments (path , x) e) ctx =
       if needed moments (path , x) (kUniverse ctx)
-      then ⟨ accum w p (findVarIdx (kUniverse ctx) (planVars p))
-                       (findHistIdx path (planHists p))
-                       x (kMask ctx) (kWeight ctx) (lower ctx e)
-               ∘ ⟨ π₁ , π₁ ∘ π₂ ⟩
-           , π₂ ∘ π₂ ⟩
-      else π₂
+      then putHist w p n path x e ctx else π₂
     go (put counts k c) ctx =
       if needed counts k (kUniverse ctx)
-      then ⟨ π₁ ∘ π₂
-           , gen (cutAccum w (nVarSlots p) n)
-               ∘ ⟨ π₂ ∘ π₂ , ⟨ idxC (findVarIdx (kUniverse ctx) (planVars p)) , ⟨ idxC k
-                   , ⟨ kMask ctx ∘ π₁ , ⟨ lower ctx c ∘ π₁ , kWeight ctx ∘ π₁ ⟩ ⟩ ⟩ ⟩ ⟩ ⟩
-      else π₂
+      then putCut w p n k c ctx else π₂
 
 ------------------------------------------------------------------------
 -- The kernel function
@@ -195,6 +186,33 @@ lowerProgram {Γ} w p n needed = go
 nCuts : ∀ {Γ} → Analysis Γ → ℕ
 nCuts a = length (cutSites "" a)
 
+-- Which outputs have to be filled in a universe. Slots a variation does not
+-- reach are copied from nominal afterwards (`emitFinalize`), as is the whole
+-- cutflow of a variation no cut or weight depends on.
+neededBy : ∀ {Γ} → Analysis Γ → (s : Summary) → Site s → Universe → Bool
+neededBy a _       _          nothing  = true
+neededBy a moments (path , _) (just v) = reaches a v path
+neededBy a counts  _          (just v) = selects v a
+
+rootCtx : (w : Width) → Universe → KernelCtx w
+rootCtx w u = mkKCtx u (gen (constB w true) ∘ !) (gen (loadWeight w))
+
+-- One update per universe, threading the outputs through them. CSE shares the
+-- column loads, cuts and weights that do not vary.
+lowerUniverses : ∀ {Γ} (w : Width) (p : Plan) (n : ℕ)
+               → ((s : Summary) → Site s → Universe → Bool)
+               → Program Γ → List Universe → KernelFn p n
+lowerUniverses w p n needed prog []       = π₂
+lowerUniverses w p n needed prog (u ∷ us) =
+  lowerUniverses w p n needed prog us
+    ∘ ⟨ π₁ , lowerProgram w p n needed prog (rootCtx w u) ⟩
+
+-- The per-event (or per-chunk) update of both outputs for analysis `a`.
+updateOf : ∀ {Γ} (w : Width) (a : Analysis Γ) → KernelFn (planOf a) (nCuts a)
+updateOf w a =
+  lowerUniverses w (planOf a) (nCuts a) (neededBy a) (elaborate a)
+                 (universes (planVars (planOf a)))
+
 private
   histMemref : Plan → String
   histMemref p =
@@ -203,31 +221,6 @@ private
 
   cutMemref : Plan → ℕ → String
   cutMemref p n = "memref<" ++ show (nVarSlots p) ++ "x" ++ show n ++ "x4xf64>"
-
-  -- The per-event (or per-chunk) update of both outputs for analysis `a`.
-  updateOf : ∀ {Γ} (w : Width) (a : Analysis Γ) → KernelFn (planOf a) (nCuts a)
-  updateOf w a = go (universes (planVars p))
-    where
-      p = planOf a
-      program = elaborate a
-
-      -- Slots a variation does not reach are copied from nominal afterwards
-      -- (`emitFinalize`), as is the whole cutflow of a variation no cut or
-      -- weight depends on.
-      needed : (s : Summary) → Site s → Universe → Bool
-      needed _       _          nothing  = true
-      needed moments (path , _) (just v) = reaches a v path
-      needed counts  _          (just v) = selects v a
-
-      root : Universe → KernelCtx w
-      root u = mkKCtx u (gen (constB w true) ∘ !) (gen (loadWeight w))
-
-      -- One update per universe, threading the outputs through them. CSE
-      -- shares the column loads, cuts and weights that do not vary.
-      go : List Universe → KernelFn p (nCuts a)
-      go []       = π₂
-      go (u ∷ us) =
-        go us ∘ ⟨ π₁ , lowerProgram w p (nCuts a) needed program (root u) ⟩
 
   memrefTy : BTy → String
   memrefTy num  = "memref<?xf64>"

@@ -11,7 +11,13 @@ module HEP.Core.Reducer where
 
 open import Algebra.Bundles using (CommutativeMonoid)
 import Algebra.Properties.CommutativeSemigroup as CSemigroup
-open import Data.List.Base using (List; []; _∷_; _++_; foldr; map; concatMap)
+open import Data.Bool.Base using (Bool; true; false)
+open import Data.List.Membership.Propositional using (_∈_)
+open import Data.List.Relation.Unary.All as All using (All; []; _∷_)
+open import Data.List.Relation.Unary.AllPairs using ([]; _∷_)
+open import Data.List.Relation.Unary.Any using (here; there)
+open import Data.List.Relation.Unary.Unique.Propositional using (Unique)
+open import Data.List.Base using (List; []; _∷_; _++_; foldr; foldl; map; concatMap; filterᵇ)
 open import Data.List.Relation.Binary.Permutation.Propositional
   using (_↭_; refl; prep; swap; trans)
 open import Data.Nat.Base as ℕ using (ℕ)
@@ -20,7 +26,7 @@ open import Data.Rational.Base using (ℚ; 0ℚ; 1ℚ; _+_; _*_)
 import Data.Rational.Properties as ℚP
 open import Level using (0ℓ)
 open import Relation.Binary.PropositionalEquality
-  using (_≡_; refl; sym; cong; cong₂; isEquivalence)
+  using (_≡_; _≢_; refl; sym; cong; cong₂; isEquivalence)
   renaming (trans to ≡-trans)
 
 open import HEP.Category.Fold
@@ -80,6 +86,80 @@ module Reduce (R : Reducer) where
   reduce-concatMap f g (x ∷ xs) =
     ≡-trans (reduce-++ f (g x) (concatMap g xs))
             (cong (reduce f (g x) ∙_) (reduce-concatMap f g xs))
+
+  reduce-map : ∀ {A B : Set} (f : B → State) (g : A → B) xs
+             → reduce f (map g xs) ≡ reduce (λ x → f (g x)) xs
+  reduce-map f g []       = refl
+  reduce-map f g (x ∷ xs) = cong (f (g x) ∙_) (reduce-map f g xs)
+
+  reduce-zero : ∀ {A : Set} {f : A → State} → (∀ x → f x ≡ ε)
+              → ∀ xs → reduce f xs ≡ ε
+  reduce-zero p []       = refl
+  reduce-zero p (x ∷ xs) = ≡-trans (cong₂ _∙_ (p x) (reduce-zero p xs)) (identityˡ ε)
+
+  -- Two sums over the same data are one sum.
+  reduce-∙ : ∀ {A : Set} (f g : A → State) xs
+           → reduce (λ x → f x ∙ g x) xs ≡ reduce f xs ∙ reduce g xs
+  reduce-∙ f g []       = sym (identityˡ ε)
+  reduce-∙ f g (x ∷ xs) =
+    ≡-trans (cong ((f x ∙ g x) ∙_) (reduce-∙ f g xs))
+      (≡-trans (assoc (f x) _ _)
+        (≡-trans (cong (f x ∙_) (exchange (g x) (reduce f xs) (reduce g xs)))
+                 (sym (assoc (f x) _ _))))
+
+  -- A loop that adds `g x` at each step has added the reduction of `g`.
+  reduce-foldl : ∀ {A O : Set} (step : O → A → O) (read : O → State) (g : A → State)
+               → (∀ o x → read (step o x) ≡ read o ∙ g x)
+               → ∀ xs o → read (foldl step o xs) ≡ read o ∙ reduce g xs
+  reduce-foldl step read g p []       o = sym (identityʳ (read o))
+  reduce-foldl step read g p (x ∷ xs) o =
+    ≡-trans (reduce-foldl step read g p xs (step o x))
+      (≡-trans (cong (_∙ reduce g xs) (p o x)) (assoc (read o) (g x) _))
+
+  -- A homomorphism of reducers commutes with reduction.
+  reduce-hom : ∀ {A : Set} {S′ : Set} (_⊕_ : S′ → S′ → S′) (e : S′) (h : State → S′)
+             → h ε ≡ e → (∀ a b → h (a ∙ b) ≡ h a ⊕ h b) → (f : A → State)
+             → ∀ xs → h (reduce f xs) ≡ foldr (λ x s → h (f x) ⊕ s) e xs
+  reduce-hom _⊕_ e h z m f []       = z
+  reduce-hom _⊕_ e h z m f (x ∷ xs) =
+    ≡-trans (m (f x) (reduce f xs)) (cong (h (f x) ⊕_) (reduce-hom _⊕_ e h z m f xs))
+
+  -- Sums over two collections may be taken in either order.
+  reduce-swap : ∀ {A B : Set} (f : A → B → State) xs ys
+              → reduce (λ x → reduce (f x) ys) xs
+                ≡ reduce (λ y → reduce (λ x → f x y) xs) ys
+  reduce-swap f []       ys = sym (reduce-zero (λ _ → refl) ys)
+  reduce-swap f (x ∷ xs) ys =
+    ≡-trans (cong (reduce (f x) ys ∙_) (reduce-swap f xs ys))
+            (sym (reduce-∙ (f x) (λ y → reduce (λ x′ → f x′ y) xs) ys))
+
+  -- If only one element of a duplicate-free list contributes, that is the sum.
+  reduce-only : ∀ {A : Set} (g : A → State) {x xs} → Unique xs → x ∈ xs
+              → (∀ y → y ∈ xs → y ≢ x → g y ≡ ε) → reduce g xs ≡ g x
+  reduce-only g {x} (fresh ∷ u) (here refl) none =
+    ≡-trans (cong (g x ∙_) (zeroes _ (λ y m → none y (there m)) fresh)) (identityʳ _)
+    where
+      zeroes : ∀ ys → (∀ y → y ∈ ys → y ≢ x → g y ≡ ε) → All (x ≢_) ys
+             → reduce g ys ≡ ε
+      zeroes [] _ [] = refl
+      zeroes (y ∷ ys) z (d ∷ ds) =
+        ≡-trans (cong₂ _∙_ (z y (here refl) (λ e → d (sym e)))
+                           (zeroes ys (λ y′ m → z y′ (there m)) ds))
+                (identityˡ ε)
+  reduce-only g {x} (fresh ∷ u) (there {x = y} m) none =
+    ≡-trans (cong₂ _∙_ (none y (here refl) (All.lookup fresh m))
+                       (reduce-only g u m (λ y′ m′ → none y′ (there m′))))
+            (identityˡ _)
+
+  -- Data that contribute nothing can be dropped.
+  reduce-filter : ∀ {A : Set} (f : A → State) (keep : A → Bool)
+                → (∀ x → keep x ≡ false → f x ≡ ε)
+                → ∀ xs → reduce f xs ≡ reduce f (filterᵇ keep xs)
+  reduce-filter f keep z []       = refl
+  reduce-filter f keep z (x ∷ xs) with keep x in eq
+  ... | true  = cong (f x ∙_) (reduce-filter f keep z xs)
+  ... | false =
+    ≡-trans (cong₂ _∙_ (z x eq) (reduce-filter f keep z xs)) (identityˡ _)
 
   reduce-cong : ∀ {A : Set} {f g : A → State} → (∀ x → f x ≡ g x)
               → ∀ xs → reduce f xs ≡ reduce g xs

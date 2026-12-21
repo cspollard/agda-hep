@@ -26,6 +26,8 @@ open import Data.Nat.Base using (ℕ; zero; suc; _∸_)
 import Data.Nat.Properties as ℕP
 import Data.String.Properties as StrP
 open import Data.Nat.Show using (show)
+open import Data.Product.Base using () renaming (_×_ to _×ᵖ_; _,_ to _,ᵖ_)
+open import Data.Rational.Base using (_≤ᵇ_)
 open import Data.List.Base using (List; []; _∷_) renaming (_++_ to _++ˡ_)
 open import Data.String.Base using (String; _++_)
 open import Relation.Binary.PropositionalEquality.Core using (_≡_; refl)
@@ -37,7 +39,7 @@ open import Syntax.Sig using (Sig)
 open import Syntax.DecEq using (Dec₂; Het₂; ⌊_⌋)
 open import Codegen.Emit using (PrintGen; Names; commaSep)
 
-open import HEP.DSL.Types using (Decimal; mkDec; natD; showDec)
+open import HEP.DSL.Types using (Decimal; mkDec; natD; showDec; toℚ; Axis; mkAxis)
 
 -- Shorthand MLIR scalar & tensor objects used across `HEP.MLIR.*`.
 F64 : Obj
@@ -117,14 +119,13 @@ data ΣHEP : Sig where
   loadMask    : (w : Width) → String → ΣHEP IDX (MaskObj w)
   loadWeight  : (w : Width) → ΣHEP IDX (NumObj w)
   -- Binning and histogram accumulation
-  binIndex    : ΣHEP (F64 × F64 × F64 × F64) IDX        -- obs, nBins, lo, hi
+  binIndex    : Axis → ΣHEP F64 IDX                      -- observable
   histAccum   : (nVars nHists nBins : ℕ)
               → ΣHEP (HistTensor nVars nHists nBins × IDX × IDX × IDX × I1 × F64 × F64)
                      (HistTensor nVars nHists nBins)
-  histAccumBatch : (B nVars nHists nBins : ℕ)
+  histAccumBatch : (B nVars nHists nBins : ℕ) → Axis
                  → ΣHEP (HistTensor nVars nHists nBins × IDX × IDX
-                          × MaskObj (batch B) × NumObj (batch B) × NumObj (batch B)
-                          × F64 × F64 × F64)
+                          × MaskObj (batch B) × NumObj (batch B) × NumObj (batch B))
                         (HistTensor nVars nHists nBins)
   -- Cutflow accumulation: variation, cut row, reached, condition, weight
   cutAccum    : (w : Width) (nVars nCuts : ℕ)
@@ -176,6 +177,21 @@ private
     ∷ (r ++ "_i = arith.fptosi " ++ r ++ "_b : f64 to i64")
     ∷ (r ++ " = arith.index_cast " ++ r ++ "_i : i64 to index")
     ∷ []
+
+  -- The number of bins and edges the arithmetic of `binLines` is given. With a
+  -- degenerate range everything goes to bin 0, as in `HEP.Backend.Eval.binOf`.
+  binArgs : Axis → String ×ᵖ String ×ᵖ String
+  binArgs (mkAxis n lo hi) with toℚ hi ≤ᵇ toℚ lo
+  ... | true  = showDec (natD 1) ,ᵖ showDec (natD 0) ,ᵖ showDec (natD 1)
+  ... | false = showDec (natD n) ,ᵖ showDec lo ,ᵖ showDec hi
+
+  binConsts : (r : String) → Axis → List String
+  binConsts r ax =
+    let (n ,ᵖ lo ,ᵖ hi) = binArgs ax
+    in const (r ++ "_n") n "f64"
+     ∷ const (r ++ "_lo") lo "f64"
+     ∷ const (r ++ "_hi") hi "f64"
+     ∷ []
 
   -- Add `(w, w², w·x)` to slot `[v, hi, b]`, or zeros when masked out.
   accumLines : (r ty h v hi b mask w x : String) → List String
@@ -316,11 +332,14 @@ printHEP (selectI w) (‵ c , ‵ t , ‵ f) (‵ r) =
 printHEP (loadNum w name)  (‵ i) (‵ r) = loadF64 w r (column name) i
 printHEP (loadMask w name) (‵ i) (‵ r) = loadBool w r (column name) i
 printHEP (loadWeight w)    (‵ i) (‵ r) = loadF64 w r "%weight" i
-printHEP binIndex (‵ obs , ‵ n , ‵ lo , ‵ hi) (‵ r) = binLines r obs n lo hi
+printHEP (binIndex ax) (‵ obs) (‵ r) =
+  binConsts r ax ++ˡ binLines r obs (r ++ "_n") (r ++ "_lo") (r ++ "_hi")
 printHEP (histAccum nv nh nb) (‵ h , ‵ v , ‵ hi , ‵ b , ‵ m , ‵ w , ‵ x) (‵ r) =
   accumLines r (histShapeStr nv nh nb) h v hi b m w x
-printHEP (histAccumBatch B nv nh nb) (‵ h , ‵ v , ‵ hi′ , ‵ m , ‵ w , ‵ x , ‵ n , ‵ lo , ‵ hi) (‵ r) =
-  laneLines r (histShapeStr nv nh nb) B B h v hi′ m w x n lo hi
+printHEP (histAccumBatch B nv nh nb ax) (‵ h , ‵ v , ‵ hi′ , ‵ m , ‵ w , ‵ x) (‵ r) =
+  binConsts r ax
+    ++ˡ laneLines r (histShapeStr nv nh nb) B B h v hi′ m w x
+                  (r ++ "_n") (r ++ "_lo") (r ++ "_hi")
 printHEP (cutAccum w nv nc) (‵ h , ‵ v , ‵ k , ‵ m , ‵ c , ‵ x) (‵ r) =
   cutLines w r (cutShapeStr nv nc) h v k m c x
 printHEP negLogPois      (‵ obs , ‵ exp)         (‵ r) =
@@ -333,6 +352,12 @@ private
   mkDec a m p ≟ᴰ mkDec b n q with a BoolP.≟ b | m ℕP.≟ n | p ℕP.≟ q
   ... | yes refl | yes refl | yes refl = just refl
   ... | _        | _        | _        = nothing
+
+private
+  _≟ˣ_ : (x y : Axis) → Maybe (x ≡ y)
+  mkAxis m a b ≟ˣ mkAxis n c d with m ℕP.≟ n | a ≟ᴰ c | b ≟ᴰ d
+  ... | yes refl | just refl | just refl = just refl
+  ... | _        | _         | _         = nothing
 
 -- Sound decidable equality on `ΣHEP` for `agda-mlir`'s `Codegen.CSE`.
 eqHEP : Dec₂ ΣHEP
@@ -384,15 +409,17 @@ eqHEP (loadNum v a) (loadNum w b) with v ≟ʷ w | a StrP.≟ b
 eqHEP (loadMask v a) (loadMask w b) with v ≟ʷ w | a StrP.≟ b
 ... | just refl | yes refl = just refl
 ... | _         | _        = nothing
-eqHEP binIndex binIndex         = just refl
+eqHEP (binIndex x) (binIndex y) with x ≟ˣ y
+... | just refl = just refl
+... | nothing   = nothing
 eqHEP (histAccum v₁ h₁ b₁) (histAccum v₂ h₂ b₂)
   with v₁ ℕP.≟ v₂ | h₁ ℕP.≟ h₂ | b₁ ℕP.≟ b₂
 ... | yes refl | yes refl | yes refl = just refl
 ... | _        | _        | _        = nothing
-eqHEP (histAccumBatch B₁ v₁ h₁ b₁) (histAccumBatch B₂ v₂ h₂ b₂)
-  with B₁ ℕP.≟ B₂ | v₁ ℕP.≟ v₂ | h₁ ℕP.≟ h₂ | b₁ ℕP.≟ b₂
-... | yes refl | yes refl | yes refl | yes refl = just refl
-... | _        | _        | _        | _        = nothing
+eqHEP (histAccumBatch B₁ v₁ h₁ b₁ x) (histAccumBatch B₂ v₂ h₂ b₂ y)
+  with B₁ ℕP.≟ B₂ | v₁ ℕP.≟ v₂ | h₁ ℕP.≟ h₂ | b₁ ℕP.≟ b₂ | x ≟ˣ y
+... | yes refl | yes refl | yes refl | yes refl | just refl = just refl
+... | _        | _        | _        | _        | _         = nothing
 eqHEP (cutAccum w₁ v₁ c₁) (cutAccum w₂ v₂ c₂)
   with w₁ ≟ʷ w₂ | v₁ ℕP.≟ v₂ | c₁ ℕP.≟ c₂
 ... | just refl | yes refl | yes refl = just refl

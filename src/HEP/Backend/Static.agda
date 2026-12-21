@@ -29,6 +29,8 @@ open import HEP.DSL.Types using (Axis; nBins; sameAxis; joinPath)
 open import HEP.DSL.Analysis using (Analysis)
 open import HEP.DSL.Algebra using (AnalysisAlg; foldAnalysis)
 open import HEP.DSL.Variations using (unionℕ; variations)
+open import HEP.Core.Program using (Program; skip; _&_; guard; scale; put; moments; counts)
+open import HEP.Core.Elaborate using (elaborate)
 
 private
   elemℕ : ℕ → List ℕ → Bool
@@ -120,7 +122,19 @@ staticAlg = record
   ; onHist1D = λ name x _ → mkReport ((name , x) ∷ []) [] [] false false
   }
 
+-- The histograms of a program, one per path.
+programHists : ∀ {Γ} → Program Γ → List (String × Axis)
+programHists skip                 = []
+programHists (a & b)              = unionHists (programHists a) (programHists b)
+programHists (guard c a)          = programHists a
+programHists (scale v a)          = programHists a
+programHists (put moments site e) = site ∷ []
+programHists (put counts k e)     = []
+
 -- `staticAlg` leaves `varIds` empty; they come from `variations`, the same
 -- function that decides which universes the reference evaluator runs.
+-- The histograms are read off the elaborated program rather than taken from
+-- `staticAlg`, so their paths are the ones the evaluator and the kernels use.
 analyze : ∀ {Γ} → Analysis Γ → StaticReport
-analyze a = record (foldAnalysis staticAlg a) { varIds = variations a }
+analyze a = record (foldAnalysis staticAlg a)
+  { hists = programHists (elaborate a) ; varIds = variations a }

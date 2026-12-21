@@ -17,7 +17,7 @@ The goal: an ergonomic, powerful library for defining HEP analysis tasks, where 
 
 ## Phase D: folds over events and objects
 
-Designed in [`PhaseD.md`](PhaseD.md). The main point: an analysis is a fold over events, and channels, bins, cutflows and sums over jets are all instances of it. **D0 is done:** `Analysis` elaborates into a core of guarded, weighted emissions into reducers, histograms and cutflows are two reducers, and one lowering fills both. **Next is D1**, a loop language with a proved lowering. Jets are then lists in the specification and ragged arrays in the kernels.
+Designed in [`PhaseD.md`](PhaseD.md). The main point: an analysis is a fold over events, and channels, bins, cutflows and sums over jets are all instances of it. **D0 is done:** `Analysis` elaborates into a core of guarded, weighted emissions into reducers, histograms and cutflows are two reducers, and one lowering fills both. **D1 is done:** the kernel body and `finalize`, in a model of the MLIR operations, are proved to fill what `Eval` and `Cutflow` say ([`PhaseD.md`](PhaseD.md), "D1 as built"). **Next is D2**, one collection with `count` and `sum`. Jets are then lists in the specification and ragged arrays in the kernels.
 
 ## Open items from earlier phases
 

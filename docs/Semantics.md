@@ -100,7 +100,7 @@ Laws and proofs are over exact `ℚ`. Compiled kernels use `f64` with no fast-ma
 
 ## 6. Open points
 
-- **Variations.** It is not proved that `share` and `fuseCuts` keep the set of variations. The theorems above cover folds that run over events; that the lowering skips and copies the right slots, and lists the cuts in `cutSites` order, is only tested (`make rt-test`).
+- **Variations.** It is not proved that `share` and `fuseCuts` keep the set of variations. The theorems above cover folds that run over events; `HEP.MLIR.Kernel` proves that the lowering skips and copies the right slots and fills cut row `k` with line `k` of the cutflow, in a model of the MLIR operations; that MLIR behaves as the model does is only tested (`make rt-test`).
 - **Scale-factor invariant.** `Static` flags nesting the same slot, but there is no theorem connecting that flag to the evaluator.
 - **No completeness claim** for the laws: they are sound, not an axiomatisation of `≋`.
 - The static report of a rewritten analysis has not been proved equal to the original's.

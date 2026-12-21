@@ -95,6 +95,15 @@ run u r w (put s k e) =
 runStream : Universe → Program Γ → List (Event Γ) → List Emission
 runStream u p = concatMap (λ e → run u (row e) (weight e) p)
 
+-- The histogram sites a program can fill, read off the syntax.
+histSites : Program Γ → List (String × Axis)
+histSites skip                  = []
+histSites (a & b)               = histSites a ++ histSites b
+histSites (guard c a)           = histSites a
+histSites (scale v a)           = histSites a
+histSites (put moments site e)  = site ∷ []
+histSites (put counts k e)      = []
+
 ------------------------------------------------------------------------
 -- Weights act on the output
 ------------------------------------------------------------------------

@@ -1,0 +1,171 @@
+{-# OPTIONS --without-K --safe #-}
+
+-- A reference model of the primitives in `HEP.MLIR.Sig`: what each operation
+-- of a kernel body is taken to mean.
+--
+-- `agda-mlir` interprets a term of the free cartesian category in any such
+-- model, and proves that code generation and CSE preserve that meaning. So a
+-- statement about a lowered term is a statement about the SSA code that is
+-- printed. What it cannot cover is the MLIR text each operation prints as, the
+-- loop around the body, and the toolchain: those are tested (`make rt-test`).
+--
+-- Numbers are exact (`ℚ`), tensors are functions of their indices, and columns
+-- are arrays looked up by name.
+module HEP.MLIR.Model where
+
+open import Data.Bool.Base using (Bool; true; false; _∧_; _∨_; not; if_then_else_)
+open import Data.Fin.Base using (Fin; zero; suc; toℕ)
+open import Data.List.Base using (List; []; _∷_; foldl; allFin)
+open import Data.Nat.Base using (ℕ; zero; suc; _≡ᵇ_) renaming (_+_ to _+ℕ_; _*_ to _*ℕ_)
+open import Data.Product.Base using (_×_; _,_; proj₁; proj₂)
+open import Data.Rational.Base using (ℚ; 0ℚ; 1ℚ; _+_; _*_; _≤ᵇ_)
+import Data.Rational.Properties as ℚP
+open import Data.String.Base using (String)
+open import Data.Unit.Base using (⊤; tt)
+open import Relation.Nullary.Decidable.Core using (does)
+
+open import Syntax.Ty using (Scalar; i1; f64; index; Ty; scalar; tensor; Obj)
+open import HEP.DSL.Types using (toℚ)
+open import HEP.Backend.Eval using (binOf)
+open import HEP.Category.Fold using (BinMoments; mkMoments; sumw; sumw2; sumwx)
+open import HEP.Core.Reducer using (Counts; nPass; nFail; wPass; wFail)
+open import HEP.MLIR.Sig
+
+-- What the kernel's arguments hold.
+record Env : Set where
+  field
+    numCol   : String → ℕ → ℚ
+    boolCol  : String → ℕ → Bool
+    wgtCol   : ℕ → ℚ
+    -- The likelihood primitives are not modelled; any functions will do.
+    nllPois  : ℚ → ℚ → ℚ
+    nllGauss : ℚ → ℚ
+
+Sc : Scalar → Set
+Sc f64   = ℚ
+Sc i1    = Bool
+Sc index = ℕ
+Sc _     = ⊤
+
+open import Linear.Prod using (P)
+
+V : Ty → Set
+V (scalar s)   = Sc s
+V (tensor S s) = P S → Sc s
+
+open import Codegen.Correct ΣHEP V using (SetsCC)
+open import Syntax.Free.Universal ΣHEP SetsCC V using (Gens; ⟦_⟧ₒ)
+
+------------------------------------------------------------------------
+-- Lanes: a value of width `w` is `lanes w` scalars
+------------------------------------------------------------------------
+
+lanes : Width → ℕ
+lanes one       = 1
+lanes (batch B) = B
+
+-- The event that lane `l` of iteration `i` works on.
+eventAt : (w : Width) → ℕ → Fin (lanes w) → ℕ
+eventAt one       i _ = i
+eventAt (batch B) i l = i *ℕ B +ℕ toℕ l
+
+numAt : ∀ w → V (numTy w) → Fin (lanes w) → ℚ
+numAt one       x _ = x
+numAt (batch B) f l = f l
+
+maskAt : ∀ w → V (maskTy w) → Fin (lanes w) → Bool
+maskAt one       x _ = x
+maskAt (batch B) f l = f l
+
+nums : ∀ w → (Fin (lanes w) → ℚ) → V (numTy w)
+nums one       f = f zero
+nums (batch B) f = f
+
+masks : ∀ w → (Fin (lanes w) → Bool) → V (maskTy w)
+masks one       f = f zero
+masks (batch B) f = f
+
+------------------------------------------------------------------------
+-- The output tensors
+------------------------------------------------------------------------
+
+-- `[variation, histogram, bin, moment]` and `[variation, cut, field]`.
+HistIx : ℕ → ℕ → ℕ → Set
+HistIx nv nh nb = (Fin nv × Fin nh) × (Fin nb × Fin 3)
+
+CutIx : ℕ → ℕ → Set
+CutIx nv nc = (Fin nv × Fin nc) × Fin 4
+
+-- The entry of the moments, or of the counts, stored at an index. Raw event
+-- numbers are stored as numbers, like everything else in the tensor.
+momentAt : Fin 3 → BinMoments ℚ → ℚ
+momentAt zero             = sumw
+momentAt (suc zero)       = sumw2
+momentAt (suc (suc zero)) = sumwx
+
+count : ℕ → ℚ
+count zero    = 0ℚ
+count (suc n) = 1ℚ + count n
+
+fieldAt : Fin 4 → Counts → ℚ
+fieldAt zero                   c = count (nPass c)
+fieldAt (suc zero)             c = count (nFail c)
+fieldAt (suc (suc zero))       c = wPass c
+fieldAt (suc (suc (suc zero))) c = wFail c
+
+-- What one lane adds at one index. These mirror the printed instructions:
+-- select the value or zero, then add it to the cell.
+fillDelta : ∀ {nv nh nb} → ℕ → ℕ → ℕ → Bool → ℚ → ℚ → HistIx nv nh nb → ℚ
+fillDelta v h b m w x ((v′ , h′) , (b′ , k)) =
+  if m ∧ ((toℕ v′ ≡ᵇ v) ∧ (toℕ h′ ≡ᵇ h) ∧ (toℕ b′ ≡ᵇ b))
+  then momentAt k (mkMoments w (w * w) (w * x))
+  else 0ℚ
+
+-- The four values an event adds to its cut's row.
+cutField : Bool → Bool → ℚ → Fin 4 → ℚ
+cutField reached cond w zero                   = if reached ∧ cond then 1ℚ else 0ℚ
+cutField reached cond w (suc zero)             = if reached ∧ not cond then 1ℚ else 0ℚ
+cutField reached cond w (suc (suc zero))       = if reached ∧ cond then w else 0ℚ
+cutField reached cond w (suc (suc (suc zero))) = if reached ∧ not cond then w else 0ℚ
+
+cutDelta : ∀ {nv nc} → ℕ → ℕ → Bool → Bool → ℚ → CutIx nv nc → ℚ
+cutDelta v row reached cond w ((v′ , r′) , f) =
+  if (toℕ v′ ≡ᵇ v) ∧ (toℕ r′ ≡ᵇ row) then cutField reached cond w f else 0ℚ
+
+addTensor : ∀ {I : Set} → (I → ℚ) → (I → ℚ) → I → ℚ
+addTensor t d c = t c + d c
+
+------------------------------------------------------------------------
+-- The primitives
+------------------------------------------------------------------------
+
+gens : Env → Gens
+gens env (constF w d)    _           = nums w (λ _ → toℚ d)
+gens env (constB w b)    _           = masks w (λ _ → b)
+gens env (constIdx n)    _           = n
+gens env (addF w)        (a , b)     = nums w (λ l → numAt w a l + numAt w b l)
+gens env (subF w)        (a , b)     = nums w (λ l → numAt w a l Data.Rational.Base.- numAt w b l)
+gens env (mulF w)        (a , b)     = nums w (λ l → numAt w a l * numAt w b l)
+gens env (cmpGeF w)      (a , b)     = masks w (λ l → numAt w b l ≤ᵇ numAt w a l)
+gens env (cmpEqF w)      (a , b)     = masks w (λ l → does (numAt w a l ℚP.≟ numAt w b l))
+gens env (andI w)        (a , b)     = masks w (λ l → maskAt w a l ∧ maskAt w b l)
+gens env (orI w)         (a , b)     = masks w (λ l → maskAt w a l ∨ maskAt w b l)
+gens env (notI w)        a           = masks w (λ l → not (maskAt w a l))
+gens env (selectF w)     (c , t , f) =
+  nums w (λ l → if maskAt w c l then numAt w t l else numAt w f l)
+gens env (selectI w)     (c , t , f) =
+  masks w (λ l → if maskAt w c l then maskAt w t l else maskAt w f l)
+gens env (loadNum w x)   i           = nums w (λ l → Env.numCol env x (eventAt w i l))
+gens env (loadMask w x)  i           = masks w (λ l → Env.boolCol env x (eventAt w i l))
+gens env (loadWeight w)  i           = nums w (λ l → Env.wgtCol env (eventAt w i l))
+gens env (binIndex x)    v           = binOf x v
+gens env (histAccum nv nh nb) (t , v , h , b , m , w , x) =
+  addTensor t (fillDelta v h b m w x)
+gens env (histAccumBatch B nv nh nb ax) (t , v , h , m , w , x) =
+  foldl (λ t′ l → addTensor t′ (fillDelta v h (binOf ax (x l)) (m l) (w l) (x l)))
+        t (allFin B)
+gens env (cutAccum w nv nc) (t , v , row , reached , cond , wgt) =
+  foldl (λ t′ l → addTensor t′ (cutDelta v row (maskAt w reached l) (maskAt w cond l) (numAt w wgt l)))
+        t (allFin (lanes w))
+gens env negLogPois      (o , e)     = Env.nllPois env o e
+gens env negLogGauss     θ           = Env.nllGauss env θ

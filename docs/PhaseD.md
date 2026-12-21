@@ -1,6 +1,6 @@
 # Phase D design: one fold, over events and over objects
 
-Step D0 is built (§5 says what differs from the sketches). The rest is a proposal, and its code sketches are not checked by Agda.
+Steps D0 and D1 are built (§5 says what differs from the sketches). The rest is a proposal, and its code sketches are not checked by Agda.
 
 ## 1. The idea
 
@@ -96,14 +96,14 @@ Caveats:
 |---|---|---|
 | Specification | a list per event | definition |
 | Columnar model (Agda) | values and offsets | **proof** against the specification |
-| Loop language (Agda) | loops over `offsets[i] .. offsets[i+1]` | **proof** against the columnar model |
+| Kernel term and its model (Agda) | loops over `offsets[i] .. offsets[i+1]` | **proof** against the columnar model |
 | MLIR text and toolchain | the same loops | testing (`rt-test`) |
 
 First lemmas: splitting a flattened list by the original lengths gives the original lists back, and folding over slice `i` of the flat array equals folding over list `i`. A proof cannot check the offsets a C caller passes in; valid offsets are a precondition.
 
 We do not need NESL-style flattening: the inner loops stay.
 
-**The loop language** is a small first-order imperative language (reads, arithmetic, `for`, "add into buffer") with its semantics in Agda. The theorem to aim for is that running the lowered loops adds exactly `⟦ a ⟧` into the output buffers. A reducer then supplies its state shape, unit, step code and a proof that the step implements its monoid; a new reducer needs no new lowering case.
+**No separate loop language.** D1 was to define one, but `agda-mlir` already is one: a kernel body is a term of a free category over `ΣHEP`, which has a meaning in any model of the operations, and code generation and CSE are proved to preserve it. D1 therefore gives `ΣHEP` a reference model and proves the theorem about that. Jets need an inner loop over data-dependent bounds, which `agda-mlir`'s `for` (static counts) does not give; D2 has to add it.
 
 **Numbers.** Physics queries need subtraction, division, square roots and trigonometry, which `ℚ` cannot express. Make the numeric operations abstract, so proofs hold for any interpretation and tests use floating point.
 
@@ -114,7 +114,7 @@ We do not need NESL-style flattening: the inner loops stay.
 | Step | Deliverable | Done when |
 |---|---|---|
 | D0 | Reducer core for the current scalar language; histograms and cutflows as reducers | existing tests and `rt-test` expected values unchanged |
-| D1 | Loop language and proved lowering for D0 | lowering theorem; kernels printed from the loop language |
+| D1 | Proved lowering for D0 | lowering theorem about the term the kernels are printed from |
 | D2 | One collection, `count` and `sum` | columnar proofs; `rt-test` with ragged input |
 | D3 | `for`: per-object histograms, cuts and scale factors; variations | dependence theorems cover it |
 | D4 | `filter`, `any` / `all`, `max`, `argmin`, leading object; abstract numeric operations | |
@@ -141,8 +141,32 @@ Differences from the sketch in §3:
 - `Analysis` stays as the language users write, and is elaborated into the core. `Eval` and `Cutflow` stay as the specification. So `Static`, the rewrites and the printer are unchanged.
 - There is no `label`: elaboration puts the channel path into the output's site. There is no `Δ` or `for` yet; D3 adds them.
 - A `branch` records one cut, so it becomes one `put counts` and two guards, not two `when`s.
-- The kinds of output are a closed type, `Summary`. A new one needs a constructor, a reducer with its proofs and a lowering case. User-defined reducers, and a lowering that needs no new case, are still to do (D1).
-- Kernels skip variations using `reaches` and `selects` on the `Analysis`, as before. The lowering itself is still only tested.
+- The kinds of output are a closed type, `Summary`. A new one needs a constructor, a reducer with its proofs and a lowering case. User-defined reducers, and a lowering that needs no new case, are still to do.
+- Kernels skip variations using `reaches` and `selects` on the `Analysis`, as before.
+
+### D1 as built
+
+| Piece | Where |
+|---|---|
+| A reference model of every operation in `ΣHEP` | `HEP.MLIR.Model` |
+| Expressions and one core program, lowered, add what the core emits | `HEP.MLIR.Correct` |
+| The loop, `finalize`, and the printed SSA body | `HEP.MLIR.Kernel` |
+| Slots are distinct, and the copied slots are the unfilled ones | `HEP.Backend.PlanProofs` |
+
+The result (`kernel-hist`, `kernel-cut`): run the body over any list of iterations from zeroed buffers, then finalize. In every universe of the plan, every bin of every histogram and every cutflow row then holds what the core says for those events, which by `HEP.Semantics.Core` is what `Eval` and `Cutflow` say. It holds for the scalar and every batched width. `printed-correct` says the CSE'd SSA body that is printed means the same as the term.
+
+Assumed (`test/KernelTests.agda` meets these for the toy demo):
+
+- the column arrays hold the events (`Stores`);
+- every histogram has at least one bin (`NonEmptyAxes`); the lowering emits nothing for an empty axis.
+
+Not proved, only tested by `rt-test`:
+
+- that MLIR does what the model says: the text of each operation, the wrapper `func` with its `scf.for`, and the `finalize` loops (the model has these as a fold and a copy);
+- floating point (the model is exact), and that indices are in bounds;
+- how a harness splits events between batched and scalar kernels and merges their buffers.
+
+The proof work turned up one bug: for nested or empty channel names the plan could name a histogram differently from `Eval`, so its index was wrong. The plan now takes histogram names from the core program.
 
 ## 6. Open questions
 
