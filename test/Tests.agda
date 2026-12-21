@@ -1,0 +1,173 @@
+{-# OPTIONS --without-K --safe #-}
+
+-- Proof-backed unit tests for `agda-hep`.
+module Tests where
+
+open import Data.Bool.Base using (Bool; true; false)
+open import Data.Fin.Base using (Fin; zero; suc)
+open import Data.List.Base using (List; []; _∷_; length)
+open import Data.Maybe.Base using (Maybe; just; nothing)
+open import Data.Nat.Base using (ℕ; _+_; _*_)
+open import Data.Product using (_×_; _,_)
+open import Data.Sum.Base using (inj₁; inj₂)
+open import Data.Unit.Base using (tt)
+open import Data.Vec.Base using (Vec; []; _∷_; lookup)
+open import Relation.Binary.PropositionalEquality using (_≡_; refl)
+
+open import HEP
+
+------------------------------------------------------------------------
+-- 1. Variation tests (pointed finite family + systematic sharing)
+------------------------------------------------------------------------
+
+el : Variation 2 ℕ
+el = pure 1
+
+mu : Variation 2 ℕ
+mu = variation 2 (3 ∷ 4 ∷ [])
+
+el+mu : Variation 2 ℕ
+el+mu = zipWith _+_ el mu
+
+_ : nominal el+mu ≡ 3
+_ = refl
+
+_ : shifted el+mu zero ≡ 4
+_ = refl
+
+_ : shifted el+mu (suc zero) ≡ 5
+_ = refl
+
+-- Transpose commutes Variation and Vec with zero Align/These overhead!
+vVec : Variation 1 (Vec ℕ 2)
+vVec = variation (10 ∷ 20 ∷ []) ((11 ∷ 22 ∷ []) ∷ [])
+
+_ : nominal (lookup (transposeVec vVec) (suc zero)) ≡ 20
+_ = refl
+
+_ : shifted (lookup (transposeVec vVec) (suc zero)) zero ≡ 22
+_ = refl
+
+------------------------------------------------------------------------
+-- 2. ScaleFactor tests (compile-time disjointness!)
+------------------------------------------------------------------------
+
+sf0 : SF (singleSlot {2} zero) ℕ
+sf0 = singleSF 1 zero 3
+
+sf1 : SF (singleSlot {2} (suc zero)) ℕ
+sf1 = singleSF 1 (suc zero) 5
+
+disj-0-1 : Disjoint (singleSlot {2} zero) (singleSlot {2} (suc zero))
+disj-0-1 zero       _ ()
+disj-0-1 (suc zero) () _
+
+sfCombined : SF (singleSlot {2} zero ∪ₛ singleSlot {2} (suc zero)) ℕ
+sfCombined = combineSF _*_ disj-0-1 sf0 sf1
+
+_ : runSF _*_ 1 sfCombined ≡ 15
+_ = refl
+
+------------------------------------------------------------------------
+-- 3. Dense Histogram & hadd tests
+------------------------------------------------------------------------
+
+natOps : NumOps ℕ
+natOps = record
+  { zero# = 0
+  ; one#  = 1
+  ; _+W_  = _+_
+  ; _*W_  = _*_
+  }
+
+h1 : Hist 2 ℕ
+h1 = fillHist natOps (emptyHist natOps) (zero , 10 , 2)
+
+h2 : Hist 2 ℕ
+h2 = fillHist natOps (emptyHist natOps) (zero , 20 , 3)
+
+hMerged : Hist 2 ℕ
+hMerged = mergeHist natOps h1 h2
+
+_ : sumw (lookup hMerged zero) ≡ 5
+_ = refl
+
+_ : sumw2 (lookup hMerged zero) ≡ 13
+_ = refl
+
+_ : sumwx (lookup hMerged zero) ≡ 80
+_ = refl
+
+hScaled : Hist 2 ℕ
+hScaled = scaleHist natOps 2 hMerged
+
+_ : sumw (lookup hScaled zero) ≡ 10
+_ = refl
+
+_ : sumw2 (lookup hScaled zero) ≡ 52
+_ = refl
+
+------------------------------------------------------------------------
+-- 4. Example Analysis DSL program
+------------------------------------------------------------------------
+
+exampleAnalysis : Analysis
+exampleAnalysis =
+  channelWithCut "signal" (andB varTrig (ge varPt (litN 25)))
+    (condSF varBarrel 0 (litN 2) (litN 3)
+      ( hist1D "pt" 30 varPt
+      ∥ withVar 1 (hist1D "njets" 10 varNJets)
+      ))
+
+-- Static analysis checks:
+_ : hasDuplicateSF (analyze exampleAnalysis) ≡ false
+_ = refl
+
+_ : sfSlots (analyze exampleAnalysis) ≡ 0 ∷ []
+_ = refl
+
+_ : varIds (analyze exampleAnalysis) ≡ 1 ∷ []
+_ = refl
+
+_ : length (hists (analyze exampleAnalysis)) ≡ 4
+_ = refl
+
+-- Duplicate SF in parallel (concurrent path) IS caught statically!
+badAnalysis : Analysis
+badAnalysis =
+  withSF 0 (litN 2) (hist1D "a" 10 varPt)
+  ∥ withSF 0 (litN 3) (hist1D "b" 10 varPt)
+
+_ : hasDuplicateSF (analyze badAnalysis) ≡ true
+_ = refl
+
+------------------------------------------------------------------------
+-- 5. Reference evaluation oracle tests
+------------------------------------------------------------------------
+
+evtBarrel : Event ℕ
+evtBarrel = mkEvent 1 40 0 3 true true
+
+evtEndcap : Event ℕ
+evtEndcap = mkEvent 2 50 1 2 true false
+
+evtFailTrig : Event ℕ
+evtFailTrig = mkEvent 1 60 0 4 false true
+
+-- Trigger fail → short-circuited, 0 fills.
+_ : evalEvent exampleAnalysis evtFailTrig ≡ []
+_ = refl
+
+-- Barrel event: weight 1 * SF 2 = 2.
+_ : evalEvent exampleAnalysis evtBarrel
+  ≡ mkFill "signal/pt" nothing 30 40 2
+  ∷ mkFill "signal/njets" (just 1) 10 3 2
+  ∷ []
+_ = refl
+
+-- Endcap event: weight 2 * SF 3 = 6.
+_ : evalEvent exampleAnalysis evtEndcap
+  ≡ mkFill "signal/pt" nothing 30 50 6
+  ∷ mkFill "signal/njets" (just 1) 10 2 6
+  ∷ []
+_ = refl

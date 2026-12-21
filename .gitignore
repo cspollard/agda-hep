@@ -1,0 +1,17 @@
+# Agda build artifacts
+*.agdai
+_build/
+MAlonzo/
+
+# Compiled binaries / Haskell backend output
+*.hi
+*.o
+
+# Generated docs / html
+html/
+latex/
+
+# Editor & OS files
+.DS_Store
+*.swp
+*~

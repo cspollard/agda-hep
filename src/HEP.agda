@@ -1,0 +1,16 @@
+{-# OPTIONS --without-K --safe #-}
+
+-- Top-level module re-exporting core `agda-hep` foundations, DSL, and backends.
+module HEP where
+
+open import HEP.Variation          public
+open import HEP.ScaleFactor        public
+open import HEP.Category.Selective public
+open import HEP.Category.Moore     public
+open import HEP.Category.Fold      public
+open import HEP.DSL.Types          public
+open import HEP.DSL.Analysis       public
+open import HEP.DSL.Algebra        public
+open import HEP.Backend.Static     public
+open import HEP.Backend.Eval       public
+open import HEP.Backend.VectorIR   public
