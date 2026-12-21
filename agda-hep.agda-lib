@@ -2,6 +2,8 @@ name: agda-hep
 depend:
   standard-library-2.3
   agda-categories
+  agda-reals
+  agda-mlir
 include:
   src
   exe

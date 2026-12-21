@@ -79,9 +79,26 @@ agda-hep/
 ```
 
 Integration order:
-1. **`deps/agda-mlir` + `deps/agda-reals`** → `HEP.MLIR.*` (`Σ_HEP : Sig`, `LowerAnalysis`, `LowerStats` for real MLIR emission & reverse-mode AD w.r.t. `(μ, θ)`) and `HEP.Reals.*`.
+1. **`deps/agda-mlir` + `deps/agda-reals`** → `HEP.MLIR.*` (`Sig`, `LowerAnalysis`, `LowerStats` for real MLIR emission & reverse-mode AD w.r.t. `(μ, θ)`) and `HEP.Reals.*`.
 2. **`deps/agda-jet`** → `HEP.Jet.*` (instantiate `IRCSafeAlg` and derive end-to-end IRC safety via `composeIRC`).
 3. **`deps/qbs`** → `HEP.QBS.*` (instantiate `LikelihoodOps` and `InfoMetrics` with quasi-Borel semantics, unbiased estimators, entropy & KL).
+
+### Detailed Wiring Plan
+
+1. **Repo-local library manifest (`agda-hep/libraries`)**
+   - Lists `standard-library-2.3`, `agda-categories`, `deps/agda-reals`, `deps/agda-mlir`, `deps/agda-jet`, `deps/qbs`, and `agda-hep.agda-lib`.
+   - Core modules in `src/HEP/{Variation,ScaleFactor,Category,DSL,Backend,Transform,Physics,Stats}` remain `--without-K --safe` and do not import the submodules.
+2. **Pillar 1 — `HEP.MLIR.*` (using `deps/agda-mlir`)**
+   - `HEP.MLIR.Sig`: defines `ΣHEP : Sig` over `agda-mlir`'s `Syntax.Ty.Obj` (scalar arithmetic, comparisons, `arith.select`, SF multiply, histogram accumulation, `negLogPois`, `negLogGauss`) and `printHEP : PrintGen ΣHEP`.
+   - `HEP.MLIR.LowerAnalysis`: compiles `HEP.DSL.Analysis` into `agda-mlir`'s `Syntax.Free ΣHEP` / `Codegen.Functor ΣHEP.emit` and prints real SSA MLIR via `Codegen.Emit`.
+   - `HEP.MLIR.LowerStats`: lowers `HEP.Stats.Model.linearTemplate` and `profileNLL` into `Syntax.Free ΣHEP` → `Codegen.Functor.emit` (real MLIR codegen, laying the groundwork for `AD.Full` reverse-mode gradients w.r.t. `(μ, θ)`).
+   - Verification: `test/MLIRTests.agda` typechecks the real `agda-mlir` lowering and emits SSA MLIR without holes or postulates.
+3. **Pillar 2 — `HEP.Reals.*` (using `deps/agda-reals`)**
+   - Instantiate `HEP.Physics.Kinematics.RingOps` over constructive reals from `deps/agda-reals` and explore `agda-reals`'s internal logic DSLs for constructive cut specifications.
+4. **Pillar 3 — `HEP.Jet.*` (using `deps/agda-jet`)**
+   - Instantiate `HEP.Physics.IRCSafety.IRCSafeAlg` for the verified clustering algorithms in `JetAlg` ($e^+e^-$ $k_t$, hadron $k_t$, C/A, anti-$k_t$) and compose with IRC-safe observables via `composeIRC`.
+5. **Pillar 4 — `HEP.QBS.*` (using `deps/qbs`)**
+   - Instantiate `HEP.Stats.Model.LikelihoodOps` and `InfoMetrics` with quasi-Borel semantics (keeping `--lossy-unification` scoped strictly to `HEP.QBS.*` so the rest of `agda-hep` stays strict).
 
 ---
 
