@@ -92,6 +92,9 @@ fuseCuts (guard c a) =
   let rewritten a′ p s = fuseCuts a
   in andThen (rewritten (guard c a′) (guard-cong c p) s) (fuse c a′)
 fuseCuts (tally c) = keep (tally c)
+fuseCuts (bind es a) =
+  let rewritten a′ p s = fuseCuts a
+  in rewritten (bind es a′) (bind-cong es p) s
 fuseCuts (each c es a) =
   let rewritten a′ p s = fuseCuts a
   in rewritten (each c es a′) (each-cong c es p) s
@@ -173,6 +176,9 @@ share (guard c a) =
   let rewritten a′ p s = share a
   in rewritten (guard c a′) (guard-cong c p) s
 share (tally c) = keep (tally c)
+share (bind es a) =
+  let rewritten a′ p s = share a
+  in rewritten (bind es a′) (bind-cong es p) s
 share (each c es a) =
   let rewritten a′ p s = share a
   in rewritten (each c es a′) (each-cong c es p) s

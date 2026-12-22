@@ -98,6 +98,10 @@ data Analysis (Γ : Schema) : Set where
   -- computed once per event (and so can use folds). It cannot nest.
   each     : ∀ {fs vs} → Ref Γ (objs fs) → Exprs Γ vs
            → Analysis (inner fs (vars vs ++ˡ Γ)) → Analysis Γ
+  -- New scalar columns, computed once per event, in front of the schema. A new
+  -- name hides an old one. It is what an arrow between schemas does to an
+  -- analysis (`HEP.DSL.Step`).
+  bind     : ∀ {vs} → Exprs Γ vs → Analysis (vars vs ++ˡ Γ) → Analysis Γ
 
 infixr 4 _∥_
 

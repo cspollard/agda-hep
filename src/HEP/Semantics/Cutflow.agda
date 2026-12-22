@@ -19,6 +19,7 @@ open import Relation.Binary.PropositionalEquality
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.DSL.Algebra using (foldAnalysis)
+open import Data.List.Base using () renaming (_++_ to _++ˡ_)
 open import HEP.DSL.Variations using (universes)
 open import HEP.Backend.Cutflow
 
@@ -58,6 +59,10 @@ guard-congᶠ q p = mk≋ᶠ λ ctx → rows-at p _
 
 withSF-congᶠ : ∀ k (w : Expr Γ num) → a ≋ᶠ b → withSF k w a ≋ᶠ withSF k w b
 withSF-congᶠ k w p = mk≋ᶠ λ ctx → rows-at p _
+
+bind-congᶠ : ∀ {vs} (es : Exprs Γ vs) {a b : Analysis (vars vs ++ˡ Γ)}
+           → a ≋ᶠ b → bind es a ≋ᶠ bind es b
+bind-congᶠ es p = mk≋ᶠ λ ctx → rows-at p _
 
 ∥-assocᶠ : ((a ∥ b) ∥ c) ≋ᶠ (a ∥ (b ∥ c))
 ∥-assocᶠ {a = a} {b} {c} =

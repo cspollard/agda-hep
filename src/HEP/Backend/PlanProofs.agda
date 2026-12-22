@@ -102,6 +102,8 @@ variations-unique (withSF k w a) = unionℕ-unique (exprVars w) (variations-uniq
 variations-unique (hist1D n x e) = exprVars-unique e
 variations-unique (each c es a)  =
   unionℕ-unique (exprsVars es) (variations-unique a)
+variations-unique (bind es a)    =
+  unionℕ-unique (exprsVars es) (variations-unique a)
 
 universes-unique : ∀ {vs} → Unique vs → Unique (universes vs)
 universes-unique {vs} u = fresh vs ∷ UniqueP.map⁺ just-injective u
@@ -173,6 +175,7 @@ run-sites (guard c a) u r w with evalExpr u r c
 run-sites (scale v a) u r w = run-sites a u r _
 run-sites (put moments s e) u r w = here refl ∷ []
 run-sites (put counts k e)  u r w = tt ∷ []
+run-sites (bind es a) u r w = run-sites a u _ w
 run-sites (each {fs} c es a) u r w =
   AllP.concat⁺ (AllP.map⁺
     (All.universal (λ o → run-sites a u (innerRow {fs} o (bindRow (evalExprs u r es) r)) w)
@@ -187,6 +190,7 @@ sites-planned (guard c a) m = sites-planned a m
 sites-planned (scale v a) m = sites-planned a m
 sites-planned (put moments site e) (here refl) = here refl
 sites-planned (each c es a) m = sites-planned a m
+sites-planned (bind es a) m = sites-planned a m
 
 ------------------------------------------------------------------------
 -- The slots copied from nominal

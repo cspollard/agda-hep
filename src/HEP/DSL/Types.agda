@@ -224,6 +224,16 @@ bindRow : ∀ {vs Γ} → ORow vs → Row Γ → Row (vars vs ++ˡ Γ)
 bindRow {[]}    []      r = r
 bindRow {_ ∷ _} (x ∷ o) r = x ∷ bindRow o r
 
+-- A reference past bound values, which still reads what it read.
+past : ∀ {c Γ} vs → Ref Γ c → Ref (vars vs ++ˡ Γ) c
+past []       x = x
+past (_ ∷ vs) x = there (past vs x)
+
+lookup-past : ∀ {c Γ} vs (w : ORow vs) (r : Row Γ) (x : Ref Γ c)
+            → lookupRow (bindRow w r) (past vs x) ≡ lookupRow r x
+lookup-past []       []      r x = refl
+lookup-past (_ ∷ vs) (_ ∷ w) r x = lookup-past vs w r x
+
 -- Where a reference into the schema of such a body reads from: a field of the
 -- object, one of the bound values, or an event column (by name).
 innerCase : ∀ {X : Set} fs vs {Γ τ} → Ref (inner fs (vars vs ++ˡ Γ)) (val τ)

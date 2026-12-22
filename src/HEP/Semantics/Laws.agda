@@ -6,7 +6,7 @@
 module HEP.Semantics.Laws where
 
 open import Data.Bool.Base using (Bool; true; false; _∧_; not; if_then_else_)
-open import Data.List.Base using (List; []; _∷_; _++_)
+open import Data.List.Base using (List; []; _∷_; _++_; concatMap)
 open import Data.List.Properties using (++-assoc; ++-identityʳ)
 open import Data.List.Relation.Binary.Permutation.Propositional.Properties
   using (++-comm)
@@ -155,6 +155,23 @@ each-∥ : ∀ {fs vs} (c : Ref Γ (objs fs)) (es : Exprs Γ vs)
            {a b : Analysis (inner fs (vars vs ++ˡ Γ))}
        → each c es (a ∥ b) ≋ (each c es a ∥ each c es b)
 each-∥ c es = mk≋ λ ctx → concatMap-++-↭ _ _ (lookupRow (ctxRow ctx) c)
+
+------------------------------------------------------------------------
+-- Bindings
+------------------------------------------------------------------------
+
+bind-empty : ∀ {vs} (es : Exprs Γ vs) → bind es empty ≋ empty
+bind-empty es = exact λ _ → refl
+
+bind-∥ : ∀ {vs} (es : Exprs Γ vs) {a b} → bind es (a ∥ b) ≋ (bind es a ∥ bind es b)
+bind-∥ es = exact λ _ → refl
+
+-- The values of an `each` are a binding around it.
+each-bind : ∀ {fs vs} (c : Ref Γ (objs fs)) (es : Exprs Γ vs)
+              (a : Analysis (inner fs (vars vs ++ˡ Γ)))
+          → each c es a ≋ bind es (each (past vs c) done a)
+each-bind {vs = vs} c es a = exact λ ctx →
+  cong (concatMap _) (sym (lookup-past vs _ (ctxRow ctx) c))
 
 ------------------------------------------------------------------------
 -- Scale factors

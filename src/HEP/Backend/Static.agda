@@ -30,7 +30,7 @@ open import HEP.DSL.Types using (Axis; nBins; sameAxis; joinPath)
 open import HEP.DSL.Analysis
 open import HEP.DSL.Algebra using (AnalysisAlg; foldAnalysis)
 open import HEP.DSL.Variations using (unionℕ; variations)
-open import HEP.Core.Program using (Program; skip; _&_; guard; scale; put; each; moments; counts; histSites)
+open import HEP.Core.Program using (Program; skip; _&_; guard; scale; put; each; bind; moments; counts; histSites)
 open import HEP.Core.Elaborate using (elaborate)
 
 private
@@ -82,6 +82,7 @@ reapplied s (withSF k _ a) =
   (if elemℕ k s then k ∷ [] else []) ++ reapplied (k ∷ s) a
 reapplied s (hist1D _ _ _) = []
 reapplied s (each _ _ a)   = reapplied s a
+reapplied s (bind _ a)     = reapplied s a
 
 record StaticReport : Set where
   constructor mkReport
@@ -123,6 +124,7 @@ staticAlg = record
   ; onSF     = λ k _ r → addSF k r
   ; onHist1D = λ name x _ → mkReport ((name , x) ∷ []) [] [] false false
   ; onEach   = λ _ _ r → r
+  ; onLet    = λ _ r → r
   }
 
 -- The histograms of a program, one per path.
@@ -134,6 +136,7 @@ programHists (scale v a)          = programHists a
 programHists (put moments site e) = site ∷ []
 programHists (put counts k e)     = []
 programHists (each c es a)        = programHists a
+programHists (bind es a)          = programHists a
 
 nonNull : ∀ {A : Set} → List A → Bool
 nonNull []      = false

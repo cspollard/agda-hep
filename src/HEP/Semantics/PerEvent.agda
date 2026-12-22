@@ -294,6 +294,9 @@ private
   ∨-falseʳ : ∀ x {y} → x ∨ y ≡ false → y ≡ false
   ∨-falseʳ false q = q
 
+  not-false : ∀ x → not x ≡ false → x ≡ true
+  not-false true _ = refl
+
   -- Outside loops, an event fills `h` no more often than it passes leaves of `h`.
   fills-≤-leaves
     : ∀ h (a : Analysis Γ) ctx → loops h (ctxPath ctx) a ≡ false
@@ -322,6 +325,22 @@ private
   ... | false = z≤n
   fills-≤-leaves h (tally c) ctx _ = z≤n
   fills-≤-leaves h (withSF k w a) ctx q = fills-≤-leaves h a _ q
+  fills-≤-leaves h (bind es a) ctx q =
+    fits (leaves h p a)
+         (fills-≤-leaves h a ctx′ (∨-false (loops h p a) q))
+         (not-false (pairwise (leaves h p a)) (∨-falseʳ (loops h p a) q))
+    where
+      u = ctxVar ctx
+      r = ctxRow ctx
+      p = ctxPath ctx
+      r′ = bindRow (evalExprs u r es) r
+      ctx′ = mkCtx r′ p (ctxWeight ctx) u
+
+      -- The leaves of the body exclude each other, so it fills `h` once at most.
+      fits : ∀ css {n} → n ≤ passing u r′ css → pairwise css ≡ true
+           → n ≤ passing u r (if null css then [] else [] ∷ [])
+      fits []         le _  = le
+      fits (cs ∷ css) le pw = ℕP.≤-trans le (pairwise-once u r′ (cs ∷ css) pw)
   fills-≤-leaves h (hist1D n x e) ctx _ with sameHist (joinPath (ctxPath ctx) n) h
   ... | true  = s≤s z≤n
   ... | false = z≤n
@@ -383,6 +402,8 @@ private
   unfilled-leaves h p (withSF k w a) q = unfilled-leaves h p a q
   unfilled-leaves h p (hist1D n x e) q rewrite q = refl
   unfilled-leaves h p (each c es a)  _ = refl
+  unfilled-leaves h p (bind es a)    q =
+    cong (λ l → if null l then [] else [] ∷ []) (unfilled-leaves h p a q)
 
   unfilled-loops : ∀ h p (a : Analysis Γ) → fills h p a ≡ false → loops h p a ≡ false
   unfilled-loops h p empty          _ = refl
@@ -395,6 +416,9 @@ private
   unfilled-loops h p (withSF k w a) q = unfilled-loops h p a q
   unfilled-loops h p (hist1D n x e) _ = refl
   unfilled-loops h p (each c es a)  q = q
+  unfilled-loops h p (bind es a)    q =
+    cong₂ _∨_ (unfilled-loops h p a q)
+              (cong (λ l → not (pairwise l)) (unfilled-leaves h p a q))
 
   -- A histogram something fills is listed.
   Listed : String → List String → Set
@@ -415,6 +439,7 @@ private
   filled-listed h p (withSF k w a) q = filled-listed h p a q
   filled-listed h p (hist1D n x e) q = here (sym (same⇒≡ (joinPath p n) h q))
   filled-listed h p (each c es a)  q = filled-listed h p a q
+  filled-listed h p (bind es a)    q = filled-listed h p a q
 
   listed-passes : ∀ (ok : String → Bool) {h} l → Listed h l
                 → filterᵇ (λ x → not (ok x)) l ≡ [] → ok h ≡ true

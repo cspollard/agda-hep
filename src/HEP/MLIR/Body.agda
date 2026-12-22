@@ -92,14 +92,29 @@ projStep []       it r         = proj r ∘ π₂
 projStep (_ ∷ st) it here      = π₁ ∘ π₁
 projStep (_ ∷ st) it (there r) = projStep st it r ∘ ⟨ π₂ ∘ π₁ , π₂ ⟩
 
--- What the items of object `j` of event `i` read.
-itemLoad : ∀ fs Γ (coll : String) {τ} → Ref (inner fs Γ) (val τ) → (IDX ×ₒ IDX) ⇒ ValObj one τ
-itemLoad fs Γ coll {τ} r =
-  if ofObject fs r then loadObj τ coll (refName r) ∘ π₂
-  else loadCol one τ (refName r) ∘ π₁
+-- A column read for one object: a field of the object, a value bound ahead of
+-- the event columns, or an event column. `ix`, `jx` and `bx` say where the
+-- event index, the object index and the bound values are.
+innerLoad : ∀ {A} fs Γ vs (coll : String) (ix jx : A ⇒ IDX) (bx : A ⇒ TupObj vs)
+              {τ} → Ref (inner fs (vars vs ++ˡ Γ)) (val τ) → A ⇒ ValObj one τ
+innerLoad fs Γ vs coll ix jx bx {τ} r =
+  innerCase fs vs r
+    (λ f → loadObj τ coll f ∘ jx)
+    (λ b → proj b ∘ bx)
+    (λ x → loadCol one τ x ∘ ix)
 
-lowerItems : ∀ fs Γ (coll : String) {it} → Exprs (inner fs Γ) it → (IDX ×ₒ IDX) ⇒ TupObj it
-lowerItems fs Γ coll = Lower.lowerTup (itemLoad fs Γ coll) (noColls fs)
+-- What the items of a fold read: the event and object indices, and the bound
+-- values.
+ItemDom : Fields → Obj
+ItemDom ws = (IDX ×ₒ IDX) ×ₒ TupObj ws
+
+itemLoad : ∀ fs Γ ws (coll : String) {τ} → Ref (inner fs (vars ws ++ˡ Γ)) (val τ)
+         → ItemDom ws ⇒ ValObj one τ
+itemLoad fs Γ ws coll = innerLoad fs Γ ws coll (π₁ ∘ π₁) (π₂ ∘ π₁) π₂
+
+lowerItems : ∀ fs Γ ws (coll : String) {it}
+           → Exprs (inner fs (vars ws ++ˡ Γ)) it → ItemDom ws ⇒ TupObj it
+lowerItems fs Γ ws coll = Lower.lowerTup (itemLoad fs Γ ws coll) (noColls fs)
 
 lowerStart : ∀ {st} → Exprs [] st → 𝟙 ⇒ TupObj st
 lowerStart = Lower.lowerTup (λ ()) (λ ())
@@ -110,12 +125,13 @@ lowerResult st = Lower.lowerOne proj (noCollsV st)
 lowerStep : ∀ st it → Exprs (vars (st ++ˡ it)) st → (TupObj st ×ₒ TupObj it) ⇒ TupObj st
 lowerStep st it = Lower.lowerTup (projStep st it) (noCollsV (st ++ˡ it))
 
--- One turn of the loop: the indices and the old state, to the new state.
-lowerTurn : ∀ fs Γ (coll : String) {it st}
-          → Exprs (inner fs Γ) it → Exprs (vars (st ++ˡ it)) st
-          → ((IDX ×ₒ IDX) ×ₒ TupObj st) ⇒ TupObj st
-lowerTurn fs Γ coll {it} {st} items step =
-  lowerStep st it step ∘ ⟨ π₂ , lowerItems fs Γ coll items ∘ π₁ ⟩
+-- One turn of the loop: the indices, the bound values and the old state, to
+-- the new state.
+lowerTurn : ∀ fs Γ ws (coll : String) {it st}
+          → Exprs (inner fs (vars ws ++ˡ Γ)) it → Exprs (vars (st ++ˡ it)) st
+          → (ItemDom ws ×ₒ TupObj st) ⇒ TupObj st
+lowerTurn fs Γ ws coll {it} {st} items step =
+  lowerStep st it step ∘ ⟨ π₂ , lowerItems fs Γ ws coll items ∘ π₁ ⟩
 
 ------------------------------------------------------------------------
 -- The body of an `each`
@@ -126,23 +142,62 @@ lowerTurn fs Γ coll {it} {st} items step =
 BodyDom : Fields → Obj
 BodyDom vs = ((IDX ×ₒ IDX) ×ₒ (MaskObj one ×ₒ NumObj one)) ×ₒ TupObj vs
 
--- A column of the body: a field of the object, a value computed for the
--- event, or an event column.
+-- A column of the body.
 eachLoad : ∀ fs Γ vs (coll : String) {τ} → Ref (inner fs (vars vs ++ˡ Γ)) (val τ)
          → BodyDom vs ⇒ ValObj one τ
-eachLoad fs Γ vs coll {τ} r =
-  innerCase fs vs r
-    (λ f → loadObj τ coll f ∘ π₂ ∘ π₁ ∘ π₁)
-    (λ b → proj b ∘ π₂)
-    (λ x → loadCol one τ x ∘ π₁ ∘ π₁ ∘ π₁)
+eachLoad fs Γ vs coll =
+  innerLoad fs Γ vs coll (π₁ ∘ π₁ ∘ π₁) (π₂ ∘ π₁ ∘ π₁) π₂
+
+-- The scope of the body: a term reads its columns from `A`, and there are no
+-- collections.
+record BodySc (Γ : Schema) (A : Obj) : Set where
+  field
+    load : ∀ {τ} → Ref Γ (val τ) → A ⇒ ValObj one τ
+    flat : ∀ {gs} → Ref Γ (objs gs) → ⊥
+
+open BodySc
+
+private
+  variable
+    A : Obj
+
+-- Read the bound values ahead of the columns already there.
+boundLoad : ∀ {Γ} us (get : ∀ {τ} → Ref (vars us) (val τ) → A ⇒ ValObj one τ)
+          → (∀ {τ} → Ref Γ (val τ) → A ⇒ ValObj one τ)
+          → ∀ {τ} → Ref (vars us ++ˡ Γ) (val τ) → A ⇒ ValObj one τ
+boundLoad []       get load r         = load r
+boundLoad (_ ∷ us) get load here      = get here
+boundLoad (_ ∷ us) get load (there r) = boundLoad us (λ b → get (there b)) load r
+
+private
+  noBound : ∀ {Γ} us → (∀ {gs} → Ref Γ (objs gs) → ⊥)
+          → ∀ {gs} → Ref (vars us ++ˡ Γ) (objs gs) → ⊥
+  noBound []       flat r         = flat r
+  noBound (_ ∷ us) flat (there r) = noBound us flat r
+
+extendBody : ∀ {Γ} vs → BodySc Γ A → BodySc (vars vs ++ˡ Γ) (A ×ₒ TupObj vs)
+extendBody vs σ = record
+  { load = boundLoad vs (λ b → proj b ∘ π₂) (λ r → load σ r ∘ π₁)
+  ; flat = noBound vs (flat σ)
+  }
+
+-- Bodies hold no loops of their own.
+bodyScope : (p : Plan) (n : ℕ) (s : Scratch) → Scope one p n s
+bodyScope p n s = record
+  { Cols   = BodySc
+  ; lower  = λ σ u e → Lower.lowerOne (load σ) (flat σ) (resolve u e)
+  ; loop   = λ σ c _ _ _ → ⊥-elim (flat σ c)
+  ; extend = extendBody
+  }
+
+rootBody : ∀ fs Γ vs (coll : String) → BodySc (inner fs (vars vs ++ˡ Γ)) (BodyDom vs)
+rootBody fs Γ vs coll = record { load = eachLoad fs Γ vs coll ; flat = noColls fs }
 
 lowerBody : (p : Plan) (n : ℕ) (s : Scratch) → ((s : Summary) → Site s → Universe → Bool)
           → Universe → (coll : String) → ∀ fs Γ vs
           → Program (inner fs (vars vs ++ˡ Γ)) → KernelFn p n s (BodyDom vs)
 lowerBody p n s needed u coll fs Γ vs body =
-  lowerIn one p n s needed
-    (λ u′ e → Lower.lowerOne (eachLoad fs Γ vs coll) (noColls fs) (resolve u′ e))
-    (λ c _ _ _ → ⊥-elim (noColls fs c))
+  lowerIn needed (bodyScope p n s) (rootBody fs Γ vs coll)
     body (mkKCtx u (π₁ ∘ π₂ ∘ π₁) (π₂ ∘ π₂ ∘ π₁))
 
 ------------------------------------------------------------------------
@@ -152,7 +207,7 @@ lowerBody p n s needed u coll fs Γ vs body =
 private
   -- Bodies hold no loops of their own.
   printBody : PrintGen ΣHEP
-  printBody = printWith (λ _ _ _ _ _ _ _ _ _ _ → [])
+  printBody = printWith (λ _ _ _ _ _ _ _ _ _ _ _ _ → [])
                         (λ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ → [])
 
   open Emit printBody using (printBlockWith)
@@ -203,16 +258,38 @@ private
     ∷ (r ++ "_hi = arith.index_cast " ++ r ++ "_o1 : i64 to index")
     ∷ []
 
+  namesFrom : (fs : Fields) → List String → Names (TupObj fs)
+  namesFrom []       _        = ⟨⟩
+  namesFrom (_ ∷ fs) []       = (‵ "") , namesFrom fs []
+  namesFrom (_ ∷ fs) (x ∷ xs) = (‵ x) , namesFrom fs xs
+
+  -- Lane `k` of each vector of event values, named `r_ev0`, `r_ev1`, ….
+  extractAll : (r k : String) (B : ℕ) → Fields → List String → ℕ → List String
+  extractAll r k B ((_ , τ) ∷ fs) (x ∷ xs) j =
+    (r ++ "_ev" ++ show j ++ " = vector.extract " ++ x ++ "[" ++ k ++ "] : " ++ typeStr τ
+       ++ " from " ++ vecStr τ)
+    ∷ extractAll r k B fs xs (suc j)
+    where
+      vecStr : BTy → String
+      vecStr num  = numStr (batch B)
+      vecStr bool = maskStr (batch B)
+  extractAll r k B _ _ _ = []
+
+  extracted : (r : String) → List String → ℕ → List String
+  extracted r []       j = []
+  extracted r (_ ∷ xs) j = (r ++ "_ev" ++ show j) ∷ extracted r xs (suc j)
+
   -- `r` = `result` of the fold over the objects of the event at `i`. The loop's
   -- results are read by the result's block; `r` then copies its value.
-  laneLoop : String → (fs : Fields) (Γ : Schema) {it st : Fields} {τ : BTy}
-           → Exprs (inner fs Γ) it → Exprs [] st
+  laneLoop : String → (fs : Fields) (Γ : Schema) (ws : Fields) {it st : Fields} {τ : BTy}
+           → Exprs (inner fs (vars ws ++ˡ Γ)) it → Exprs [] st
            → Exprs (vars (st ++ˡ it)) st → Expr (vars st) τ
-           → (r i : String) → List String
-  laneLoop coll fs Γ {st = st} {τ = τ} items start step result r i
+           → List String → (r i : String) → List String
+  laneLoop coll fs Γ ws {st = st} {τ = τ} items start step result bound r i
     with printBlockWith (r ++ "_z") (cseC (emit (lowerStart start))) (ext ε ⟨⟩) 0
-       | printBlockWith (r ++ "_e") (cseC (emit (lowerTurn fs Γ coll items step)))
-                        (ext ε ((‵ i , ‵ (r ++ "_j")) , stateNames (r ++ "_acc") st 0)) 0
+       | printBlockWith (r ++ "_e") (cseC (emit (lowerTurn fs Γ ws coll items step)))
+                        (ext ε (((‵ i , ‵ (r ++ "_j")) , namesFrom ws bound)
+                                , stateNames (r ++ "_acc") st 0)) 0
        | printBlockWith (r ++ "_d") (cseC (emit (lowerResult st result)))
                         (ext ε (stateNames (r ++ "_s") st 0)) 0
   ... | startLines , z | lines , next | resultLines , ‵ x =
@@ -230,10 +307,11 @@ private
         ∷ []
 
   -- A batch runs one loop per lane: events own different numbers of objects.
+  -- Each lane takes its own bound values out of the vectors.
   loopLines : LoopPrinter
-  loopLines one       coll fs Γ items start step result r i =
-    laneLoop coll fs Γ items start step result r i
-  loopLines (batch B) coll fs Γ {τ = τ} items start step result r i =
+  loopLines one       coll fs Γ ws items start step result bound r i =
+    laneLoop coll fs Γ ws items start step result bound r i
+  loopLines (batch B) coll fs Γ ws {τ = τ} items start step result bound r i =
       (r ++ "_B = arith.constant " ++ show B ++ " : index")
     ∷ (r ++ "_base = arith.muli " ++ i ++ ", " ++ r ++ "_B : index")
     ∷ (r ++ "_a0 = arith.constant dense<" ++ zeroStr τ ++ "> : " ++ vecStr τ)
@@ -253,17 +331,14 @@ private
             to = if suc l ≡ᵇ B then r else r ++ "_a" ++ show (suc l)
         in (r ++ "_l" ++ n ++ " = arith.constant " ++ n ++ " : index")
            ∷ (r ++ "_i" ++ n ++ "x = arith.addi " ++ r ++ "_base, " ++ r ++ "_l" ++ n ++ " : index")
-           ∷ laneLoop coll fs Γ items start step result (r ++ "_v" ++ n) (r ++ "_i" ++ n ++ "x")
+           ∷ extractAll (r ++ "_v" ++ n) n B ws bound 0
+           ++ˡ laneLoop coll fs Γ ws items start step result (extracted (r ++ "_v" ++ n) bound 0)
+                 (r ++ "_v" ++ n) (r ++ "_i" ++ n ++ "x")
            ++ˡ (to ++ " = vector.insert " ++ r ++ "_v" ++ n ++ ", " ++ r ++ "_a" ++ n
                   ++ " [" ++ n ++ "] : " ++ typeStr τ ++ " into " ++ vecStr τ)
              ∷ []
 
 private
-  namesFrom : (fs : Fields) → List String → Names (TupObj fs)
-  namesFrom []       _        = ⟨⟩
-  namesFrom (_ ∷ fs) []       = (‵ "") , namesFrom fs []
-  namesFrom (_ ∷ fs) (x ∷ xs) = (‵ x) , namesFrom fs xs
-
   -- The scratch, by the names of its tensors, and their types.
   scratchNames : ∀ p s → List String → Names (ScratchObj p s)
   scratchNames p none           _            = ⟨⟩
@@ -309,22 +384,6 @@ private
              ++ " : " ++ hty ++ ", " ++ cty ++ also (scratchTypes p s))
         ∷ "}"
         ∷ []
-
-  -- Lane `k` of each vector of event values, named `r_ev0`, `r_ev1`, ….
-  extractAll : (r k : String) (B : ℕ) → Fields → List String → ℕ → List String
-  extractAll r k B ((_ , τ) ∷ fs) (x ∷ xs) j =
-    (r ++ "_ev" ++ show j ++ " = vector.extract " ++ x ++ "[" ++ k ++ "] : " ++ typeStr τ
-       ++ " from " ++ vecStr τ)
-    ∷ extractAll r k B fs xs (suc j)
-    where
-      vecStr : BTy → String
-      vecStr num  = numStr (batch B)
-      vecStr bool = maskStr (batch B)
-  extractAll r k B _ _ _ = []
-
-  extracted : (r : String) → List String → ℕ → List String
-  extracted r []       j = []
-  extracted r (_ ∷ xs) j = (r ++ "_ev" ++ show j) ∷ extracted r xs (suc j)
 
   -- A batch runs one loop per lane, one after another.
   eachLines : EachPrinter

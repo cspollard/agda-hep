@@ -208,13 +208,14 @@ data ΣHEP : Sig where
   loadObjNum  : String → String → ΣHEP IDX F64
   loadObjMask : String → String → ΣHEP IDX I1
   -- The fold over the objects each event owns, by a loop: collection, items,
-  -- start, step and the result read from the final state. The index is the event (or chunk)
-  -- index. `varied` has been decided already.
-  foldOver    : (w : Width) → String → (fs : Fields) (Γ : Schema)
+  -- start, step and the result read from the final state. It gets the event (or
+  -- chunk) index and the values bound ahead of the columns, `ws`, which the
+  -- items may read. `varied` has been decided already.
+  foldOver    : (w : Width) → String → (fs : Fields) (Γ : Schema) (ws : Fields)
                 {it st : Fields} {τ : BTy}
-              → Exprs (inner fs Γ) it → Exprs [] st
+              → Exprs (inner fs (vars ws ++ˡ Γ)) it → Exprs [] st
               → Exprs (vars (st ++ˡ it)) st → Expr (vars st) τ
-              → ΣHEP IDX (ValObj w τ)
+              → ΣHEP (IDX × TupObjAt w ws) (ValObj w τ)
   -- A program run once per object of a collection, by a loop, adding into
   -- both outputs. It gets the event (or chunk) index, the stamp and lane of the
   -- scratch and, per lane, whether
@@ -489,11 +490,11 @@ private
 -- parameter because the body is lowered and printed with this same printer
 -- (`HEP.MLIR.Body`).
 LoopPrinter : Set
-LoopPrinter = (w : Width) → String → (fs : Fields) (Γ : Schema)
+LoopPrinter = (w : Width) → String → (fs : Fields) (Γ : Schema) (ws : Fields)
               {it st : Fields} {τ : BTy}
-            → Exprs (inner fs Γ) it → Exprs [] st
+            → Exprs (inner fs (vars ws ++ˡ Γ)) it → Exprs [] st
             → Exprs (vars (st ++ˡ it)) st → Expr (vars st) τ
-            → (r i : String) → List String
+            → List String → (r i : String) → List String
 
 -- Prints the loop of one `eachObj`, given the names of its inputs and results;
 -- those of the scratch come as lists, which are empty if there is none.
@@ -532,8 +533,8 @@ printWith loop each (loadMask w name) (‵ i) (‵ r) = loadBool w r (column nam
 printWith loop each (loadWeight w)    (‵ i) (‵ r) = loadF64 w r "%weight" i
 printWith loop each (loadObjNum c f)  (‵ j) (‵ r) = loadF64 one r (objColumn c f) j
 printWith loop each (loadObjMask c f) (‵ j) (‵ r) = loadBool one r (objColumn c f) j
-printWith loop each (foldOver w c fs Γ items start step out) (‵ i) (‵ r) =
-  loop w c fs Γ items start step out r i
+printWith loop each (foldOver w c fs Γ ws items start step out) (‵ i , bound) (‵ r) =
+  loop w c fs Γ ws items start step out (names bound) r i
 printWith loop each (eachObj w p n s needed u c fs Γ vs body)
                     (((‵ h , ‵ cf) , scr) , (‵ i , (‵ t , ‵ l)) , ‵ m , ‵ x , bound)
                     ((‵ hr , ‵ cr) , scr′) =
@@ -631,16 +632,16 @@ eqHEP (loadObjNum c f) (loadObjNum d g) with c StrP.≟ d | f StrP.≟ g
 eqHEP (loadObjMask c f) (loadObjMask d g) with c StrP.≟ d | f StrP.≟ g
 ... | yes refl | yes refl = just refl
 ... | _        | _        = nothing
-eqHEP (foldOver v c fs Γ {τ = σ} i z k o) (foldOver w d gs Δ {τ = τ} j y l p)
-  with v ≟ʷ w | c StrP.≟ d | fs ≟ᶠˢ gs | Γ ≟ˢ Δ | σ ≟ᵇᵗ τ
-... | just refl | yes refl | yes refl | yes refl | yes refl with i ≟ᴱˢ j
+eqHEP (foldOver v c fs Γ us {τ = σ} i z k o) (foldOver w d gs Δ vs {τ = τ} j y l p)
+  with v ≟ʷ w | c StrP.≟ d | fs ≟ᶠˢ gs | Γ ≟ˢ Δ | us ≟ᶠˢ vs | σ ≟ᵇᵗ τ
+... | just refl | yes refl | yes refl | yes refl | yes refl | yes refl with i ≟ᴱˢ j
 ...   | nothing   = nothing
 ...   | just refl with z ≟ᴱˢ y
 ...     | nothing   = nothing
 ...     | just refl with k ≟ᵗ l | o ≟ᴱ p
 ...       | just refl | just refl = just refl
 ...       | _         | _         = nothing
-eqHEP (foldOver v c fs Γ i z k o) (foldOver w d gs Δ j y l p) | _ | _ | _ | _ | _ = nothing
+eqHEP (foldOver v c fs Γ us i z k o) (foldOver w d gs Δ vs j y l p) | _ | _ | _ | _ | _ | _ = nothing
 eqHEP (binIndex x) (binIndex y) with x ≟ˣ y
 ... | just refl = just refl
 ... | nothing   = nothing

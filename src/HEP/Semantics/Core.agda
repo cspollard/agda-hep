@@ -90,6 +90,7 @@ core-fills (guard c a) p n r w u with evalExpr u r c
 core-fills (tally c) p n r w u = refl
 core-fills (withSF k v a) p n r w u = core-fills a p n r (w * evalExpr u r v) u
 core-fills (hist1D h x e) p n r w u = refl
+core-fills (bind es a) p n r w u = core-fills a p n (bindRow (evalExprs u r es) r) w u
 core-fills (each {fs} c es a) p n r w u = over (lookupRow r c)
   where
     r′ = bindRow (evalExprs u r es) r
@@ -213,6 +214,7 @@ private
   unreached (tally c) p r w u = refl ∷ []
   unreached (withSF k v a) p r w u = unreached a p r (w * evalExpr u r v) u
   unreached (hist1D h x e) p r w u = []
+  unreached (bind es a) p r w u = unreached a p (bindRow (evalExprs u r es) r) w u
   unreached (each {fs} c es a) p r w u =
     over (lookupRow r c) _ (unreached a p (innerRow {fs} zeroObj r′) w u)
     where
@@ -299,6 +301,7 @@ core-rows (guard c a) p n r w u k =
 core-rows (tally c) p n r w u k = at-cut n k u p (showExpr c) w (evalExpr u r c)
 core-rows (withSF x v a) p n r w u k = core-rows a p n r (w * evalExpr u r v) u k
 core-rows (hist1D h x e) p n r w u k = sym (rowAt-[] n k)
+core-rows (bind es a) p n r w u k = core-rows a p n (bindRow (evalExprs u r es) r) w u k
 core-rows (each {fs} c es a) p n r w u k =
   sym (trans (over (lookupRow r c) start (sites-length a p r₀ w u false))
         (trans (cong (_∙ cutState k (concatMap emit (lookupRow r c)))

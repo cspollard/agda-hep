@@ -7,6 +7,7 @@
 --   * `rename-eval`: expressions have the same value, in every universe;
 --   * `rename-fills`: the fills of an analysis are the same, in the same order;
 --     hence `rename-evalStream` and `rename-binState`;
+--   * `run-rename`: a core program emits the same;
 --   * `rename-rows`: the cutflow counts are the same, row by row, on events and
 --     streams (`rename-rows-stream`). The printed name of a cut may differ. The
 --     entries are equal if the renaming keeps names (`rename-cutflow`).
@@ -41,7 +42,10 @@ open import HEP.DSL.Variations using (Universe; universes; variations)
 open import HEP.Backend.Eval
 open import HEP.Backend.Cutflow
 open import HEP.Core.Algebra using (cata; cata-cong)
-open import HEP.Core.Program using (binState; runEvents; histState; endBin; run)
+open import HEP.Core.Program
+  using (binState; runEvents; histState; endBin; run; Program; skip; _&_; guard; scale;
+         put; each; bind; moments; counts)
+open import HEP.Core.Rename
 open import HEP.Core.Elaborate using (elaborate)
 open import HEP.Core.Reducer using (Reducer; momentsR)
 open import HEP.Semantics
@@ -182,6 +186,41 @@ renames-eval u ρ r r′ q (n ≔ e ⨾ es) =
   cong₂ _∷_ (rename-eval u ρ r r′ q e) (renames-eval u ρ r r′ q es)
 
 ------------------------------------------------------------------------
+-- Core programs
+------------------------------------------------------------------------
+
+run-rename : ∀ u (ρ : Ren Γ Δ) r r′ → Reads ρ r r′ → (w : ℚ) (a : Program Δ)
+           → run u r w (renameᵖ ρ a) ≡ run u r′ w a
+run-rename u ρ r r′ q w skip    = refl
+run-rename u ρ r r′ q w (a & b) =
+  cong₂ _++_ (run-rename u ρ r r′ q w a) (run-rename u ρ r r′ q w b)
+run-rename u ρ r r′ q w (guard c a) =
+  cong₂ (λ b l → if b then l else [])
+        (rename-eval u ρ r r′ q c) (run-rename u ρ r r′ q w a)
+run-rename u ρ r r′ q w (scale v a) =
+  trans (cong (λ x → run u r (w * x) (renameᵖ ρ a)) (rename-eval u ρ r r′ q v))
+        (run-rename u ρ r r′ q (w * evalExpr u r′ v) a)
+run-rename u ρ r r′ q w (put moments site e) rewrite rename-eval u ρ r r′ q e = refl
+run-rename u ρ r r′ q w (put counts k e)     rewrite rename-eval u ρ r r′ q e = refl
+run-rename u ρ r r′ q w (bind {vs} es a) =
+  trans (cong (λ v → run u (bindRow v r) w (renameᵖ (underʳ vs ρ) a))
+              (renames-eval u ρ r r′ q es))
+        (run-rename u (underʳ vs ρ) _ _
+           (under-reads vs ρ r r′ q (evalExprs u r′ es)) w a)
+run-rename u ρ r r′ q w (each {fs} {vs} c es a) =
+  trans (cong (concatMap _) (q c))
+        (concatMap-cong
+          (λ o → trans
+             (cong (λ v → run u (innerRow o (bindRow v r)) w
+                            (renameᵖ (innerʳ fs (underʳ vs ρ)) a))
+                   (renames-eval u ρ r r′ q es))
+             (run-rename u (innerʳ fs (underʳ vs ρ)) _ _
+                (inner-reads fs (underʳ vs ρ) _ _
+                   (under-reads vs ρ r r′ q (evalExprs u r′ es)) o)
+                w a))
+          (lookupRow r′ c))
+
+------------------------------------------------------------------------
 -- Fills
 ------------------------------------------------------------------------
 
@@ -203,6 +242,11 @@ rename-fills ρ r r′ q (withSF k v a) p w u =
         (rename-fills ρ r r′ q a p (w * evalExpr u r′ v) u)
 rename-fills ρ r r′ q (hist1D n x e) p w u =
   cong (λ v → mkFill (joinPath p n) u x v w ∷ []) (rename-eval u ρ r r′ q e)
+rename-fills ρ r r′ q (bind {vs} es a) p w u =
+  trans (cong (λ v → ⟦ renameᵃ (underʳ vs ρ) a ⟧ (mkCtx (bindRow v r) p w u))
+              (renames-eval u ρ r r′ q es))
+        (rename-fills (underʳ vs ρ) _ _
+           (under-reads vs ρ r r′ q (evalExprs u r′ es)) a p w u)
 rename-fills ρ r r′ q (each {fs} {vs} c es a) p w u =
   trans (cong (concatMap _) (q c))
         (concatMap-cong
@@ -362,6 +406,13 @@ private
                   (rename-eval u ρ r r′ q v))
             (go ρ h r r′ q a p (w * evalExpr u r′ v) u b)
     go ρ h r r′ q (hist1D n x e) p w u b = refl
+    go ρ h r r′ q (bind {vs} es a) p w u b =
+      trans (cong (λ v → map (relabel f)
+                           (cutflow (renameᵃ (underʳ vs ρ) a)
+                              (mkCutCtx (bindRow v r) p w u b)))
+                  (renames-eval u ρ r r′ q es))
+            (go (underʳ vs ρ) (P-under vs {ρ} h) _ _
+                (under-reads vs ρ r r′ q (evalExprs u r′ es)) a p w u b)
     go {Γ} ρ h r r′ q (each {fs} {vs} c es a) p w u b =
       trans (cong (λ os → map (relabel f)
                             (foldl (λ t o → zipWith mergeCutEntry t (left o b))

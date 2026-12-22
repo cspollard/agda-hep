@@ -124,6 +124,9 @@ evalAlg = record
                                                         (ctxRow ctx)))
                               (ctxPath ctx) (ctxWeight ctx) (ctxVar ctx)))
                            (lookupRow (ctxRow ctx) c)
+  ; onLet    = λ es body ctx →
+                 body (mkCtx (bindRow (evalExprs (ctxVar ctx) (ctxRow ctx) es) (ctxRow ctx))
+                             (ctxPath ctx) (ctxWeight ctx) (ctxVar ctx))
   }
 
 -- Evaluate over a single event, once per universe in `universes vs`. Every

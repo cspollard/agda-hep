@@ -22,6 +22,7 @@ import HEP.Core.Elaborate
 import HEP.Core.Program
 import HEP.Core.Ragged
 import HEP.Core.Reducer
+import HEP.Core.Rename
 import HEP.Core.Resolve
 import HEP.DSL.Algebra
 import HEP.DSL.Analysis
@@ -71,6 +72,7 @@ import HEP.Semantics.Laws
 import HEP.Semantics.PerEvent
 import HEP.Semantics.Rename
 import HEP.Semantics.Step
+import HEP.Semantics.Transport
 import HEP.Stats.Model
 import HEP.Transform.Optimize
 import HEP.Transform.Rewrite

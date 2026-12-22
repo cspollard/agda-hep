@@ -51,6 +51,7 @@ showAlg = record
                    ++ showExpr e ++ "\n"
   ; onEach   = λ c es a i →
                  block i ("each " ++ refName c ++ bound es) (a (deeper i))
+  ; onLet    = λ es a i → block i ("let " ++ foldExprs showExprAlg es) (a (deeper i))
   }
   where
     bound : ∀ {Γ vs} → Exprs Γ vs → String

@@ -4,14 +4,17 @@
 -- the design of §2, built only from its combinators.
 --
 --   * A step is a Kleisli arrow of `P X = V → ℚ × (1 + X)` (`Sim` of
---     `HEP.Category.Effect`): `where′` and `weigh′`.
+--     `HEP.Category.Effect`): `where′`, `weigh′`, and the pure `let′` (`bind`)
+--     and `arrow′` (`arr`).
 --   * An observation is a function of one event, `P (Row Γ) → V → Y`, into any
 --     commutative monoid `Y`. The two leaves (what a histogram and a cutflow row
 --     do) are parameters.
 --   * `translate-local`: the observation at `u` depends only on the input at `u`
 --     (law A, so it respects `≈`).
 --   * `meaning`, `meaning-⨾`, `meaning-via`: a counted step of `HEP.DSL.Step`
---     means a pair of what it records and an arrow (§2.6).
+--     means a pair of what it records and an arrow (§2.6). For arrows between
+--     schemas the leaves must not see a renaming: `translate-rename`, in
+--     `Transport`, is precomposition with `pull`.
 --   * `translate-hom`: a monoid homomorphism may be applied to the leaves.
 --
 -- That the instances agree with the reference evaluator, the reference cutflow
@@ -23,7 +26,7 @@ open import Data.Bool.Base using (Bool; true; false; if_then_else_)
 open import Data.List.Base using (List; []; _∷_; foldr; length)
   renaming (_++_ to _++ˡ_)
 open import Data.List.Properties using (length-++)
-open import Data.Maybe.Base using (Maybe; just; nothing)
+open import Data.Maybe.Base as Maybe using (Maybe; just; nothing)
 open import Data.Nat.Base using (ℕ; _+_)
 import Data.Nat.Properties as ℕP
 open import Data.Product.Base using (_×_; _,_; proj₁; proj₂)
@@ -36,13 +39,18 @@ open import Relation.Binary.PropositionalEquality
   using (_≡_; refl; sym; trans; cong; cong₂)
 
 open import HEP.DSL.Types
-open import HEP.DSL.Analysis
+open import HEP.DSL.Analysis renaming (bind to letᵃ)
+open import HEP.DSL.Rename
+open import HEP.DSL.Arrow
 open import HEP.DSL.Algebra using (AnalysisAlg; foldAnalysis)
 open import HEP.DSL.Step
 open import HEP.DSL.Variations using (Universe)
 open import HEP.Backend.Eval using (evalExpr; evalExprs)
 open import HEP.Backend.Cutflow using (cutSites)
 open import HEP.Category.Effect using (Effect; Sim; module Steps)
+open import HEP.Semantics.Arrow using (⟦_⟧⇒; arrow-pull)
+open import HEP.Semantics.Rename
+  using (pull; pull-reads; reads-pull; rename-eval; renames-eval; inner-reads; under-reads)
 
 private variable
   Γ Δ Θ : Schema
@@ -66,6 +74,17 @@ where′ c r u = 1ℚ , (if evalExpr u r c then just r else nothing)
 
 weigh′ : Expr Γ num → Arrow Γ Γ
 weigh′ w r u = evalExpr u r w , just r
+
+-- Binding scalar values, and an arrow between schemas: both pure.
+let′ : ∀ {vs} → Exprs Γ vs → Arrow Γ (vars vs ++ˡ Γ)
+let′ es r u = 1ℚ , just (bindRow (evalExprs u r es) r)
+
+arrow′ : Γ ⇒ Δ → Arrow Γ Δ
+arrow′ f r u = 1ℚ , just (⟦ f ⟧⇒ u r)
+
+-- Reading a row through a renaming.
+pulled : Ren Γ Δ → Arrow Γ Δ
+pulled ρ r u = 1ℚ , just (pull ρ r)
 
 -- The input with weight `w` and the same content in every universe.
 point : {X : Set} → ℚ → Maybe X → P X
@@ -91,9 +110,64 @@ where-at c {m} u {w} {r} q =
   trans (bind-local (where′ c) {m = m} {m′ = point w (just r)} u q)
         (cong (_, (if evalExpr u r c then just r else nothing)) (ℚP.*-identityʳ w))
 
+let-at : ∀ {vs} (es : Exprs Γ vs) {m : P (Row Γ)} → ∀ u {w r} → m u ≡ (w , just r)
+       → bind (let′ es) m u ≡ (w , just (bindRow (evalExprs u r es) r))
+let-at es {m} u {w} {r} q =
+  trans (bind-local (let′ es) {m = m} {m′ = point w (just r)} u q)
+        (cong (_, just (bindRow (evalExprs u r es) r)) (ℚP.*-identityʳ w))
+
 weigh-at : (v : Expr Γ num) {m : P (Row Γ)} → ∀ u {w r} → m u ≡ (w , just r)
          → bind (weigh′ v) m u ≡ (w * evalExpr u r v , just r)
 weigh-at v {m} u {w} {r} q = bind-local (weigh′ v) {m = m} {m′ = point w (just r)} u q
+
+bind-pulled : (ρ : Ren Γ Δ) (m : P (Row Γ)) → ∀ u
+            → bind (pulled ρ) m u ≡ (proj₁ (m u) , Maybe.map (pull ρ) (proj₂ (m u)))
+bind-pulled ρ m u = go (proj₁ (m u)) (proj₂ (m u))
+  where
+    go : ∀ w x → (w * proj₁ (ext (pulled ρ) x u) , proj₂ (ext (pulled ρ) x u))
+                 ≡ (w , Maybe.map (pull ρ) x)
+    go w nothing  = cong (_, nothing) (ℚP.*-identityʳ w)
+    go w (just r) = cong (_, just (pull ρ r)) (ℚP.*-identityʳ w)
+
+-- An arrow that commutes with reading through renamings does so on inputs.
+pulled-natural
+  : ∀ {Γ′ Δ′} (φ : Ren Γ Δ) (ψ : Ren Γ′ Δ′) (f : Arrow Γ Γ′) (g : Arrow Δ Δ′)
+  → (∀ r u → bind (pulled ψ) (f r) u ≡ bind g (pulled φ r) u)
+  → ∀ m u → bind (pulled ψ) (bind f m) u ≡ bind g (bind (pulled φ) m) u
+pulled-natural φ ψ f g q m u =
+  trans (bind-bind f (pulled ψ) m u)
+    (trans (bind-arrow m u (λ r → q r u)) (sym (bind-bind (pulled φ) g m u)))
+
+where-natural : (ρ : Ren Γ Δ) (c : Expr Δ bool) → ∀ r u
+              → bind (pulled ρ) (where′ (rename ρ c) r) u ≡ bind (where′ c) (pulled ρ r) u
+where-natural ρ c r u =
+  trans (bind-pulled ρ (where′ (rename ρ c) r) u)
+    (trans (cong (1ℚ ,_) (go _ _ (rename-eval u ρ r (pull ρ r) (pull-reads ρ r) c)))
+           (sym (where-at c {pulled ρ r} u refl)))
+  where
+    go : ∀ b b′ → b ≡ b′ → Maybe.map (pull ρ) (if b then just r else nothing)
+                           ≡ (if b′ then just (pull ρ r) else nothing)
+    go true  _ refl = refl
+    go false _ refl = refl
+
+weigh-natural : (ρ : Ren Γ Δ) (v : Expr Δ num) → ∀ r u
+              → bind (pulled ρ) (weigh′ (rename ρ v) r) u ≡ bind (weigh′ v) (pulled ρ r) u
+weigh-natural ρ v r u =
+  trans (bind-pulled ρ (weigh′ (rename ρ v) r) u)
+    (trans (cong (_, just (pull ρ r))
+             (trans (rename-eval u ρ r (pull ρ r) (pull-reads ρ r) v)
+                    (sym (ℚP.*-identityˡ _))))
+           (sym (weigh-at v {pulled ρ r} u refl)))
+
+let-natural : ∀ {vs} (ρ : Ren Γ Δ) (es : Exprs Δ vs) → ∀ r u
+            → bind (pulled (underʳ vs ρ)) (let′ (renames ρ es) r) u
+              ≡ bind (let′ es) (pulled ρ r) u
+let-natural {vs = vs} ρ es r u =
+  cong (λ x → 1ℚ , just x)
+    (trans (cong (λ v → pull (underʳ vs ρ) (bindRow v r))
+                 (renames-eval u ρ r (pull ρ r) (pull-reads ρ r) es))
+           (reads-pull (underʳ vs ρ) _ _
+              (under-reads vs ρ r (pull ρ r) (pull-reads ρ r) _)))
 
 ------------------------------------------------------------------------
 -- Observations of one event, and the translation
@@ -190,6 +264,7 @@ module Translate
     ; onSF     = λ _ → withSFᵒ
     ; onHist1D = histᵒ
     ; onEach   = eachᵒ
+    ; onLet    = λ es → viaᵒ (let′ es)
     }
 
   translate : Analysis Γ → Obs Γ
@@ -215,6 +290,7 @@ module Translate
   sites-cutSites (withSF k w a) p = sites-cutSites a p
   sites-cutSites (hist1D s x e) p = refl
   sites-cutSites (each c es a)  p = sites-cutSites a p
+  sites-cutSites (letᵃ es a)    p = sites-cutSites a p
 
   -- A failed event contributes nothing.
   failed : (a : Analysis Γ) → ∀ p n m u w → m u ≡ (w , nothing)
@@ -230,6 +306,8 @@ module Translate
     failed a p n (bind (weigh′ v) m) u (w * 1ℚ) (bind-local (weigh′ v) {m = m} {m′ = point w nothing} u q)
   failed (hist1D s x e) p n m u w q =
     reflexive (cong (at (histL (joinPath p s) x e u)) q)
+  failed (letᵃ es a) p n m u w q =
+    failed a p n (bind (let′ es) m) u (w * 1ℚ) (bind-local (let′ es) {m = m} {m′ = point w nothing} u q)
   failed (each c es a) p n m u w q = reflexive (local (eachᵒ c es (translate a)) p n {m = m} {m′ = point w nothing} u q)
 
   ----------------------------------------------------------------------
@@ -362,6 +440,7 @@ module Translate
   meaning (keepᶜ c k)    = (emptyᵒ , where′ c) ⊙ meaning k
   meaning (countᶜ c k)   = (tallyᵒ c , η) ⊙ meaning k
   meaning (weighᶜ _ w k) = (emptyᵒ , weigh′ w) ⊙ meaning k
+  meaning (arrᶜ f k)     = (emptyᵒ , arrow′ f) ⊙ meaning k
 
   -- Composition of counted steps goes to composition of their meanings.
   meaning-⨾ : (k : Counted Γ Δ) (l : Counted Δ Θ)
@@ -376,6 +455,9 @@ module Translate
   meaning-⨾ (weighᶜ _ w k) l =
     ≋ᶜ-trans (⊙-congʳ (emptyᵒ , weigh′ w) (meaning-⨾ k l))
              (≋ᶜ-sym (⊙-assoc (emptyᵒ , weigh′ w) (meaning k) (meaning l)))
+  meaning-⨾ (arrᶜ f k) l =
+    ≋ᶜ-trans (⊙-congʳ (emptyᵒ , arrow′ f) (meaning-⨾ k l))
+             (≋ᶜ-sym (⊙-assoc (emptyᵒ , arrow′ f) (meaning k) (meaning l)))
 
   private
     -- A plain generator acts by precomposition.
@@ -384,20 +466,6 @@ module Translate
     precompose f t a ih =
       ≋ᵒ-trans (viaᵒ-cong {f = f} {g = f} (λ _ _ → refl) ih)
         (≋ᵒ-trans (≋ᵒ-sym (∥ᵒ-identityˡ _)) (≋ᵒ-sym (apply-⊙ (emptyᵒ , f) t a)))
-
-  -- The translation of `applyᶜ k a` is the meaning of `k` applied to that of `a`.
-  meaning-via : (k : Counted Γ Δ) (a : Analysis Δ)
-              → translate (applyᶜ k a) ≋ᵒ apply (meaning k) (translate a)
-  meaning-via idᶜ a =
-    ≋ᵒ-sym (≋ᵒ-trans (∥ᵒ-identityˡ _) (viaᵒ-η (translate a)))
-  meaning-via (keepᶜ c k) a = precompose (where′ c) (meaning k) (translate a) (meaning-via k a)
-  meaning-via (countᶜ c k) a =
-    ≋ᵒ-trans (∥ᵒ-congʳ (tallyᵒ c)
-               (≋ᵒ-trans (meaning-via k a)
-                         (≋ᵒ-sym (viaᵒ-η (apply (meaning k) (translate a))))))
-             (≋ᵒ-sym (apply-⊙ (tallyᵒ c , η) (meaning k) (translate a)))
-  meaning-via (weighᶜ _ w k) a =
-    precompose (weigh′ w) (meaning k) (translate a) (meaning-via k a)
 
   -- `countᶜ` goes to what is recorded, and leaves the step alone.
   count-record : (c : Expr Γ bool) (k : Counted Γ Δ)
@@ -413,6 +481,151 @@ module Translate
   plain-record idˢ           = ≋ᵒ-refl
   plain-record (keep c k)    = records-nothing (where′ c) (plain-record k)
   plain-record (weigh _ w k) = records-nothing (weigh′ w) (plain-record k)
+  plain-record (arr f k)     = records-nothing (arrow′ f) (plain-record k)
+
+  ----------------------------------------------------------------------
+  -- Transport: leaves that do not see a renaming
+  ----------------------------------------------------------------------
+
+  module Transport
+    (h-hist : ∀ {Γ Δ} (ρ : Ren Γ Δ) s x (e : Expr Δ num) u w r
+            → histL s x (rename ρ e) u w r ≈ histL s x e u w (pull ρ r))
+    (h-tally : ∀ {Γ Δ} (ρ : Ren Γ Δ) n p (c : Expr Δ bool) u w r
+             → tallyL n p (rename ρ c) u w r ≈ tallyL n p c u w (pull ρ r))
+    where
+
+    sites-rename : (ρ : Ren Γ Δ) (a : Analysis Δ)
+                 → sites (translate (renameᵃ ρ a)) ≡ sites (translate a)
+    sites-rename ρ empty          = refl
+    sites-rename ρ (a ∥ b)        = cong₂ _+_ (sites-rename ρ a) (sites-rename ρ b)
+    sites-rename ρ (channel s a)  = sites-rename ρ a
+    sites-rename ρ (guard c a)    = sites-rename ρ a
+    sites-rename ρ (tally c)      = refl
+    sites-rename ρ (withSF k w a) = sites-rename ρ a
+    sites-rename ρ (hist1D s x e) = refl
+    sites-rename ρ (each {fs} {vs} c es a) = sites-rename (innerʳ fs (underʳ vs ρ)) a
+    sites-rename ρ (letᵃ {vs} es a) = sites-rename (underʳ vs ρ) a
+
+    private
+      -- Two leaves that agree through the renaming.
+      at-pulled : (ρ : Ren Γ Δ) (f : ℚ → Row Γ → Y) (g : ℚ → Row Δ → Y)
+                → (∀ w r → f w r ≈ g w (pull ρ r))
+                → (m : P (Row Γ)) → ∀ u → at f (m u) ≈ at g (bind (pulled ρ) m u)
+      at-pulled ρ f g q m u =
+        ≈-trans (go (proj₁ (m u)) (proj₂ (m u)))
+                (reflexive (cong (at g) (sym (bind-pulled ρ m u))))
+        where
+          go : ∀ w x → at f (w , x) ≈ at g (w , Maybe.map (pull ρ) x)
+          go w nothing  = ≈-refl
+          go w (just r) = q w r
+
+      -- A generator that commutes with reading through renamings.
+      through : ∀ {Γ′ Δ′} (ρ : Ren Γ Δ) (ρ′ : Ren Γ′ Δ′) (f : Arrow Γ Γ′) (g : Arrow Δ Δ′)
+              → (∀ r u → bind (pulled ρ′) (f r) u ≡ bind g (pulled ρ r) u)
+              → (b : Obs Γ′) (c : Obs Δ′)
+              → (∀ p n m u → see b p n m u ≈ see c p n (bind (pulled ρ′) m) u)
+              → ∀ p n m u → see (viaᵒ f b) p n m u
+                            ≈ see (viaᵒ g c) p n (bind (pulled ρ) m) u
+      through ρ ρ′ f g q b c ih p n m u =
+        ≈-trans (ih p n (bind f m) u)
+                (reflexive (local c p n u (pulled-natural ρ ρ′ f g q m u)))
+
+    renamed : (ρ : Ren Γ Δ) (a : Analysis Δ) → ∀ p n m u
+            → see (translate (renameᵃ ρ a)) p n m u
+              ≈ see (translate a) p n (bind (pulled ρ) m) u
+    renamed ρ empty p n m u = ≈-refl
+    renamed ρ (a ∥ b) p n m u =
+      ∙-cong (renamed ρ a p n m u)
+        (≈-trans (renamed ρ b p _ m u)
+          (reflexive (cong (λ s → see (translate b) p (n + s) (bind (pulled ρ) m) u)
+                           (sites-rename ρ a))))
+    renamed ρ (channel s a) p n m u = renamed ρ a (joinPath p s) n m u
+    renamed ρ (guard c a) p n m u =
+      through ρ ρ (where′ (rename ρ c)) (where′ c) (where-natural ρ c)
+              (translate (renameᵃ ρ a)) (translate a) (renamed ρ a) p n m u
+    renamed ρ (tally c) p n m u =
+      at-pulled ρ (λ w r → tallyL n p (rename ρ c) u w r) (λ w r → tallyL n p c u w r)
+                (λ w r → h-tally ρ n p c u w r) m u
+    renamed ρ (withSF k v a) p n m u =
+      through ρ ρ (weigh′ (rename ρ v)) (weigh′ v) (weigh-natural ρ v)
+              (translate (renameᵃ ρ a)) (translate a) (renamed ρ a) p n m u
+    renamed ρ (hist1D s x e) p n m u =
+      at-pulled ρ (λ w r → histL (joinPath p s) x (rename ρ e) u w r)
+                (λ w r → histL (joinPath p s) x e u w r)
+                (λ w r → h-hist ρ (joinPath p s) x e u w r) m u
+    renamed {Γ} ρ (each {fs} {vs} c es a) p n m u =
+      at-pulled ρ _ _ loop m u
+      where
+        ρ′ = innerʳ fs (underʳ vs ρ)
+
+        loop : ∀ w r → _
+        loop w r =
+          ≈-trans (reflexive (cong (foldr _ ε) (pull-reads ρ r c)))
+                  (over (lookupRow (pull ρ r) c))
+          where
+            left = λ o → innerRow {fs} o (bindRow (evalExprs u r (renames ρ es)) r)
+            right = λ o → innerRow {fs} o (bindRow (evalExprs u (pull ρ r) es) (pull ρ r))
+
+            read : ∀ o → pull ρ′ (left o) ≡ right o
+            read o =
+              trans (cong (λ v → pull ρ′ (innerRow o (bindRow v r)))
+                          (renames-eval u ρ r (pull ρ r) (pull-reads ρ r) es))
+                    (reads-pull ρ′ _ _
+                       (inner-reads fs (underʳ vs ρ) _ _
+                          (under-reads vs ρ r (pull ρ r) (pull-reads ρ r) _) o))
+
+            body : ∀ o → see (translate (renameᵃ ρ′ a)) p n (point w (just (left o))) u
+                         ≈ see (translate a) p n (point w (just (right o))) u
+            body o =
+              ≈-trans (renamed ρ′ a p n (point w (just (left o))) u)
+                (reflexive (local (translate a) p n u
+                  (trans (bind-pulled ρ′ (point w (just (left o))) u)
+                         (cong (λ x → w , just x) (read o)))))
+
+            over : ∀ os
+                 → foldr (λ o s → see (translate (renameᵃ ρ′ a)) p n
+                                      (point w (just (left o))) u ∙ s) ε os
+                   ≈ foldr (λ o s → see (translate a) p n
+                                      (point w (just (right o))) u ∙ s) ε os
+            over []       = ≈-refl
+            over (o ∷ os) = ∙-cong (body o) (over os)
+    renamed ρ (letᵃ {vs} es a) p n m u =
+      through ρ (underʳ vs ρ) (let′ (renames ρ es)) (let′ es) (let-natural ρ es)
+              (translate (renameᵃ (underʳ vs ρ) a)) (translate a)
+              (renamed (underʳ vs ρ) a) p n m u
+
+    translate-rename : (ρ : Ren Γ Δ) (a : Analysis Δ)
+                     → translate (renameᵃ ρ a) ≋ᵒ viaᵒ (pulled ρ) (translate a)
+    translate-rename ρ a = mk≋ᵒ (sites-rename ρ a) (renamed ρ a)
+
+    -- What an arrow does to an analysis is precomposition with it.
+    along-meaning : (f : Γ ⇒ Δ) (a : Analysis Δ)
+                  → translate (along f a) ≋ᵒ viaᵒ (arrow′ f) (translate a)
+    along-meaning f a =
+      ≋ᵒ-trans (viaᵒ-cong {f = let′ (valuesOf f)} {g = let′ (valuesOf f)} (λ _ _ → refl)
+                  (translate-rename (columnsOf f) a))
+        (≋ᵒ-trans (≋ᵒ-sym (viaᵒ-⨾ (let′ (valuesOf f)) (pulled (columnsOf f)) (translate a)))
+          (viaᵒ-cong {f = λ r → bind (pulled (columnsOf f)) (let′ (valuesOf f) r)}
+                     {g = arrow′ f}
+                     (λ r u → cong (λ x → 1ℚ , just x) (arrow-pull f u r))
+                     (≋ᵒ-refl {a = translate a})))
+
+    -- The translation of `applyᶜ k a` is the meaning of `k` applied to that of `a`.
+    meaning-via : (k : Counted Γ Δ) (a : Analysis Δ)
+                → translate (applyᶜ k a) ≋ᵒ apply (meaning k) (translate a)
+    meaning-via idᶜ a =
+      ≋ᵒ-sym (≋ᵒ-trans (∥ᵒ-identityˡ _) (viaᵒ-η (translate a)))
+    meaning-via (keepᶜ c k) a = precompose (where′ c) (meaning k) (translate a) (meaning-via k a)
+    meaning-via (countᶜ c k) a =
+      ≋ᵒ-trans (∥ᵒ-congʳ (tallyᵒ c)
+                 (≋ᵒ-trans (meaning-via k a)
+                           (≋ᵒ-sym (viaᵒ-η (apply (meaning k) (translate a))))))
+               (≋ᵒ-sym (apply-⊙ (tallyᵒ c , η) (meaning k) (translate a)))
+    meaning-via (weighᶜ _ w k) a =
+      precompose (weigh′ w) (meaning k) (translate a) (meaning-via k a)
+    meaning-via (arrᶜ f k) a =
+      ≋ᵒ-trans (along-meaning f (applyᶜ k a))
+        (precompose (arrow′ f) (meaning k) (translate a) (meaning-via k a))
 
 ------------------------------------------------------------------------
 -- A monoid homomorphism may be applied at the leaves
@@ -464,6 +677,7 @@ module _
     translate-hom (hist1D s x e) p n m u with m u
     ... | w , just r  = h-hist (joinPath p s) x e u w r
     ... | w , nothing = h-ε
+    translate-hom (letᵃ es a) p n m u = translate-hom a p n (bind (let′ es) m) u
     translate-hom (each {fs} c es a) p n m u with m u
     ... | w , nothing = h-ε
     ... | w , just r  = over (lookupRow r c)

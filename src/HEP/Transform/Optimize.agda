@@ -198,6 +198,7 @@ deadBranchElim (tally c)      = mkTally c
 deadBranchElim (withSF k w a) = mkSF k w (deadBranchElim a)
 deadBranchElim (hist1D s x e) = hist1D s x (simp e)
 deadBranchElim (each c es a)  = each c es (deadBranchElim a)
+deadBranchElim (bind es a)    = bind es (deadBranchElim a)
 
 ------------------------------------------------------------------------
 -- 5. Machine-checked soundness of `deadBranchElim`
@@ -270,6 +271,7 @@ deadBranchElim-sound-ctx (withSF k w a) ctx =
 deadBranchElim-sound-ctx (hist1D s x e) ctx =
   cong (λ v → mkFill _ (ctxVar ctx) x v (ctxWeight ctx) ∷ [])
        (simp-sound e (ctxVar ctx) (ctxRow ctx))
+deadBranchElim-sound-ctx (bind es a) ctx = deadBranchElim-sound-ctx a _
 deadBranchElim-sound-ctx (each c es a) ctx =
   concatMap-cong (λ o → deadBranchElim-sound-ctx a _) (lookupRow (ctxRow ctx) c)
 

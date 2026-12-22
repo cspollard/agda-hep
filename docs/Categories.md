@@ -194,12 +194,12 @@ Applying a counted step to `a ∥ b` records once. Distributing it over `∥` re
 | Primitive | Meaning | Use | Today |
 |---|---|---|---|
 | **In `𝔼`** | | | |
-| operations, `let` | composition | observables, derived quantities | expressions; `let` only as the values of `each` |
+| operations, `let` | composition | observables, derived quantities | expressions; `bind` |
 | renaming, projection | a column for each column | run an analysis on another schema | `renameᵃ` with `byName`, `byNameWith` (§9.3) |
 | `over f` | a fold run on a list | `HT`, counts, `leading` | `fold`, `HEP.DSL.Fold` |
 | records, options, pairs | products, coproducts, lists | candidates, overlap removal | missing |
 | **Steps, `Kl(P)`** | | | |
-| `let` | a pure arrow | calibrate, define, project | missing |
+| `let`, `arr f` | a pure arrow | calibrate, define, project | `letˢ`, `arrˢ` (§9) |
 | `where p` | succeed or fail | a cut, a trigger | `whereˢ` |
 | `weigh s w` | a weight, in slot `s` | a scale factor | `weighˢ` |
 | `select k` | §2.3, joint | object definitions, with their scale factors | missing |
@@ -249,7 +249,7 @@ Rewrites and compilation may use these. `=` means equality of effects in `N`: fo
 - **The effect is fixed.** Weights and variations are built in, and data is simulation with weight 1. `DataKind` exists but restricts nothing.
 - **A failed cut is an empty bag** in `stepM`, so its weight is lost there. `HEP.Backend.Cutflow` keeps it separately.
 - **No expression has a collection as its value**, and `inner` drops collections inside loops, so `select`, pairs and overlap removal cannot be written.
-- **No step changes the schema**, so there is no `let` step, and every step is `Γ → Γ`. An analysis can be moved to another schema by renaming (§9), but not along a calibration.
+- **Arrows change only scalar columns.** A collection is passed on whole (§9), so a jet calibration cannot be written as a step.
 
 ## 7. What is checked
 
@@ -264,14 +264,14 @@ Rewrites and compilation may use these. `=` means equality of effects in `N`: fo
 | For any `N`: `P` is a monad, `via` and counted steps respect composition; `select` fuses if `N` is commutative; monad maps preserve both; data and simulation are instances | `HEP.Category.Effect` |
 | **The bridge**, below | `HEP.Semantics.Bridge`, `HEP.Semantics.Bridge.Instances` |
 
-**The laws of §4 for the DSL.** `Step` is `idˢ`, `keep` and `weigh`; `Counted` adds `countᶜ`. `guard`, `withSF` and `when` are steps applied to an analysis, by `refl` (`guard-via`, `withSF-via`, `when-apply`).
+**The laws of §4 for the DSL.** `Step` is `idˢ`, `keep`, `weigh` and `arr`; `Counted` adds `countᶜ`. `guard`, `withSF` and `when` are steps applied to an analysis, by `refl` (`guard-via`, `withSF-via`, `when-apply`).
 
 | Law | Claim | Name |
 |---|---|---|
 | 1 | `⨾` and `⨾ᶜ` are associative with identities; `via` and `applyᶜ` respect them; a step is a counted step (`plain`). Equalities of syntax | `⨾-assoc`, `via-⨾`, `via-id`, `⨾ᶜ-assoc`, `applyᶜ-⨾`, `applyᶜ-id`, `plain-⨾`, `applyᶜ-plain` |
 | 2 | `via k` preserves equivalence, `∅` and `∥`, for fills | `via-cong`, `via-empty`, `via-∥` |
-| 2 | The same for cutflows: the same rows in the same order in every universe (`≋ᶠ`, `HEP.Semantics.Cutflow`) | `via-congᶠ`, `via-emptyᶠ`, `via-∥ᶠ`, `cutSites-via` |
-| 3 | Any two steps `Γ → Γ` commute, for fills and for the cutflow rows of what follows | `via-comm`, `via-commᶠ` |
+| 2 | The same for cutflows: the same rows in the same order in every universe (`≋ᶠ`, `HEP.Semantics.Cutflow`). Where the printed names of cuts matter, for steps whose arrows keep names (`keepsAll`); on counts for any step | `via-congᶠ`, `via-emptyᶠ`, `via-∥ᶠ`, `cutSites-via`; `via-cong-rows`, `length-cutSites-via` |
+| 3 | Any two steps `Γ → Γ` of cuts and weights commute, for fills and for the cutflow rows of what follows. An arrow passes a cut or a weight that reads the same after it | `via-comm`, `via-commᶠ`; `arr-where`, `arr-weigh` |
 | 4 | Two cuts are one cut on `andB`; two weights are their product, in any one slot. For the same | `where-where`, `weigh-weigh`, `where-whereᶠ`, `weigh-weighᶠ` |
 | 5 | `via k a ∥ via k b` is `via k (a ∥ b)`, fills and cutflows | `via-fuse`, `via-fuseᶠ` |
 
@@ -284,7 +284,7 @@ Rewrites and compilation may use these. `=` means equality of effects in `N`: fo
 | The value at a variation depends only on the input at that variation | `translate-local` |
 | The fills are those of `Eval`, in the same order, for events and streams; so are all yields | `fills`, `fills-evalStreamUnder`, `fills-observe` |
 | The cutflow is that of `Cutflow`, row by row by position, whether or not the event got there, and including cuts inside `each` | `cut-row`, `cut-cutflowUnder`, `cut-cutflowStream` |
-| A counted step of the DSL means a pair (§2.6): `applyᶜ` is `apply`, `⨾ᶜ` is composition, `countᶜ` only records, and a plain step records nothing | `meaning-via`, `meaning-⨾`, `count-record`, `count-step`, `plain-record` |
+| A counted step of the DSL means a pair (§2.6): `applyᶜ` is `apply`, `⨾ᶜ` is composition, `countᶜ` only records, and a plain step records nothing | `meaning-via` (with `arr`, in `Translate.Transport`, §9.4), `meaning-⨾`, `count-record`, `count-step`, `plain-record` |
 | `Σw²` in the core is per fill, and equals `Σy²` per event if each event fills the bin at most once | `sumw2-perFill`, `variance-one-fill` |
 
 **The specification of a bin**, `binState` (`HEP.Core.Program`), ends each event and then adds.
@@ -334,7 +334,9 @@ These are in `HEP.Semantics.Counters`, with `fillsOnceAt-once` in `PerEvent` and
 | Identity and composite renamings act as such, on syntax; the variations do not change | `renameᵃ-id`, `renameᵃ-∘`, `variations-rename` |
 | An arrow holds, at each column, its expression or collection; the arrow of a renaming is `pull`; the identity arrow is the identity | `lookup-val`, `lookup-coll`, `arrow-fromRen`, `arrow-id` |
 
-These are in `HEP.DSL.Rename`, `HEP.Semantics.Rename` and `HEP.Semantics.Arrow`. `test/RenameTests.agda` has the examples, with one showing that the converse of `rename-≋` fails when two columns are renamed to one. Nothing is claimed here about kernels beyond what holds of every analysis: a renamed analysis is an ordinary one.
+A core program and its renaming emit the same (`run-rename`). Moving along an arrow preserves fills, bins and cutflow counts (`transport-fills`, `transport-binState`, `transport-rows`, `HEP.Semantics.Transport`), and `bind` respects `≋`, `∅` and `∥` (`bind-cong`, `bind-empty`, `bind-∥`).
+
+These are in `HEP.DSL.Rename`, `HEP.Semantics.Rename` and `HEP.Semantics.Arrow`. `test/RenameTests.agda` and `test/TransportTests.agda` have the examples, with one showing that the converse of `rename-≋` fails when two columns are renamed to one. Kernels are covered by what holds of every analysis.
 
 **In self-contained test modules**, for simplified settings rather than the DSL: `PhysObjTests` (weights only, `P X = K × (1 + X)`) and `EventTests` (folds and the end of an event).
 
@@ -383,11 +385,11 @@ These are in `HEP.DSL.Rename`, `HEP.Semantics.Rename` and `HEP.Semantics.Arrow`.
 
 11. **What identifies a cutflow row?** Today its position, since names can repeat. Recommended: the channel path and a name, with repeats refused or numbered. Then `∥` is commutative for cutflows too, and results can be merged by key.
 
-The specification of `Σw²`, its proofs and the kernels are changed, and `Step` holds only plain steps. Renamings and the meaning of arrows are built. Next: `bind`, `arr` and `let` (§9); then collections as values and `select`. These are steps 3 and 4 of [`roadmap.md`](roadmap.md), and merging bins and keeping covariances are in its step 5.
+The specification of `Σw²`, its proofs and the kernels are changed, and `Step` holds only plain steps. Renamings, arrows, `bind` and `let` are built (§9). Next: collections as values and `select`. These are steps 3 and 4 of [`roadmap.md`](roadmap.md), and merging bins and keeping covariances are in its step 5.
 
 ## 9. Arrows between schemas
 
-The design of step 3 of the [roadmap](roadmap.md). Stage 3a of §9.6 is built: renamings, and arrows with their meaning. Nothing else in this section is.
+Step 3 of the [roadmap](roadmap.md). Stages 3a to 3c of §9.6 are built: renamings, arrows, the `bind` node, `arr` steps and their kernels.
 
 ### 9.1 What an arrow is
 
@@ -427,50 +429,54 @@ So an arrow is one **generator** of `Step`, `arr f`, beside `keep` and `weigh`. 
 
 A **renaming** `ρ` from `Δ` to `Γ` gives a reference into `Γ` for each column of `Δ`, scalar or collection. It acts on expressions and analyses by replacing references, including inside `fold` and `each`, and copies nothing. It needs no new constructor.
 
-Built (`HEP.DSL.Rename`): `Ren Γ Δ` is the renaming from `Δ` into `Γ`, a list of references; `rename`, `renames` and `renameᵃ` are the action. `innerʳ` and `underʳ` take it into fold items and `each` bodies. `byName` matches columns by name, and `byNameWith` takes pairs `(name in Δ , name in Γ)` for the columns named differently; a missing column, a type mismatch or a pair that names no column of `Δ` is a type error. There is no action on `Step` or `Counted`: rename the analysis after the step.
+`Ren Γ Δ` (`HEP.DSL.Rename`) is the renaming from `Δ` into `Γ`, a list of references; `rename`, `renames` and `renameᵃ` are the action, and `renameᵖ` (`HEP.Core.Rename`) the action on core programs. `innerʳ` and `underʳ` take it into fold items and `each` bodies. `byName` matches columns by name, and `byNameWith` takes pairs `(name in Δ , name in Γ)` for the columns named differently; a missing column, a type mismatch or a pair that names no column of `Δ` is a type error. There is no action on `Step` or `Counted`: rename the analysis after the step.
 
-A **binding** is a new constructor of `Analysis` and of the core:
+A **binding** is a constructor of `Analysis` and of the core:
 
 ```
 bind : Exprs Γ vs → Analysis (vars vs ++ Γ) → Analysis Γ
 ```
 
-It computes the values `vs` once and puts them in front of the columns. The action of an arrow is then derived. With `vs` the scalar columns of `Δ`, and `ρ` sending those to the bound values and each collection to its source in `Γ`:
+It computes the values `vs` once and puts them in front of the columns. The action of an arrow is derived (`along`, `HEP.DSL.Step`). With `valuesOf f` the scalar columns of `Δ`, and `columnsOf f` sending those to the bound values and each collection to its source in `Γ` (`HEP.DSL.Arrow`):
 
 ```
-via (arr f ∙ k) a  =  bind (scalars of f) (rename ρ (via k a))
+via (arr f k) a  =  bind (valuesOf f) (renameᵃ (columnsOf f) (via k a))
 ```
 
-`each r es a` already binds: it is `bind es` around an `each` with no values, since the schemas of the two bodies are the same. Removing the values from `each` is a later clean-up.
+`arrˢ f` is one arrow, and `letˢ n e` the arrow with one more column, `n`, which may hide an old one. `each r es a` already binds: it has the fills of `bind es (each r′ done a)` (`each-bind`). Removing the values from `each` is a later clean-up.
 
 **Why not substitute.** §9.2 shows that substitution is not always possible. Where it is, it copies the expression to every use. Binding always works, and keeps a computed value computed once.
 
-### 9.4 What must be proved
+### 9.4 What is proved
 
-1. **Renaming.** Done (§7). If `ρ` relates two rows, meaning that it reads from one what the other holds, then an expression and its renaming have the same value on them. So do the fills of an analysis and its renaming, and its cutflow counts, row by row. Relating rows column by column avoids function extensionality.
-2. **Transport**, the main theorem. The fills of `via (arr f) a` on a row are those of `a` on `⟦ f ⟧ u` of the row, in the same order; and the same for the cutflow counts and `binState`.
-3. **Laws 1, 2 and 5** of §4, extended to `arr`.
-4. **Law 3, restated.** `via-comm` says that any two steps `Γ → Γ` commute. That is false once `arr` is a step: scaling `pt` and cutting on `pt` do not commute. It keeps its proof for steps made of cuts and weights. For arrows: `arr f ⨾ where c` and `where c′ ⨾ arr f` have the same fills if `c′` on a row has the value of `c` on the row after `f`. The hypothesis is on values, so no substitution is needed to state it. The same holds for weights.
-5. **The kernel.** `kernel-bin` and its companions, for every analysis with `bind`.
+1. **Renaming** (§7). If `ρ` relates two rows, meaning that it reads from one what the other holds (`Reads`), then an expression, an analysis and a core program do on one what their renamings do on the other. Relating rows column by column avoids function extensionality.
+2. **Transport** (`HEP.Semantics.Transport`). The fills of `along f a` on a row are those of `a` on `⟦ f ⟧⇒ u` of the row, in the same order; and the same for `binState` and the cutflow counts (`transport-fills`, `transport-binState`, `transport-rows`). Whole cutflow entries too if the arrow keeps the names of the collections (`transport-cutflow`).
+3. **Laws 1, 2 and 5** of §4 hold with `arr`. For cutflows, `via-congᶠ` and `via-normalᶠ` as whole entries need `keepsAll k`: every arrow of `k` keeps the names it renames. On counts they hold of any step (`via-cong-rows`, `via-normal-rows`). `via-emptyᶠ` and `via-∥ᶠ` are unchanged.
+4. **Law 3, restated.** Scaling `pt` and cutting on `pt` do not commute (`test/TransportTests.agda`). `via-comm` and `via-commᶠ` are about steps made of cuts and weights (`ArrowFree`). For arrows: `arr f ⨾ where c` and `where c′ ⨾ arr f` have the same fills if `c′` on a row has the value of `c` on the row after `f`, in every universe (`arr-where`), and the same for weights (`arr-weigh`).
+5. **The kernel.** `kernel-bin` and its companions have their former statements, and hold for every analysis, with `bind`.
 
-**Names.** The cutflow prints each cut (`showExpr`), so the printed name of a cut changes if a column it mentions is renamed. The counts and the order of the rows do not. So the cutflow theorems are on counts (`rows`), and on whole entries only when names are kept (`KeepsNames`, checked for a given renaming by `keeps`). Under `via (arr f)` scalars keep their names in `Δ`, so only collections are affected. §8 item 11 will settle what identifies a row.
+**The bridge.** `along f a` means precomposition with the arrow (`along-meaning`, `meaning-via`), provided the leaves of the translation do not see a renaming, which `HEP.Semantics.Bridge.Instances` proves for fills, cutflows and weights.
+
+**Names.** The cutflow prints each cut (`showExpr`), so the printed name of a cut changes if a column it mentions is renamed. The counts and the order of the rows do not. So the cutflow theorems are on counts (`rows`), and on whole entries only when names are kept (`KeepsNames`, checked for a given renaming by `keeps`). Under `along f` scalars keep their names in `Δ`, so only collections are affected. §8 item 11 will settle what identifies a row.
 
 ### 9.5 The kernel
 
-The proposal, to be tried on a small case before the proofs are changed.
+The lowering (`lowerIn`, `HEP.MLIR.Update`) works in a `Scope`: how the columns of a schema are read from the values a term has, and what `each` is there. `bind` computes its values once, adds them to those values, and lowers its body in the extended scope. Nothing is substituted, and no operation is added for `bind` itself.
 
-- **Plain expressions.** The lowering carries, for each scalar in scope, a term: a load for an input column, and the lowered expression for a bound one. `bind` then emits nothing itself, and CSE shares the value. Record what is in scope as a chain of `bind`s starting at the input schema, not as one concatenated schema, so that nested bindings need no associativity of `++`.
-- **Loops.** `foldOver` and `eachObj` print loops that read event columns by name. A bound value has no input buffer, and may have the same name as one: a calibrated `pt` hides the input `pt`. So bound values must be passed in as operands and told apart by position. `eachObj` does this for its own values (`innerCase`). `foldOver` has no such operand yet.
+- **At the root** (`RootSc`, `HEP.MLIR.LowerAnalysis`) a schema is the input schema with a list of bound values `ws` ahead of it, and a renaming into that. An expression is renamed, then lowered to loads and to projections of the bound values. Nested bindings extend the one list.
+- **Loops.** A bound value has no input buffer, and may have the name of one: a calibrated `pt` hides the input `pt`. So the bound values are operands of the loops, told apart by position. `foldOver` takes them, and a batched loop takes each lane's out of the vectors. `eachObj` takes them with the values of the `each`, and its body is renamed (`renameᵖ`).
+- **In the body of a loop** (`bodyScope`, `HEP.MLIR.Body`) a `bind` adds its values to those of the object.
+- **Without bindings** the kernels print as they did before.
 - **Checks.** Column names are checked for the input schema only. A bound name never becomes an MLIR name.
-- **Variations.** Whether a variation reaches a histogram is decided from the syntax. The simple rule, that every bound value counts as used, is sound. But with a calibrated column bound at the root it says that its variation reaches everything, and the kernel fills slots it could have copied. A better rule follows which bound values are read. Measure before choosing.
+- **Variations.** A variation in a bound value counts as reaching everything inside the binding. That is sound. With a calibrated column bound at the root it reaches everything, and the kernel fills slots it could have copied. A better rule would follow which bound values are read. This has not been measured.
+
+**The proof** (`HEP.MLIR.Correct`). `Sound` says what a scope needs: a relation between the values at a point and the row of each lane, under which expressions and loops are right, kept by extending the scope. `lowerIn-correct` holds in every sound scope, and the kernel's and the body's are sound.
 
 ### 9.6 Order of work
 
 | Stage | Deliverable | Touches |
 |---|---|---|
-| 3a (done) | Renamings with their action and theorems (§9.4, item 1); `Γ ⇒ Δ` and its meaning | new modules only |
-| 3b | `bind` in `Analysis` and the core, with its meaning in every evaluator; `arr` in `Step`; items 2 to 4 | the DSL, `HEP.Core`, `HEP.Semantics`, the bridge |
-| 3c | The lowering of `bind`, its proof (item 5), and an analysis with a calibrated column in `rt-test` | `HEP.MLIR`, `runtime`, `exe` |
+| 3a (done) | Renamings with their action and theorems (§9.4, item 1); `Γ ⇒ Δ` and its meaning | new modules |
+| 3b (done) | `bind` in `Analysis` and the core, with its meaning in every evaluator; `arr` in `Step`; items 2 to 4 | the DSL, `HEP.Core`, `HEP.Semantics`, the bridge |
+| 3c (done) | The lowering of `bind`, its proof (item 5), and analyses with bound values in `rt-test` | `HEP.MLIR`, `runtime`, `exe` |
 | 3d | The better rule for variations, if it is worth it; `each` without values; renaming or dropping the fields of a collection | as needed |
-
-With 3a, an analysis can be moved to another schema by renaming, and compiled, with no change to the core. `make check` needs 3b and 3c together, because the lowering is a function of every core program: a new constructor without a case does not type-check.

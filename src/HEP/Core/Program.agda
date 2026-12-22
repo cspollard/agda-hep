@@ -71,6 +71,7 @@ data Program (Γ : Schema) : Set where
   put   : (s : Summary) → Site s → Expr Γ (Arg s) → Program Γ
   each  : ∀ {fs vs} → Ref Γ (objs fs) → Exprs Γ vs
         → Program (inner fs (vars vs ++ˡ Γ)) → Program Γ
+  bind  : ∀ {vs} → Exprs Γ vs → Program (vars vs ++ˡ Γ) → Program Γ
 
 infixr 4 _&_
 
@@ -99,6 +100,7 @@ run u r w (put s k e) =
   in emission s k (index s k x) (Reducer.act (reducer s) w (entry s x)) ∷ []
 run u r w (each {fs} c es a) =
   concatMap (λ o → run u (innerRow {fs} o (bindRow (evalExprs u r es) r)) w a) (lookupRow r c)
+run u r w (bind es a) = run u (bindRow (evalExprs u r es) r) w a
 
 runStream : Universe → Program Γ → List (Event Γ) → List Emission
 runStream u p = concatMap (λ e → run u (row e) (weight e) p)
@@ -112,6 +114,7 @@ histSites (scale v a)           = histSites a
 histSites (put moments site e)  = site ∷ []
 histSites (put counts k e)      = []
 histSites (each c es a)         = histSites a
+histSites (bind es a)           = histSites a
 
 ------------------------------------------------------------------------
 -- Weights act on the output
@@ -136,6 +139,7 @@ run-scale u r v w (scale x a) =
 run-scale u r v w (put s k e) =
   cong (λ z → emission s k _ z ∷ [])
        (sym (Reducer.act-act (reducer s) v w _))
+run-scale u r v w (bind es a) = run-scale u (bindRow (evalExprs u r es) r) v w a
 run-scale u r v w (each {fs} c es a) = over (lookupRow r c)
   where
     at : ORow fs → Row (inner fs _)

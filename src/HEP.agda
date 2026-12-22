@@ -3,7 +3,7 @@
 -- Top-level module re-exporting core `agda-hep` foundations, DSL, and backends.
 module HEP where
 
-open import HEP.Variation          public
+open import HEP.Variation          public renaming (bind to bindᵛ)
 open import HEP.ScaleFactor        public
 open import HEP.Category.Selective public
 open import HEP.Category.Fold      public

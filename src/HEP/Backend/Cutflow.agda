@@ -117,6 +117,9 @@ cutflowAlg = record
                  in foldl (λ t o → zipWith mergeCutEntry t (body (at o (cReached ctx))))
                           (body (at zeroObj false))
                           (lookupRow (cRow ctx) c)
+  ; onLet    = λ es body ctx →
+                 body (mkCutCtx (bindRow (evalExprs (cVar ctx) (cRow ctx) es) (cRow ctx))
+                                (cPath ctx) (cWeight ctx) (cVar ctx) (cReached ctx))
   }
 
 -- The cuts of `a`, placed at channel path `p`, as (path, condition), in the
@@ -131,6 +134,7 @@ cutSites p (tally c)      = (p , showExpr c) ∷ []
 cutSites p (withSF k w a) = cutSites p a
 cutSites p (hist1D n x e) = []
 cutSites p (each c es a)  = cutSites p a
+cutSites p (bind es a)    = cutSites p a
 
 -- One event, under each universe in `universes vs`.
 cutflowUnder : ∀ {Γ} → List ℕ → Analysis Γ → Event Γ → List CutEntry

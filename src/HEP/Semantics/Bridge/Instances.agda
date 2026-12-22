@@ -22,6 +22,8 @@ open import Data.List.Properties
   using (concatMap-cong; map-concatMap; length-map; length-applyUpTo)
 open import Data.List.Relation.Binary.Permutation.Propositional.Properties
   using (++-commutativeMonoid; ↭-empty-inv)
+open import Data.List.Relation.Binary.Permutation.Propositional
+  using (↭-reflexive; ↭-refl)
 open import Data.List.Relation.Unary.All using (All; []; _∷_)
 open import Data.List.Relation.Unary.AllPairs using (AllPairs; []; _∷_)
 open import Data.Maybe.Base using (just; nothing)
@@ -36,7 +38,7 @@ open import Relation.Binary.PropositionalEquality
   using (_≡_; refl; sym; trans; cong; cong₂; isEquivalence; module ≡-Reasoning)
 
 open import HEP.DSL.Types
-open import HEP.DSL.Analysis
+open import HEP.DSL.Analysis renaming (bind to letᵃ)
 open import HEP.DSL.Algebra using (foldAnalysis)
 open import HEP.DSL.Dependence using (sameHist)
 open import HEP.DSL.Variations using (Universe; universes; variations)
@@ -47,6 +49,7 @@ open import HEP.Semantics.Dependence using (cutflow-sites; cutKey)
 open import HEP.Semantics.Core
   using (counts-of; rows; rowAt; core-rows; core-fills; only-fills; fillEmission)
 open import HEP.Semantics.Bridge
+open import HEP.Semantics.Rename using (pull-reads; rename-eval)
 open import HEP.Core.Reducer
 open import HEP.Core.Program using (run; runStream; pickHist; pickCut; histState; cutState;
                                     module Moments; module Cuts; Emission; emission;
@@ -72,6 +75,12 @@ tallyFill _ _ _ _ _ _ = []
 
 module Fill = Translate FillM histFill tallyFill
 
+-- Its leaves do not see a renaming, so arrows act on it by precomposition.
+module FillT = Fill.Transport
+  (λ ρ s x e u w r →
+     ↭-reflexive (cong (λ v → mkFill s u x v w ∷ []) (rename-eval u ρ r _ (pull-reads ρ r) e)))
+  (λ _ _ _ _ _ _ _ → ↭-refl)
+
 fills-failed : (a : Analysis Γ) → ∀ p n m u w → m u ≡ (w , nothing)
              → Fill.see (Fill.translate a) p n m u ≡ []
 fills-failed a p n m u w q = ↭-empty-inv (Fill.failed a p n m u w q)
@@ -85,6 +94,8 @@ fills (channel s a) p n m u w r q = fills a (joinPath p s) n m u w r q
 fills (guard c a) p n m u w r q with evalExpr u r c | where-at c {m} u q
 ... | true  | at = fills a p n (bind (where′ c) m) u w r at
 ... | false | at = fills-failed a p n (bind (where′ c) m) u w at
+fills (letᵃ es a) p n m u w r q =
+  fills a p n (bind (let′ es) m) u w _ (let-at es {m} u q)
 fills (tally c) p n m u w r q =
   Fill.local (Fill.translate (tally c)) p n {m = m} {m′ = point w (just r)} u q
 fills (withSF k v a) p n m u w r q =
@@ -190,6 +201,12 @@ tallyCut n _ c u w r k =
 
 module Cut = Translate TableM histCut tallyCut
 
+module CutT = Cut.Transport
+  (λ _ _ _ _ _ _ _ _ → refl)
+  (λ ρ n p c u w r k →
+     cong (λ q → if n ≡ᵇ k then (if q then mkCounts 1 0 w 0ℚ else mkCounts 0 1 0ℚ w) else 0#)
+          (rename-eval u ρ r _ (pull-reads ρ r) c))
+
 private
   entry-weighted : ∀ w q → (if q then mkCounts 1 0 w 0ℚ else mkCounts 0 1 0ℚ w)
                            ≡ Reducer.act countsR w (entry counts q)
@@ -220,6 +237,8 @@ cut-run (tally c) p n m u w r q k =
            (sym (Cuts.identityʳ _)))
 cut-run (withSF x v a) p n m u w r q k =
   cut-run a p n (bind (weigh′ v) m) u (w * evalExpr u r v) r (weigh-at v {m} u q) k
+cut-run (letᵃ es a) p n m u w r q k =
+  cut-run a p n (bind (let′ es) m) u w _ (let-at es {m} u q) k
 cut-run (hist1D h x e) p n m u w r q k =
   trans (cong (λ t → t k)
           (Cut.local (Cut.translate (hist1D h x e)) p n {m = m} {m′ = point w (just r)} u q))
@@ -394,6 +413,11 @@ module Bin (inBin : FillRecord → Bool) where
   tallyWeight _ _ _ _ _ _ = 0ℚ
 
   module Weight = Translate ℚP.+-0-commutativeMonoid histWeight tallyWeight
+
+  module WeightT = Weight.Transport
+    (λ ρ s x e u w r →
+       cong (λ v → weightIn (mkFill s u x v w)) (rename-eval u ρ r _ (pull-reads ρ r) e))
+    (λ _ _ _ _ _ _ _ → refl)
 
   -- `y`: the weight one event puts in the bin, from the translation.
   yield : Analysis Γ → Universe → Event Γ → ℚ

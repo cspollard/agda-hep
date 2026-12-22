@@ -54,6 +54,9 @@ ANALYSIS(flat, TOY_KERNEL);
 ANALYSIS(twice, TOY_KERNEL);
 ANALYSIS(jets, JET_KERNEL);
 ANALYSIS(coarse, JET_KERNEL);
+ANALYSIS(calib, TOY_KERNEL);
+ANALYSIS(bound, JET_KERNEL);
+ANALYSIS(moved, JET_KERNEL);
 
 typedef void finalizer(hep_hist *, hep_cutflow *);
 
@@ -176,6 +179,7 @@ int main(void) {
   const analysis all[] = {
       WITH_CUTS(demo, DEMO), WITH_CUTS(edge, EDGE), WITH_CUTS(split, SPLIT),
       WITH_CUTS(jets, JETS), WITH_CUTS(coarse, COARSE),
+      WITH_CUTS(calib, CALIB), WITH_CUTS(bound, BOUND), WITH_CUTS(moved, MOVED),
       ENTRY(flat, FLAT, NULL, NULL, NULL), ENTRY(twice, TWICE, NULL, NULL, NULL)};
   int fails = 0;
   for (size_t k = 0; k < sizeof all / sizeof *all; ++k)

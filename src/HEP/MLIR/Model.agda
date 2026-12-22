@@ -32,7 +32,7 @@ open import HEP.DSL.Types
 open import HEP.DSL.Analysis using (Expr; Exprs)
 open import HEP.Core.Algebra using (algebra; cata)
 open import HEP.Backend.Eval using (binOf; evalExpr; evalExprs)
-open import HEP.Core.Ragged using (range; innerFrom; objectAt; eventRow)
+open import HEP.Core.Ragged using (range; objectAt; eventRow)
 open import Level using (lift)
 open import HEP.Category.Fold using (BinMoments; mkMoments; sumw; sumw2; sumwx)
 open import HEP.Core.Reducer
@@ -196,12 +196,6 @@ addTensor t d c = t c + d c
 -- Folds over the objects of an event
 ------------------------------------------------------------------------
 
--- What the items of a fold read for object `j` of event `i`.
-bodyRow : Env → String → ∀ fs Γ → ℕ → ℕ → Row (inner fs Γ)
-bodyRow env c fs Γ i j =
-  innerFrom (λ f → Env.objNum env c f j) (λ f → Env.objBool env c f j)
-            (λ x → Env.numCol env x i) (λ x → Env.boolCol env x i) fs Γ
-
 -- The objects of event `i`.
 objectsOf : Env → String → ℕ → List ℕ
 objectsOf env c i = range (Env.offCol env c i) (Env.offCol env c (suc i))
@@ -210,15 +204,40 @@ vals : ∀ w τ → (Fin (lanes w) → ⟦ τ ⟧ᵀ) → V (ValTy w τ)
 vals w num  = nums w
 vals w bool = masks w
 
--- `result` of the fold over the objects of event `i`.
-foldAt : Env → String → ∀ fs Γ {it st τ}
-       → Exprs (inner fs Γ) it → Exprs [] st → Exprs (vars (st ++ˡ it)) st
-       → Expr (vars st) τ → ℕ → ⟦ τ ⟧ᵀ
-foldAt env c fs Γ items start step result i =
+-- Lane `l` of a value, as the value of one lane, and lanes of a tuple.
+extract : ∀ w τ → ⟦ ValObj w τ ⟧ₒ → Fin (lanes w) → ⟦ ValObj one τ ⟧ₒ
+extract w num  x l = numAt w x l
+extract w bool x l = maskAt w x l
+
+extractTup : ∀ w vs → ⟦ TupObjAt w vs ⟧ₒ → Fin (lanes w) → ⟦ TupObj vs ⟧ₒ
+extractTup w []             x        l = lift tt
+extractTup w ((_ , τ) ∷ vs) (x , xs) l = extract w τ x l , extractTup w vs xs l
+
+asVal : ∀ τ → ⟦ ValObj one τ ⟧ₒ → ⟦ τ ⟧ᵀ
+asVal num  x = x
+asVal bool x = x
+
+tupVal : ∀ fs → ⟦ TupObj fs ⟧ₒ → ORow fs
+tupVal []             _        = []
+tupVal ((_ , τ) ∷ fs) (x , xs) = asVal τ x ∷ tupVal fs xs
+
+-- What the body of an `each`, and the items of a fold, read for object `j` of
+-- event `i`, given the values bound ahead of the columns.
+eachRow : Env → String → ∀ fs Γ {vs} → ORow vs → ℕ → ℕ → Row (inner fs (vars vs ++ˡ Γ))
+eachRow env c fs Γ b i j =
+  innerRow (objectAt fs (Env.objNum env c) (Env.objBool env c) j)
+    (bindRow b (eventRow (λ x → Env.numCol env x i) (λ x → Env.boolCol env x i) Γ))
+
+-- `result` of the fold over the objects of event `i`, given the values `b` bound
+-- ahead of the columns.
+foldAt : Env → String → ∀ fs Γ ws {it st τ}
+       → Exprs (inner fs (vars ws ++ˡ Γ)) it → Exprs [] st → Exprs (vars (st ++ˡ it)) st
+       → Expr (vars st) τ → ORow ws → ℕ → ⟦ τ ⟧ᵀ
+foldAt env c fs Γ ws items start step result b i =
   evalExpr nothing
     (asRow (cata (algebra (evalExprs nothing [] start)
                           (λ s j → evalExprs nothing
-                                     (stepRow s (evalExprs nothing (bodyRow env c fs Γ i j) items))
+                                     (stepRow s (evalExprs nothing (eachRow env c fs Γ b i j) items))
                                      step))
                  (objectsOf env c i)))
     result
@@ -324,30 +343,6 @@ module _ {p : Plan} {n : ℕ} (s : Scratch) (needed : (s : Summary) → Site s �
 -- Per-object programs
 ------------------------------------------------------------------------
 
--- Lane `l` of a value, as the value of one lane, and lanes of a tuple.
-extract : ∀ w τ → ⟦ ValObj w τ ⟧ₒ → Fin (lanes w) → ⟦ ValObj one τ ⟧ₒ
-extract w num  x l = numAt w x l
-extract w bool x l = maskAt w x l
-
-extractTup : ∀ w vs → ⟦ TupObjAt w vs ⟧ₒ → Fin (lanes w) → ⟦ TupObj vs ⟧ₒ
-extractTup w []             x        l = lift tt
-extractTup w ((_ , τ) ∷ vs) (x , xs) l = extract w τ x l , extractTup w vs xs l
-
-asVal : ∀ τ → ⟦ ValObj one τ ⟧ₒ → ⟦ τ ⟧ᵀ
-asVal num  x = x
-asVal bool x = x
-
-tupVal : ∀ fs → ⟦ TupObj fs ⟧ₒ → ORow fs
-tupVal []             _        = []
-tupVal ((_ , τ) ∷ fs) (x , xs) = asVal τ x ∷ tupVal fs xs
-
--- What the body of an `each` reads for object `j` of event `i`, given the
--- values computed for the event.
-eachRow : Env → String → ∀ fs Γ {vs} → ORow vs → ℕ → ℕ → Row (inner fs (vars vs ++ˡ Γ))
-eachRow env c fs Γ b i j =
-  innerRow (objectAt fs (Env.objNum env c) (Env.objBool env c) j)
-    (bindRow b (eventRow (λ x → Env.numCol env x i) (λ x → Env.boolCol env x i) Γ))
-
 -- The lane of the scratch that lane `l` of an iteration uses: its own, or, for
 -- code on one lane, the one it is told.
 laneOf : ∀ w → ℕ → Fin (lanes w) → ℕ
@@ -415,8 +410,9 @@ gens env (loadMask w x)  i           = masks w (λ l → Env.boolCol env x (even
 gens env (loadWeight w)  i           = nums w (λ l → Env.wgtCol env (eventAt w i l))
 gens env (loadObjNum c f)  j         = Env.objNum env c f j
 gens env (loadObjMask c f) j         = Env.objBool env c f j
-gens env (foldOver w c fs Γ {τ = τ} items start step result) i =
-  vals w τ (λ l → foldAt env c fs Γ items start step result (eventAt w i l))
+gens env (foldOver w c fs Γ ws {τ = τ} items start step result) (i , b) =
+  vals w τ (λ l → foldAt env c fs Γ ws items start step result
+                    (tupVal ws (extractTup w ws b l)) (eventAt w i l))
 gens env (eachObj w p n s needed u c fs Γ vs body) (σ , ((i , (t , ln)) , m , x , b)) =
   gain s t (eachAdds env w p n s needed u c fs Γ vs body i ln m x b) σ
 gens env (binIndex x)    v           = binOf x v

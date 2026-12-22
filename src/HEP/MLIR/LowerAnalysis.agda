@@ -26,7 +26,10 @@ open import Syntax.Ty using (Obj; ‵_; _,_; ⟨⟩) renaming (_×_ to _×ₒ_)
 open import Codegen.Emit using (Names; module Emit)
 
 open import HEP.DSL.Types
-open import HEP.DSL.Analysis using (Expr; Exprs; done; _≔_⨾_; Analysis)
+open import HEP.DSL.Analysis using (Expr; Exprs; Analysis)
+open import HEP.DSL.Rename using (Ren; []; _∷_; idʳ; ren; rename; innerʳ)
+open import HEP.DSL.Arrow using (wk)
+open import HEP.Core.Rename using (renameᵖ)
 open import HEP.DSL.Variations using (Universe; universes)
 open import HEP.DSL.Dependence using (reaches; selects)
 open import HEP.Backend.Cutflow using (cutSites)
@@ -39,7 +42,7 @@ open import HEP.Core.Resolve using (resolve; resolves)
 open import HEP.MLIR.Sig
 open import HEP.MLIR.Body using (loadCol; select; printHEP)
 open import HEP.MLIR.Update
-open import Syntax.Free ΣHEP using (_⇒_; _∘_; gen; !; π₁; π₂; ⟨_,_⟩)
+open import Syntax.Free ΣHEP using (_⇒_; id; _∘_; gen; !; π₁; π₂; ⟨_,_⟩)
 open import Codegen.Block ΣHEP using (ext; ε)
 open import Codegen.Functor ΣHEP using (emit)
 open import Codegen.CSE ΣHEP eqHEP using (cseC)
@@ -50,14 +53,32 @@ open Emit printHEP using (func; render; printBlockWith)
 -- Expressions: functions of the event (or chunk) index
 ------------------------------------------------------------------------
 
--- The universe is known at lowering time, so `varied` picks a side here and
--- costs nothing at run time.
-lowerExpr : ∀ {Γ τ} (w : Width) → Universe → Expr Γ τ → IDX ⇒ ValObj w τ
-lowerExpr {Γ} w u = go
+-- A column of a schema with bound values ahead of the input columns: one of the
+-- values, or a column of the input.
+splitRef : ∀ {X : Set} ws {Γ τ} → Ref (vars ws ++ˡ Γ) (val τ)
+         → (bound : Ref (vars ws) (val τ) → X) (input : Ref Γ (val τ) → X) → X
+splitRef []       r         bound input = input r
+splitRef (_ ∷ ws) here      bound input = bound here
+splitRef (_ ∷ ws) (there r) bound input = splitRef ws r (λ b → bound (there b)) input
+
+-- One component of a tuple of values of width `w`.
+projAt : ∀ {w ws τ} → Ref (vars ws) (val τ) → TupObjAt w ws ⇒ ValObj w τ
+projAt {ws = []}    ()
+projAt {ws = _ ∷ _} here      = π₁
+projAt {ws = _ ∷ _} (there r) = projAt r ∘ π₂
+
+-- An expression over the input columns of `Γ` and the values `ws`, both read
+-- from `I`. The universe is known at lowering time, so `varied` picks a side
+-- here and costs nothing at run time.
+lowerScalar : ∀ {Γ I τ} (w : Width) (ws : Fields)
+            → I ⇒ IDX → I ⇒ TupObjAt w ws
+            → Universe → Expr (vars ws ++ˡ Γ) τ → I ⇒ ValObj w τ
+lowerScalar {Γ} w ws index bound u = go
   where
     open Expr
-    go : ∀ {τ} → Expr Γ τ → IDX ⇒ ValObj w τ
-    go (col {τ} r)     = loadCol w τ (refName r)
+    go : ∀ {τ} → Expr (vars ws ++ˡ Γ) τ → _ ⇒ ValObj w τ
+    go (col {τ} r)     =
+      splitRef ws r (λ b → projAt b ∘ bound) (λ x → loadCol w τ (refName x) ∘ index)
     go (lit d)         = gen (constF w d) ∘ !
     go (litB b)        = gen (constB w b) ∘ !
     go (add a b)       = gen (addF w) ∘ ⟨ go a , go b ⟩
@@ -70,13 +91,13 @@ lowerExpr {Γ} w u = go
     go (ite {τ} c t f) = select w τ (go c) (go t) (go f)
     go (varied v a b)  = if active u v then go b else go a
     go (fold {fs} c items start step result) =
-      gen (foldOver w (refName c) fs Γ (resolves u items) (resolves u start) (resolves u step)
-             (resolve u result))
+      gen (foldOver w (refName c) fs Γ ws (resolves u items) (resolves u start)
+             (resolves u step) (resolve u result))
+        ∘ ⟨ index , bound ⟩
 
--- A tuple of event values.
-lowerExprs : ∀ {Γ vs} (w : Width) → Universe → Exprs Γ vs → IDX ⇒ TupObjAt w vs
-lowerExprs w u done         = !
-lowerExprs w u (_ ≔ e ⨾ es) = ⟨ lowerExpr w u e , lowerExprs w u es ⟩
+-- An expression over the input columns alone.
+lowerExpr : ∀ {Γ τ} (w : Width) → Universe → Expr Γ τ → IDX ⇒ ValObj w τ
+lowerExpr w = lowerScalar w [] id !
 
 -- A scalar expression as a function of the event index.
 emitExprMLIR : ∀ {Γ} → String → Expr Γ num → String
@@ -86,16 +107,75 @@ emitExprMLIR name e = render (func name IDX F64 (lowerExpr one nothing e) ∷ []
 -- Programs: masked, branchless updates of the output tensors
 ------------------------------------------------------------------------
 
--- A program as a term on the event (or chunk) index. `each` becomes one
--- `eachObj`, which carries its body.
+-- How the columns of `Γ` are read in a kernel on the input schema `Γ₀`: each
+-- is a column of the input or one of the values `ws` computed on the way here.
+record RootSc (w : Width) (Γ₀ Γ : Schema) (I : Obj) : Set where
+  field
+    ws    : Fields
+    ρ     : Ren (vars ws ++ˡ Γ₀) Γ
+    index : I ⇒ IDX
+    bound : I ⇒ TupObjAt w ws
+
+open RootSc
+
+-- Bound values go ahead of those already there.
+joinʳ : ∀ vs {ws Γ₀ Γ} → Ren (vars ws ++ˡ Γ₀) Γ
+      → Ren (vars (vs ++ˡ ws) ++ˡ Γ₀) (vars vs ++ˡ Γ)
+joinʳ []       ρ = ρ
+joinʳ (_ ∷ vs) ρ = here ∷ wk (joinʳ vs ρ)
+
+appendT : ∀ {I} w vs {ws} → I ⇒ TupObjAt w vs → I ⇒ TupObjAt w ws
+        → I ⇒ TupObjAt w (vs ++ˡ ws)
+appendT w []       a b = b
+appendT w (_ ∷ vs) a b = ⟨ π₁ ∘ a , appendT w vs (π₂ ∘ a) b ⟩
+
+extendRoot : ∀ {w Γ₀ Γ I} vs → RootSc w Γ₀ Γ I
+           → RootSc w Γ₀ (vars vs ++ˡ Γ) (I ×ₒ TupObjAt w vs)
+extendRoot {w} vs σ = record
+  { ws    = vs ++ˡ ws σ
+  ; ρ     = joinʳ vs (ρ σ)
+  ; index = index σ ∘ π₁
+  ; bound = appendT w vs π₂ (bound σ ∘ π₁)
+  }
+
+-- The input columns themselves.
+rootSc : ∀ {w Γ₀} → RootSc w Γ₀ Γ₀ IDX
+rootSc = record { ws = [] ; ρ = idʳ ; index = id ; bound = ! }
+
+lowerIn-root : ∀ {Γ₀ Γ I} w → RootSc w Γ₀ Γ I → Universe
+             → ∀ {τ} → Expr Γ τ → I ⇒ ValObj w τ
+lowerIn-root w σ u e = lowerScalar w (ws σ) (index σ) (bound σ) u (rename (ρ σ) e)
+
+-- `each` becomes one `eachObj`, which carries its body, renamed to the input
+-- columns and the values bound so far. The body reads those values too.
+loopRoot : ∀ {Γ₀ Γ I fs vs} (w : Width) (p : Plan) (n : ℕ) (s : Scratch)
+         → ((s : Summary) → Site s → Universe → Bool)
+         → RootSc w Γ₀ Γ I → Ref Γ (objs fs) → Exprs Γ vs
+         → Program (inner fs (vars vs ++ˡ Γ))
+         → KernelCtx w I → KernelFn p n s I
+loopRoot {Γ₀} {fs = fs} {vs} w p n s needed σ c es body ctx =
+  gen (eachObj w p n s needed u (refName (ren (ρ σ) c)) fs Γ₀ (vs ++ˡ ws σ)
+         (renameᵖ (innerʳ fs (joinʳ vs (ρ σ))) body))
+    ∘ ⟨ π₂ , ⟨ ⟨ index σ ∘ π₁ ∘ π₁ , π₂ ∘ π₁ ⟩
+              , ⟨ KernelCtx.kMask ctx ∘ π₁ ∘ π₁
+                , ⟨ KernelCtx.kWeight ctx ∘ π₁ ∘ π₁
+                  , appendT w vs (lowerAll (lowerIn-root w σ) u es) (bound σ) ∘ π₁ ∘ π₁ ⟩ ⟩ ⟩ ⟩
+  where u = KernelCtx.kUniverse ctx
+
+rootScope : (Γ₀ : Schema) (w : Width) (p : Plan) (n : ℕ) (s : Scratch)
+          → ((s : Summary) → Site s → Universe → Bool) → Scope w p n s
+rootScope Γ₀ w p n s needed = record
+  { Cols   = RootSc w Γ₀
+  ; lower  = lowerIn-root w
+  ; loop   = loopRoot w p n s needed
+  ; extend = extendRoot
+  }
+
+-- A program as a term on the event (or chunk) index.
 lowerProgram : ∀ {Γ} (w : Width) (p : Plan) (n : ℕ) (s : Scratch)
              → ((s : Summary) → Site s → Universe → Bool)
              → Program Γ → KernelCtx w IDX → KernelFn p n s IDX
-lowerProgram {Γ} w p n s needed =
-  lowerIn w p n s needed (λ u → lowerExpr w u) λ {fs} {vs} c es body ctx →
-    gen (eachObj w p n s needed (KernelCtx.kUniverse ctx) (refName c) fs Γ vs body)
-      ∘ ⟨ π₂ , ⟨ π₁ , ⟨ KernelCtx.kMask ctx ∘ π₁ ∘ π₁ , ⟨ KernelCtx.kWeight ctx ∘ π₁ ∘ π₁
-          , lowerExprs w (KernelCtx.kUniverse ctx) es ∘ π₁ ∘ π₁ ⟩ ⟩ ⟩ ⟩
+lowerProgram {Γ} w p n s needed = lowerIn needed (rootScope Γ w p n s needed) rootSc
 
 ------------------------------------------------------------------------
 -- The kernel function

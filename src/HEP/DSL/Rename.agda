@@ -314,6 +314,7 @@ renameᵃ ρ (withSF k w a) = withSF k (rename ρ w) (renameᵃ ρ a)
 renameᵃ ρ (hist1D n x e) = hist1D n x (rename ρ e)
 renameᵃ ρ (each {fs} {vs} c es a) =
   each (ren ρ c) (renames ρ es) (renameᵃ (innerʳ fs (underʳ vs ρ)) a)
+renameᵃ ρ (bind {vs} es a) = bind (renames ρ es) (renameᵃ (underʳ vs ρ) a)
 
 -- The counted combinators commute with renaming on the nose, as `guard` and
 -- `withSF` do by definition.
@@ -393,6 +394,9 @@ renameᵃ-id (each {fs} {vs} c es a) =
   cong₃ each (ren-id c) (renames-id es)
     (trans (cong (λ σ → renameᵃ (innerʳ fs σ) a) (underʳ-id vs))
       (trans (cong (λ σ → renameᵃ σ a) (innerʳ-id fs)) (renameᵃ-id a)))
+renameᵃ-id (bind {vs} es a) =
+  cong₂ bind (renames-id es)
+        (trans (cong (λ σ → renameᵃ σ a) (underʳ-id vs)) (renameᵃ-id a))
 
 renameᵃ-∘ : (ρ : Ren Γ Δ) (σ : Ren Δ Θ) (a : Analysis Θ)
           → renameᵃ (ρ ∘ʳ σ) a ≡ renameᵃ ρ (renameᵃ σ a)
@@ -409,6 +413,10 @@ renameᵃ-∘ ρ σ (each {fs} {vs} c es a) =
     (trans (cong (λ τ → renameᵃ (innerʳ fs τ) a) (underʳ-∘ vs ρ σ))
       (trans (cong (λ τ → renameᵃ τ a) (innerʳ-∘ fs (underʳ vs ρ) (underʳ vs σ)))
              (renameᵃ-∘ (innerʳ fs (underʳ vs ρ)) (innerʳ fs (underʳ vs σ)) a)))
+renameᵃ-∘ ρ σ (bind {vs} es a) =
+  cong₂ bind (renames-∘ ρ σ es)
+        (trans (cong (λ τ → renameᵃ τ a) (underʳ-∘ vs ρ σ))
+               (renameᵃ-∘ (underʳ vs ρ) (underʳ vs σ) a))
 
 ------------------------------------------------------------------------
 -- Variations
@@ -462,6 +470,8 @@ variations-rename ρ (hist1D n x e) = exprVars-rename ρ e
 variations-rename ρ (each {fs} {vs} c es a) =
   cong₂ unionℕ (exprsVars-rename ρ es)
         (variations-rename (innerʳ fs (underʳ vs ρ)) a)
+variations-rename ρ (bind {vs} es a) =
+  cong₂ unionℕ (exprsVars-rename ρ es) (variations-rename (underʳ vs ρ) a)
 
 ------------------------------------------------------------------------
 -- Renamings that keep names

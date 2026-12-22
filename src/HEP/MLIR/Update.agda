@@ -1,9 +1,10 @@
 {-# OPTIONS --without-K --safe #-}
 
 -- Lowers a core program to masked, branchless updates of the output tensors.
--- It is generic in the domain `I` of the values a term reads, in how an
--- expression is lowered there and in what `each` becomes, so that the kernel
--- body and the body of a per-object loop are lowered by one function.
+-- It is generic in a `Scope`: how a schema's columns are read from the domain of
+-- a term, and what `each` becomes there. So the kernel body and the body of a
+-- per-object loop are lowered by one function. `bind` computes its values once,
+-- into a wider domain, and lowers the body in the scope extended by them.
 module HEP.MLIR.Update where
 
 open import Data.Bool.Base using (Bool; if_then_else_)
@@ -14,12 +15,12 @@ open import Data.String.Base using (String)
 open import Syntax.Ty using (Obj) renaming (_×_ to _×ₒ_)
 
 open import HEP.DSL.Types
-open import HEP.DSL.Analysis using (Expr; Exprs)
+open import HEP.DSL.Analysis using (Expr; Exprs; done; _≔_⨾_)
 open import Data.List.Base using () renaming (_++_ to _++ˡ_)
 open import HEP.DSL.Variations using (Universe)
 open import HEP.Backend.Plan
 open import HEP.Core.Program
-  using (Summary; moments; counts; Site; Program; skip; _&_; guard; scale; put; each)
+  using (Summary; moments; counts; Site; Program; skip; _&_; guard; scale; put; each; bind)
 open import HEP.MLIR.Sig
 open import Syntax.Free ΣHEP using (_⇒_; _∘_; gen; !; π₁; π₂; ⟨_,_⟩)
 
@@ -118,27 +119,50 @@ putCut w p n s k passes ctx =
             , ⟨ kMask ctx ∘ π₁ ∘ π₁ , ⟨ passes ∘ π₁ ∘ π₁ , kWeight ctx ∘ π₁ ∘ π₁ ⟩ ⟩ ⟩ ⟩ ⟩ ⟩
   , π₂ ∘ π₂ ⟩
 
+-- A tuple of values, computed where the program is bound.
+lowerAll : ∀ {w Γ I vs} → (Universe → ∀ {τ} → Expr Γ τ → I ⇒ ValObj w τ)
+         → Universe → Exprs Γ vs → I ⇒ TupObjAt w vs
+lowerAll lower u done         = !
+lowerAll lower u (_ ≔ e ⨾ es) = ⟨ lower u e , lowerAll lower u es ⟩
+
+-- The same mask and weight, read from a domain with more in it.
+weaken : ∀ {w I X} → KernelCtx w I → KernelCtx w (I ×ₒ X)
+weaken ctx = mkKCtx (kUniverse ctx) (kMask ctx ∘ π₁) (kWeight ctx ∘ π₁)
+
+-- How programs on each schema are lowered: `Cols Γ I` says how the columns of
+-- `Γ` are read from `I`.
+record Scope (w : Width) (p : Plan) (n : ℕ) (s : Scratch) : Set₁ where
+  field
+    Cols   : Schema → Obj → Set
+    lower  : ∀ {Γ I} → Cols Γ I → Universe → ∀ {τ} → Expr Γ τ → I ⇒ ValObj w τ
+    loop   : ∀ {Γ I fs vs} → Cols Γ I → Ref Γ (objs fs) → Exprs Γ vs
+           → Program (inner fs (vars vs ++ˡ Γ))
+           → KernelCtx w I → KernelFn p n s I
+    extend : ∀ {Γ I} vs → Cols Γ I → Cols (vars vs ++ˡ Γ) (I ×ₒ TupObjAt w vs)
+
 -- `needed s site`: must this output be filled in the current universe?
 -- Each summary has its own accumulation primitive; everything else about a
--- program is masks, weights and loops.
-module _ {Γ : Schema} (w : Width) (p : Plan) (n : ℕ) (s : Scratch)
-         (needed : (s : Summary) → Site s → Universe → Bool) {I : Obj}
-         (lower : Universe → ∀ {τ} → Expr Γ τ → I ⇒ ValObj w τ)
-         (loop : ∀ {fs vs} → Ref Γ (objs fs) → Exprs Γ vs
-               → Program (inner fs (vars vs ++ˡ Γ))
-               → KernelCtx w I → KernelFn p n s I) where
+-- program is masks, weights, bindings and loops.
+module _ {w : Width} {p : Plan} {n : ℕ} {s : Scratch}
+         (needed : (s : Summary) → Site s → Universe → Bool) (S : Scope w p n s) where
+  open Scope S
 
-  lowerIn : Program Γ → KernelCtx w I → KernelFn p n s I
-  lowerIn skip        ctx = π₂
-  lowerIn (a & b)     ctx = lowerIn b ctx ∘ ⟨ π₁ , lowerIn a ctx ⟩
-  lowerIn (guard c a) ctx =
-    lowerIn a (record ctx { kMask = gen (andI w) ∘ ⟨ kMask ctx , lower (kUniverse ctx) c ⟩ })
-  lowerIn (scale v a) ctx =
-    lowerIn a (record ctx { kWeight = gen (mulF w) ∘ ⟨ kWeight ctx , lower (kUniverse ctx) v ⟩ })
-  lowerIn (put moments (path , x) e) ctx =
+  lowerIn : ∀ {Γ I} → Cols Γ I → Program Γ → KernelCtx w I → KernelFn p n s I
+  lowerIn σ skip        ctx = π₂
+  lowerIn σ (a & b)     ctx = lowerIn σ b ctx ∘ ⟨ π₁ , lowerIn σ a ctx ⟩
+  lowerIn σ (guard c a) ctx =
+    lowerIn σ a
+      (record ctx { kMask = gen (andI w) ∘ ⟨ kMask ctx , lower σ (kUniverse ctx) c ⟩ })
+  lowerIn σ (scale v a) ctx =
+    lowerIn σ a
+      (record ctx { kWeight = gen (mulF w) ∘ ⟨ kWeight ctx , lower σ (kUniverse ctx) v ⟩ })
+  lowerIn σ (put moments (path , x) e) ctx =
     if needed moments (path , x) (kUniverse ctx)
-    then putHist w p n s path x (lower (kUniverse ctx) e) ctx else π₂
-  lowerIn (put counts k c) ctx =
+    then putHist w p n s path x (lower σ (kUniverse ctx) e) ctx else π₂
+  lowerIn σ (put counts k c) ctx =
     if needed counts k (kUniverse ctx)
-    then putCut w p n s k (lower (kUniverse ctx) c) ctx else π₂
-  lowerIn (each c es a) ctx = loop c es a ctx
+    then putCut w p n s k (lower σ (kUniverse ctx) c) ctx else π₂
+  lowerIn σ (each c es a) ctx = loop σ c es a ctx
+  lowerIn σ (bind {vs = vs} es a) ctx =
+    lowerIn (extend vs σ) a (weaken ctx)
+      ∘ ⟨ ⟨ ⟨ π₁ ∘ π₁ , lowerAll (lower σ) (kUniverse ctx) es ∘ π₁ ∘ π₁ ⟩ , π₂ ∘ π₁ ⟩ , π₂ ⟩

@@ -61,6 +61,7 @@ variationsAlg = record
   ; onSF     = λ _ w vs → unionℕ (exprVars w) vs
   ; onHist1D = λ _ _ e → exprVars e
   ; onEach   = λ _ es vs → unionℕ (exprsVars es) vs
+  ; onLet    = λ es vs → unionℕ (exprsVars es) vs
   }
 
 variations : ∀ {Γ} → Analysis Γ → List ℕ

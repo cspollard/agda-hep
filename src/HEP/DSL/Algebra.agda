@@ -88,6 +88,7 @@ record AnalysisAlg (R : Schema → Set) : Set where
     onHist1D : ∀ {Γ} → String → Axis → Expr Γ num → R Γ
     onEach   : ∀ {Γ fs vs} → Ref Γ (objs fs) → Exprs Γ vs
              → R (inner fs (vars vs ++ˡ Γ)) → R Γ
+    onLet    : ∀ {Γ vs} → Exprs Γ vs → R (vars vs ++ˡ Γ) → R Γ
 
 -- Catamorphism (fold) over `Analysis`.
 module _ {R : Schema → Set} (alg : AnalysisAlg R) where
@@ -102,6 +103,7 @@ module _ {R : Schema → Set} (alg : AnalysisAlg R) where
   foldAnalysis (withSF k w a) = onSF k w (foldAnalysis a)
   foldAnalysis (hist1D s x e) = onHist1D s x e
   foldAnalysis (each c es a)  = onEach c es (foldAnalysis a)
+  foldAnalysis (bind es a)    = onLet es (foldAnalysis a)
 
 -- A fold over an analysis that is told what each expression evaluated to. It
 -- also gets the expression itself, for labels: the syntax is the same under
@@ -137,5 +139,6 @@ reading φ value values = record
                  let r′ = bindRow (values r es) r
                  in vEach c es (body (innerRow {fs} zeroObj r′))
                           (map (λ o → body (innerRow {fs} o r′)) (lookupRow r c))
+  ; onLet    = λ es body r → body (bindRow (values r es) r)
   }
   where open ValueAlg φ

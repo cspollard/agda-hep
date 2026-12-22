@@ -197,8 +197,8 @@ private
       ≡ map row smallEvents
   _ = refl
 
-  -- A calibrated column, different in variation 1. No analysis can be moved
-  -- along it yet.
+  -- A calibrated column, different in variation 1. `HEP.DSL.Step.along` moves
+  -- an analysis along such an arrow (`TransportTests`).
   calibrate : Large ⇒ Small
   calibrate =
        varied 1 (# "pt") (mul (# "pt") (litN 2))

@@ -32,6 +32,7 @@ Both syntax trees are indexed by the schema `Γ`:
    - **`Selective` control flow:** `when`, `branch` (and helper `condSF`).
    - **Scale factors:** `withSF` (slot ID + weight expression). Systematic variations are not a scope but an expression, `varied v nominal shifted`.
    - **Leaf reductions:** `hist1D` (name, axis, observable).
+   - **Binding:** `bind` computes values once and runs an analysis on the row with them ahead of the columns. `letˢ` and arrows between schemas act through it ([`Categories.md`](Categories.md) §9).
    - **Per object:** `each` (and `forEach` by name) runs an analysis of the collection's fields and the event's scalars once per object; `forEachWith` also passes in values computed once per event.
 
 Every constructor is plain syntax, with no host functions, so every backend can inspect the analysis before running any event. A schema column may be a collection of objects with scalar fields (`"jets" ∶* fields`); `fold` maps each object to items, then runs a step from a start state over them, the state being a tuple of scalars. Folds are values (`HEP.DSL.Fold`, see [`moore-and-histograms.md`](moore-and-histograms.md)) that combine with `map`, `zipWith`, `premap` and `prefilter` and run with `over`; `sumOver`, `countOf`, `maxOver`, `anyOf`, `allOf` and `leadingOf` are shorthands. Items read one object's fields and the event's scalars, so folds do not nest, and neither does `each`.
@@ -48,5 +49,6 @@ Every constructor is plain syntax, with no host functions, so every backend can 
   - `onSF` — SF slot scopes
   - `onHist1D` — leaf histogram reduction
   - `onEach` — a result for the body's schema, made into one for this schema
+  - `onLet` — the same for the body of `bind`
 
 A new backend is a new algebra; neither the DSL nor user analyses change. `HEP.DSL.Show` (the pretty printer) is the smallest example.

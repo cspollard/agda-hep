@@ -27,6 +27,7 @@ elaborateAt p n (tally c)     = put counts n c
 elaborateAt p n (withSF k w a) = scale w (elaborateAt p n a)
 elaborateAt p n (hist1D h x e) = put moments (joinPath p h , x) e
 elaborateAt p n (each c es a)  = each c es (elaborateAt p n a)
+elaborateAt p n (bind es a)    = bind es (elaborateAt p n a)
 
 elaborate : ∀ {Γ} → Analysis Γ → Program Γ
 elaborate = elaborateAt "" 0

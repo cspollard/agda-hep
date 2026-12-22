@@ -26,6 +26,10 @@ open import System.Exit using (exitFailure)
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
+open import HEP.DSL.Arrow using (_⇒_; []; _∷ᵉ_; _∷ᶜ_)
+open import HEP.DSL.Step using (along; via; arrˢ; letˢ; whereˢ; weighˢ; _⨾_)
+open import HEP.DSL.Rename using (renameᵃ; byNameWith)
+open import HEP.DSL.Fold using (sumOver)
 open import HEP.Backend.Plan
 open import HEP.Backend.Cutflow
 open import HEP.Category.Fold using (sumw; sumw2; sumwx)
@@ -96,6 +100,87 @@ coarseAnalysis =
 
     negated : ∀ {Γ} → ℕ → Expr Γ num
     negated n = lit (negD n 0)
+
+------------------------------------------------------------------------
+-- Analyses that run on bound values
+------------------------------------------------------------------------
+
+-- `pt` is half the input's, and one and a half times it in variation 1. It
+-- hides the input's `pt`, which nothing here may read.
+calibration : Toy ⇒ Toy
+calibration =
+     varied 1 (mul (# "pt") (lit (dec 5 1))) (mul (# "pt") (lit (dec 15 1)))
+  ∷ᵉ # "njets" ∷ᵉ # "pass_trig" ∷ᵉ # "is_barrel" ∷ᵉ []
+
+calibratedAnalysis : Analysis Toy
+calibratedAnalysis = along calibration
+  (  channel "sel"
+       (when (andB (# "pass_trig") (ge (# "pt") (litN 50)))
+         (  hist1D "pt" ptAxis (# "pt")
+          ∥ withSF 0 (ite (ge (# "pt") (litN 100)) (litN 2) (litN 1)) nJetsH))
+   -- The same bin twice for one event, so through the scratch.
+   ∥ channel "twice" (ptH ∥ ptH))
+
+-- Two arrows, one after the other, on `Jets`. The first hides `met` and adds
+-- `ht` and a condition on it. The second's fold reads all three.
+WithHt Relative : Schema
+WithHt   = "met" ∶ num ∷ "ht" ∶ num ∷ "hard" ∶ bool ∷ "jets" ∶* JetFields
+         ∷ "pass_trig" ∶ bool ∷ []
+Relative = "rel" ∶ num ∷ WithHt
+
+addHt : Jets ⇒ WithHt
+addHt =
+     varied 2 (add (# "met") (litN 25)) (mul (# "met") (litN 2))
+  ∷ᵉ sumOver "jets" (varied 1 (# "pt") (mul (# "pt") (lit (dec 125 2))))
+  ∷ᵉ ge (sumOver "jets" (# "pt")) (add (# "met") (litN 100))
+  ∷ᵉ there here ∷ᶜ # "pass_trig" ∷ᵉ []
+
+addRel : WithHt ⇒ Relative
+addRel =
+     sumOver "jets"
+       (ite (orB (andB (# "hard") (ge (mul (# "pt") (litN 4)) (# "ht")))
+                 (ge (# "pt") (# "met")))
+            (# "pt") (litN 0))
+  ∷ᵉ # "met" ∷ᵉ # "ht" ∷ᵉ # "hard" ∷ᵉ there (there (there here))
+  ∷ᶜ # "pass_trig" ∷ᵉ []
+
+-- The bound values are read by a cut, a weight, histograms, the body of a loop
+-- beside values of its own, and a binding inside the body.
+boundAnalysis : Analysis Jets
+boundAnalysis =
+  via (arrˢ addHt ⨾ arrˢ addRel)
+    (  hist1D "met" metAxis (# "met")
+     ∥ hist1D "rel" htAxis (# "rel")
+     ∥ channel "cut"
+         (when (andB (ge (# "ht") (litN 100)) (ge (# "rel") (# "met")))
+           (withSF 0 (ite (ge (# "ht") (litN 200)) (litN 2) (litN 1))
+             (  hist1D "ht" htAxis (# "ht")
+              ∥ forEach "jets"
+                  (when (ge (mul (# "pt") (litN 4)) (# "ht"))
+                    (  hist1D "lead" htAxis (# "pt")
+                     ∥ hist1D "met" metAxis (# "met"))))))
+     ∥ channel "each"
+         (forEachWith "jets" ("half" ≔ mul (# "ht") (lit (dec 5 1)) ⨾ done)
+           (  when (andB (# "hard") (ge (# "half") (# "pt")))
+                (hist1D "pt" htAxis (add (# "pt") (# "met")))
+            ∥ via (letˢ "met" (add (# "met") (# "pt")) ⨾ whereˢ (ge (# "met") (# "rel")))
+                (hist1D "sum" htAxis (add (# "met") (# "half"))))))
+
+-- Written on a smaller schema with other names, and moved to `Jets`.
+Small : Schema
+Small = "clusters" ∶* JetFields ∷ "energy" ∶ num ∷ []
+
+smallAnalysis : Analysis Small
+smallAnalysis =
+    hist1D "e" metAxis (# "energy")
+  ∥ when (ge (# "energy") (litN 50))
+      (  hist1D "sum" htAxis (sumOver "clusters" (ite (ge (# "pt") (# "energy")) (# "pt") (litN 0)))
+       ∥ forEachWith "clusters" ("e" ≔ add (# "energy") (litN 0) ⨾ done)
+           (when (ge (# "pt") (# "e")) (hist1D "c" htAxis (# "pt"))))
+
+movedAnalysis : Analysis Jets
+movedAnalysis =
+  renameᵃ (byNameWith (("clusters" , "jets") ∷ ("energy" , "met") ∷ [])) smallAnalysis
 
 ------------------------------------------------------------------------
 -- Pseudo-random events. All values are multiples of 0.25, so exact in f64,
@@ -257,6 +342,9 @@ private
     ++ cArray "double" "flat_expected" (map cNum (reference flatAnalysis es))
     ++ cShape "TWICE" twiceAnalysis
     ++ cArray "double" "twice_expected" (map cNum (reference twiceAnalysis es))
+    ++ cShape "CALIB" calibratedAnalysis
+    ++ cArray "double" "calib_expected" (map cNum (reference calibratedAnalysis es))
+    ++ cutArray "calib" calibratedAnalysis es
     ++ cutArray "demo" demoAnalysis es
     ++ cutArray "edge" edgeAnalysis es
     ++ cutArray "split" splitAnalysis es
@@ -280,6 +368,12 @@ private
     ++ cShape "COARSE" coarseAnalysis
     ++ cArray "double" "coarse_expected" (map cNum (reference coarseAnalysis es))
     ++ cutArray "coarse" coarseAnalysis es
+    ++ cShape "BOUND" boundAnalysis
+    ++ cArray "double" "bound_expected" (map cNum (reference boundAnalysis es))
+    ++ cutArray "bound" boundAnalysis es
+    ++ cShape "MOVED" movedAnalysis
+    ++ cArray "double" "moved_expected" (map cNum (reference movedAnalysis es))
+    ++ cutArray "moved" movedAnalysis es
 
   header : String
   header =
@@ -307,6 +401,9 @@ private
     and compile (just 8) "twice" twiceAnalysis
     and compile (just 8) "jets" jetAnalysis
     and compile (just 8) "coarse" coarseAnalysis
+    and compile (just 8) "calib" calibratedAnalysis
+    and compile (just 8) "bound" boundAnalysis
+    and compile (just 8) "moved" movedAnalysis
 
 main : Main
 main = run (write kernels)

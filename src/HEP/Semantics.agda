@@ -95,6 +95,10 @@ branch-cong q p r = ∥-cong ≋-refl (∥-cong (guard-cong q p) (guard-cong (no
 withSF-cong : ∀ k (w : Expr Γ num) → a ≋ b → withSF k w a ≋ withSF k w b
 withSF-cong k w p = mk≋ λ ctx → at p _
 
+bind-cong : ∀ {vs} (es : Exprs Γ vs) {a b : Analysis (vars vs ++ˡ Γ)}
+          → a ≋ b → bind es a ≋ bind es b
+bind-cong es p = mk≋ λ ctx → at p _
+
 each-cong : ∀ {fs vs} (c : Ref Γ (objs fs)) (es : Exprs Γ vs)
               {a b : Analysis (inner fs (vars vs ++ˡ Γ))}
           → a ≋ b → each c es a ≋ each c es b

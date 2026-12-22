@@ -5,19 +5,21 @@
 --
 --   * `lookup-val`, `lookup-coll`: column by column, what it holds;
 --   * `arrow-fromRen`: the arrow of a renaming reads the row through it;
---   * `arrow-id`: the identity arrow is the identity function.
+--   * `arrow-id`: the identity arrow is the identity function;
+--   * `arrow-pull`: what the arrow binds, read through `columnsOf`, is the row
+--     of the arrow.
 --
--- Nothing yet acts on an analysis by an arrow: that needs `bind` (§9.3). For a
--- renaming it does, and `HEP.Semantics.Rename` has the theorems.
+-- What an arrow does to an analysis is in `HEP.Semantics.Transport`.
 module HEP.Semantics.Arrow where
 
-open import Relation.Binary.PropositionalEquality using (_≡_; refl; cong; trans)
+open import Data.List.Base using () renaming (_++_ to _++ˡ_)
+open import Relation.Binary.PropositionalEquality using (_≡_; refl; cong; cong₂; trans)
 
 open import HEP.DSL.Types
 open import HEP.DSL.Rename
 open import HEP.DSL.Arrow
 open import HEP.DSL.Variations using (Universe)
-open import HEP.Backend.Eval using (evalExpr)
+open import HEP.Backend.Eval using (evalExpr; evalExprs)
 open import HEP.Semantics.Rename using (pull; pull-id)
 
 private variable
@@ -49,3 +51,16 @@ arrow-fromRen (_∷_ {c = objs _} x ρ) u r = cong (lookupRow r x ∷_) (arrow-f
 
 arrow-id : ∀ u (r : Row Γ) → ⟦ idᵃ ⟧⇒ u r ≡ r
 arrow-id u r = trans (arrow-fromRen idʳ u r) (pull-id r)
+
+pull-wk : ∀ {n d} {v : ⟦ d ⟧ᶜ} (ρ : Ren Γ Δ) (r : Row Γ)
+        → pull (wk {d = column n d} ρ) (v ∷ r) ≡ pull ρ r
+pull-wk []      r = refl
+pull-wk (x ∷ ρ) r = cong (lookupRow r x ∷_) (pull-wk ρ r)
+
+arrow-pull : (f : Γ ⇒ Δ) (u : Universe) (r : Row Γ)
+           → pull (columnsOf f) (bindRow (evalExprs u r (valuesOf f)) r) ≡ ⟦ f ⟧⇒ u r
+arrow-pull []       u r = refl
+arrow-pull (e ∷ᵉ f) u r =
+  cong (evalExpr u r e ∷_) (trans (pull-wk (columnsOf f) _) (arrow-pull f u r))
+arrow-pull (_∷ᶜ_ {Δ = Δ} x f) u r =
+  cong₂ _∷_ (lookup-past (scalarFields Δ) _ r x) (arrow-pull f u r)
