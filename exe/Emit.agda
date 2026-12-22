@@ -17,7 +17,11 @@ open import Data.Nat.Base using (ℕ; zero; suc; _+_; _*_; _∸_; _%_; _/_; _≡
 open import Data.Nat.Show using (show)
 open import Data.Product.Base using (_×_; _,_; proj₁; proj₂)
 open import Data.Rational.Base using (ℚ; 0ℚ; ↥_; ↧ₙ_) renaming (_+_ to _+ℚ_; _*_ to _*ℚ_)
-open import Data.String.Base using (String; _++_; intersperse)
+open import Data.Maybe.Base using (just)
+open import Data.String.Base using (String; _++_; intersperse; unlines)
+open import Data.Sum.Base using (_⊎_; inj₁; inj₂)
+open import Data.Unit.Polymorphic.Base using (⊤)
+open import System.Exit using (exitFailure)
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
@@ -26,7 +30,9 @@ open import HEP.Backend.Eval
 open import HEP.Backend.Cutflow
 open import HEP.Examples.Toy
 open import HEP.Examples.Jets
-open import HEP.MLIR.LowerAnalysis
+open import HEP.MLIR.LowerAnalysis using (nCuts; emitCutNames)
+open import HEP.Backend.Check using (Problem; showProblem)
+open import HEP.MLIR.Compile using (compile)
 
 -- A second analysis exercising what the demo does not: `branch` without SFs,
 -- `orB`, `eqN`, `ite`, `mul`, fractional weights, a negative axis, repeated
@@ -234,25 +240,31 @@ private
     ++ toyData
     ++ jetData
 
-  kernels : String
+  -- Each analysis goes through `compile`, so one that fails a check stops the
+  -- run.
+  _and_ : List Problem ⊎ String → List Problem ⊎ String → List Problem ⊎ String
+  inj₁ ps and inj₁ qs = inj₁ (ps ++ˡ qs)
+  inj₁ ps and inj₂ _  = inj₁ ps
+  inj₂ _  and inj₁ qs = inj₁ qs
+  inj₂ s  and inj₂ t  = inj₂ (s ++ t)
+
+  infixr 4 _and_
+
+  kernels : List Problem ⊎ String
   kernels =
-       emitAnalysisKernelMLIR "demo_scalar" demoAnalysis
-    ++ emitBatchKernelMLIR 8 "demo_batch" demoAnalysis
-    ++ emitAnalysisKernelMLIR "edge_scalar" edgeAnalysis
-    ++ emitBatchKernelMLIR 8 "edge_batch" edgeAnalysis
-    ++ emitAnalysisKernelMLIR "split_scalar" splitAnalysis
-    ++ emitBatchKernelMLIR 8 "split_batch" splitAnalysis
-    ++ emitAnalysisKernelMLIR "flat_scalar" flatAnalysis
-    ++ emitBatchKernelMLIR 8 "flat_batch" flatAnalysis
-    ++ emitAnalysisKernelMLIR "jets_scalar" jetAnalysis
-    ++ emitBatchKernelMLIR 8 "jets_batch" jetAnalysis
-    ++ emitFinalize "jets_finalize" jetAnalysis
-    ++ emitFinalize "demo_finalize" demoAnalysis
-    ++ emitFinalize "edge_finalize" edgeAnalysis
-    ++ emitFinalize "split_finalize" splitAnalysis
-    ++ emitFinalize "flat_finalize" flatAnalysis
+        compile (just 8) "demo" demoAnalysis
+    and compile (just 8) "edge" edgeAnalysis
+    and compile (just 8) "split" splitAnalysis
+    and compile (just 8) "flat" flatAnalysis
+    and compile (just 8) "jets" jetAnalysis
 
 main : Main
-main = run do
-  writeFile "_build/rt/kernels.mlir" kernels
-  writeFile "_build/rt/expected.h" header
+main = run (write kernels)
+  where
+    write : List Problem ⊎ String → IO ⊤
+    write (inj₁ ps) = do
+      putStrLn (unlines (map showProblem ps))
+      exitFailure
+    write (inj₂ mlir) = do
+      writeFile "_build/rt/kernels.mlir" mlir
+      writeFile "_build/rt/expected.h" header

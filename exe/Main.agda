@@ -7,10 +7,13 @@ open import Data.List.Base as List using (List; []; _∷_)
 open import Data.Nat.Base using (ℕ)
 open import Data.Nat.Show using (show)
 open import Data.Product using (_×_; _,_; proj₁; proj₂)
+open import Data.Maybe.Base using (nothing)
 open import Data.String.Base using (String; _++_; unlines)
+open import Data.Sum.Base using (_⊎_; inj₁; inj₂)
 
 open import HEP hiding (_>>=_; _>>_)
-open import HEP.MLIR.LowerAnalysis using (emitAnalysisKernelMLIR)
+open import HEP.Backend.Check using (Problem; showProblem)
+open import HEP.MLIR.Compile using (compile)
 
 private
   showHists : List (String × Axis) → String
@@ -32,6 +35,10 @@ private
   showBool true  = "true"
   showBool false = "false"
 
+  showCompiled : List Problem ⊎ String → String
+  showCompiled (inj₁ ps)   = unlines (List.map showProblem ps)
+  showCompiled (inj₂ mlir) = mlir
+
 main : Main
 main = run do
   let rep = analyze demoAnalysis
@@ -46,5 +53,5 @@ main = run do
   putStrLn ""
   putStrLn "=== Analysis ==="
   putStrLn (showAnalysis demoAnalysis)
-  putStrLn "=== Scalar MLIR kernel ==="
-  putStrLn (emitAnalysisKernelMLIR "hep_demo" demoAnalysis)
+  putStrLn "=== Scalar MLIR kernel and finalize ==="
+  putStrLn (showCompiled (compile nothing "hep_demo" demoAnalysis))

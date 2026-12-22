@@ -22,12 +22,8 @@ elaborateAt p n empty         = skip
 elaborateAt p n (a ∥ b)       =
   elaborateAt p n a & elaborateAt p (n + length (cutSites p a)) b
 elaborateAt p n (channel s a) = elaborateAt (joinPath p s) n a
-elaborateAt p n (when c a)    =
-  put counts n c & guard c (elaborateAt p (suc n) a)
-elaborateAt p n (branch c t f) =
-  put counts n c
-  & guard c (elaborateAt p (suc n) t)
-  & guard (notB c) (elaborateAt p (suc n + length (cutSites p t)) f)
+elaborateAt p n (guard c a)   = guard c (elaborateAt p n a)
+elaborateAt p n (tally c)     = put counts n c
 elaborateAt p n (withSF k w a) = scale w (elaborateAt p n a)
 elaborateAt p n (hist1D h x e) = put moments (joinPath p h , x) e
 elaborateAt p n (each c es a)  = each c es (elaborateAt p n a)

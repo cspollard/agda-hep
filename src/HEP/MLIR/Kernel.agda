@@ -17,6 +17,7 @@ open import Data.Empty using (⊥-elim)
 open import Data.Fin.Base using (Fin; zero; toℕ)
 open import Data.List.Base using (List; []; _∷_; _++_; foldl; map; concatMap; allFin)
 open import Data.List.Membership.Propositional using (_∈_)
+open import Data.List.Properties using (concatMap-++)
 open import Data.List.Relation.Unary.All as All using (All; []; _∷_)
 import Data.List.Relation.Unary.All.Properties as AllP
 import Data.List.Membership.DecPropositional as DecMembership
@@ -270,17 +271,21 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
     nominal∈ = Data.List.Relation.Unary.Any.here refl
       where import Data.List.Relation.Unary.Any
 
-  module _ (nonempty : NonEmptyAxes a) (o₀ : Out) (zeroed : ∀ c → read o₀ c ≡ 0ℚ)
-           (is : List ℕ) where
+  -- What every cell of `o` holds once the events `es` have been added to
+  -- zeroed buffers.
+  Filled : Out → List (Event Γ) → Set
+  Filled o es = ∀ c → read o c
+    ≡ Sum.reduce (λ u → emitted u c (runStream u program es)) (universes vs)
 
-    private
-      es = events is
+  loop-filled : ∀ (o₀ : Out) → (∀ c → read o₀ c ≡ 0ℚ) → ∀ is → Filled (loop o₀ is) (events is)
+  loop-filled o₀ zeroed is c =
+    trans (loop-correct is o₀ c)
+      (trans (cong (_+ _) (zeroed c)) (ℚP.+-identityˡ _))
 
-      filled : ∀ c → read (loop o₀ is) c
-             ≡ Sum.reduce (λ u → emitted u c (runStream u program es)) (universes vs)
-      filled c =
-        trans (loop-correct is o₀ c)
-          (trans (cong (_+ _) (zeroed c)) (ℚP.+-identityˡ _))
+  -- `finalize` on any buffers that hold the events `es`, however they were
+  -- filled.
+  module _ (nonempty : NonEmptyAxes a) (o : Out) (es : List (Event Γ))
+           (filled : Filled o es) where
 
     ------------------------------------------------------------------------
     -- Histograms
@@ -380,7 +385,7 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
         -- The loop's value in the slot of universe `u`.
         looped
           : ∀ u → u ∈ universes vs → ∀ v → toℕ v ≡ findVarIdx u vs
-          → read (loop o₀ is) (cell v) ≡ (if need u then momentAt k (bins u) else 0ℚ)
+          → read o (cell v) ≡ (if need u then momentAt k (bins u) else 0ℚ)
         looped u u∈ v at-v =
           trans (filled (cell v))
             (trans (only u∈ (λ u′ → emitted u′ (cell v) (runStream u′ program es)) elsewhere)
@@ -421,18 +426,18 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
         ... | refl | refl with trans (sym q) miss
         ... | ()
 
-      kernel-hist
+      final-hist
         : ∀ u → u ∈ universes vs → ∀ v → toℕ v ≡ findVarIdx u vs
-        → finalize (loop o₀ is) (cell v) ≡ momentAt k (bins u)
-      kernel-hist u u∈ v at-v =
+        → finalize o (cell v) ≡ momentAt k (bins u)
+      final-hist u u∈ v at-v =
         choose ((toℕ v , toℕ j) ∈²? nominalCopies a) (need u) refl
         where
           here-slot : (toℕ v , toℕ j) ≡ (findVarIdx u vs , findHistIdx path (planHists p))
           here-slot = cong₂ _,_ at-v at-j
 
           choose : ∀ (d : Dec ((toℕ v , toℕ j) ∈ nominalCopies a)) x → need u ≡ x
-                 → (if does d then proj₁ (loop o₀ is) ((zero , j) , (b , k))
-                    else proj₁ (loop o₀ is) ((v , j) , (b , k)))
+                 → (if does d then proj₁ o ((zero , j) , (b , k))
+                    else proj₁ o ((v , j) , (b , k)))
                    ≡ momentAt k (bins u)
           choose (yes m) true q =
             ⊥-elim (not-copied u u∈ q (subst (_∈ nominalCopies a) here-slot m))
@@ -506,7 +511,7 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
 
         looped
           : ∀ u → u ∈ universes vs → ∀ v → toℕ v ≡ findVarIdx u vs
-          → read (loop o₀ is) (cell v) ≡ (if need u then fieldAt f (line u) else 0ℚ)
+          → read o (cell v) ≡ (if need u then fieldAt f (line u) else 0ℚ)
         looped u u∈ v at-v =
           trans (filled (cell v))
             (trans (only u∈ (λ u′ → emitted u′ (cell v) (runStream u′ program es)) elsewhere)
@@ -539,14 +544,14 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
         ... | refl with trans (sym q) miss
         ... | ()
 
-      kernel-cut
+      final-cut
         : ∀ u → u ∈ universes vs → ∀ v → toℕ v ≡ findVarIdx u vs
-        → finalize (loop o₀ is) (cell v) ≡ fieldAt f (line u)
-      kernel-cut u u∈ v at-v = choose (toℕ v ∈? cutCopies a) (need u) refl
+        → finalize o (cell v) ≡ fieldAt f (line u)
+      final-cut u u∈ v at-v = choose (toℕ v ∈? cutCopies a) (need u) refl
         where
           choose : ∀ (d : Dec (toℕ v ∈ cutCopies a)) x → need u ≡ x
-                 → (if does d then proj₂ (loop o₀ is) ((zero , j) , f)
-                    else proj₂ (loop o₀ is) ((v , j) , f))
+                 → (if does d then proj₂ o ((zero , j) , f)
+                    else proj₂ o ((v , j) , f))
                    ≡ fieldAt f (line u)
           choose (yes m) true q =
             ⊥-elim (not-copied u u∈ q (subst (_∈ cutCopies a) at-v m))
@@ -561,3 +566,62 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
             where
               unselected : ∀ u′ → need u′ ≡ false → line u′ ≡ line nothing
               unselected (just x) miss = core-unselected a x miss (toℕ j) es
+
+  --------------------------------------------------------------------------
+  -- One loop over zeroed buffers
+  --------------------------------------------------------------------------
+
+  module _ (nonempty : NonEmptyAxes a) (o₀ : Out) (zeroed : ∀ c → read o₀ c ≡ 0ℚ)
+           (is : List ℕ) where
+
+    module _ {path ax} (h∈ : (path , ax) ∈ planHists p)
+             (j : Fin (nHistSlots p)) (at-j : toℕ j ≡ findHistIdx path (planHists p))
+             (b : Fin (nBinSlots p)) (k : Fin 3) where
+
+      kernel-hist
+        : ∀ u → u ∈ universes vs → ∀ v → toℕ v ≡ findVarIdx u vs
+        → finalize (loop o₀ is) (histCell ((v , j) , (b , k)))
+          ≡ momentAt k (histState path (toℕ b) (runStream u program (events is)))
+      kernel-hist =
+        final-hist nonempty (loop o₀ is) (events is) (loop-filled o₀ zeroed is) h∈ j at-j b k
+
+    module _ (j : Fin n) (f : Fin 4) where
+
+      kernel-cut
+        : ∀ u → u ∈ universes vs → ∀ v → toℕ v ≡ findVarIdx u vs
+        → finalize (loop o₀ is) (cutCell ((v , j) , f))
+          ≡ fieldAt f (cutState (toℕ j) (runStream u program (events is)))
+      kernel-cut =
+        final-cut nonempty (loop o₀ is) (events is) (loop-filled o₀ zeroed is) j f
+
+------------------------------------------------------------------------
+-- Two kernels on the same buffers
+------------------------------------------------------------------------
+
+-- A harness runs the kernel of one width over part of the events and that of
+-- another, say the scalar one, over the rest. The buffers then hold all of them.
+module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env event)
+         (a : Analysis Γ) (w w′ : Width) where
+
+  loop-split
+    : ∀ o₀ → (∀ c → read o₀ c ≡ 0ℚ) → ∀ is is′
+    → Filled env st w a (loop env st w′ a (loop env st w a o₀ is) is′)
+             (events env st w a is ++ events env st w′ a is′)
+  loop-split o₀ zeroed is is′ c =
+    trans (loop-correct env st w′ a is′ (loop env st w a o₀ is) c)
+      (trans (cong (_+ _) (loop-filled env st w a o₀ zeroed is c))
+        (trans (sym (Sum.reduce-∙ (at es) (at es′) (universes (planVars (planOf a)))))
+               (Sum.reduce-cong joined (universes (planVars (planOf a))))))
+    where
+      es  = events env st w a is
+      es′ = events env st w′ a is′
+
+      at : List (Event Γ) → Universe → ℚ
+      at xs u = total (neededBy a) u c (runStream u (elaborate a) xs)
+
+      joined : ∀ u → at es u + at es′ u ≡ at (es ++ es′) u
+      joined u =
+        sym (trans (cong (total (neededBy a) u c)
+                     (concatMap-++ (λ e → run u (row e) (weight e) (elaborate a)) es es′))
+              (Sum.reduce-++ (contrib (neededBy a) u c)
+                             (runStream u (elaborate a) es) (runStream u (elaborate a) es′)))

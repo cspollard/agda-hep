@@ -12,6 +12,7 @@
 -- compiled outputs by histogram name.
 module HEP.Transform.Rewrite where
 
+open import Data.Bool.Base using (Bool; true; false; _∧_)
 open import Data.List.Base using (List; []; _∷_; _++_)
 open import Data.Maybe.Base using (Maybe; just; nothing)
 open import Data.Nat.Properties using () renaming (_≟_ to _≟ᴺ_)
@@ -54,11 +55,29 @@ private
 ------------------------------------------------------------------------
 
 private
-  fuse : (c : Expr Γ bool) (a : Analysis Γ) → Rewrite (when c a)
-  fuse c (when d a) =
-    rewritten (when (andB c d) a) when-when
+  -- No fills at all: only counts, under cuts.
+  silent : Analysis Γ → Bool
+  silent (tally _)   = true
+  silent (guard _ a) = silent a
+  silent (a ∥ b)     = silent a ∧ silent b
+  silent _           = false
+
+  -- Push the cut `c` onto the cuts of `a`. The counts beside them stay under
+  -- `c` alone, so the cutflow keeps its rows.
+  fuse  : (c : Expr Γ bool) (a : Analysis Γ) → Rewrite (guard c a)
+  split : (c : Expr Γ bool) (a b : Analysis Γ) → Rewrite (guard c a) → Rewrite (guard c b)
+        → Rewrite (guard c (a ∥ b))
+  split c a b (rewritten a′ p s) (rewritten b′ q t) =
+    rewritten (a′ ∥ b′) (≋-trans guard-∥ (∥-cong p q)) (s ++ t)
+
+  fuse c (guard d a) =
+    rewritten (guard (andB c d) a) guard-guard
       (("fuse cuts " ++ₛ showExpr c ++ₛ " and " ++ₛ showExpr d) ∷ [])
-  fuse c a = keep (when c a)
+  fuse c (a ∥ b) with silent a | silent b
+  ... | true  | _     = split c a b (keep (guard c a)) (fuse c b)
+  ... | false | true  = split c a b (fuse c a) (keep (guard c b))
+  ... | false | false = keep (guard c (a ∥ b))
+  fuse c a = keep (guard c a)
 
 fuseCuts : (a : Analysis Γ) → Rewrite a
 fuseCuts empty = keep empty
@@ -69,13 +88,10 @@ fuseCuts (a ∥ b) =
 fuseCuts (channel n a) =
   let rewritten a′ p s = fuseCuts a
   in rewritten (channel n a′) (channel-cong n p) s
-fuseCuts (when c a) =
+fuseCuts (guard c a) =
   let rewritten a′ p s = fuseCuts a
-  in andThen (rewritten (when c a′) (when-cong c p) s) (fuse c a′)
-fuseCuts (branch c t f) =
-  let rewritten t′ p s = fuseCuts t
-      rewritten f′ q u = fuseCuts f
-  in rewritten (branch c t′ f′) (branch-cong c p q) (s ++ u)
+  in andThen (rewritten (guard c a′) (guard-cong c p) s) (fuse c a′)
+fuseCuts (tally c) = keep (tally c)
 fuseCuts (each c es a) =
   let rewritten a′ p s = fuseCuts a
   in rewritten (each c es a′) (each-cong c es p) s
@@ -127,12 +143,12 @@ combine (channel s a) (channel t b) with s StrP.≟ t
   in just (rewritten (channel s c)
              (≋-trans (≋-sym (channel-∥ s)) (channel-cong s p))
              (("share channel " ++ₛ s) ∷ l))
-combine (when c a) (when d b) with c ≟ᴱ d
+combine (guard c a) (guard d b) with c ≟ᴱ d
 ... | nothing = nothing
 ... | just refl =
   let rewritten e p l = merge a b
-  in just (rewritten (when c e)
-             (≋-trans (≋-sym when-∥) (when-cong c p))
+  in just (rewritten (guard c e)
+             (≋-trans (≋-sym guard-∥) (guard-cong c p))
              (("share cut " ++ₛ showExpr c) ∷ l))
 combine (withSF k v a) (withSF j w b) with k ≟ᴺ j | v ≟ᴱ w
 ... | yes refl | just refl =
@@ -153,13 +169,10 @@ share (a ∥ b) =
 share (channel n a) =
   let rewritten a′ p s = share a
   in rewritten (channel n a′) (channel-cong n p) s
-share (when c a) =
+share (guard c a) =
   let rewritten a′ p s = share a
-  in rewritten (when c a′) (when-cong c p) s
-share (branch c t f) =
-  let rewritten t′ p s = share t
-      rewritten f′ q u = share f
-  in rewritten (branch c t′ f′) (branch-cong c p q) (s ++ u)
+  in rewritten (guard c a′) (guard-cong c p) s
+share (tally c) = keep (tally c)
 share (each c es a) =
   let rewritten a′ p s = share a
   in rewritten (each c es a′) (each-cong c es p) s

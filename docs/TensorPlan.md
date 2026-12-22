@@ -13,9 +13,9 @@ How an `Analysis` becomes a kernel today, and what is left. Usage, calling conve
 
 ## Follow-ups
 
-- Measure performance before optimising.
+- **Batched kernels are mostly slower than scalar ones.** One informal measurement (2026-12-22, Apple M2 Pro, LLVM 23, `clang -O2`, the `rt-test` kernels run 4000 times over its 1003 cache-resident events; no benchmark is checked in), in ns per event, scalar / batch 8: demo 13 / 13, edge 27 / 31, split 9 / 10, flat 2.2 / 2.7, jets 107 / 147. The likely cause is that accumulation, and every `fold` and `each` loop, is unrolled lane by lane, but this has not been profiled.
 - Batched kernels unroll accumulation per lane, so code size grows with `B × fills`, where each variation a histogram depends on is another fill. A variation that only changes weights could share the bin computation.
-- Each cut costs four tensor updates per event (per lane when batched) and per variation it depends on, whether or not the caller wants a cutflow.
+- Each cut costs four tensor updates per event (per lane when batched) and per variation the cutflow depends on, whether or not the caller wants a cutflow.
 - Histogram tensors are dense and padded to the widest axis.
 - Cheap cuts are masked and expensive channels are not branched around (`scf.if`); no cost model.
 - No parallel loop; splitting `[begin, end)` into separate histograms and adding them is valid (`≋`, `observe-++`).

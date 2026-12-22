@@ -20,6 +20,7 @@ open import Data.List.Base using (List; []; _∷_)
 open import Data.Maybe.Base using (just; nothing)
 open import Data.Product using (_,_)
 open import Data.String.Base using (String)
+open import Data.Sum.Base using (_⊎_)
 open import Relation.Binary.PropositionalEquality using (_≡_; refl)
 
 open import HEP.DSL.Types
@@ -30,7 +31,8 @@ open import HEP.Backend.Static
   using (StaticReport; analyze; hists; sfSlots; varIds; hasDuplicateSF)
 open import HEP.DSL.Variations using (Universe)
 open import HEP.Backend.Eval using (mkFill; evalStream)
-open import HEP.MLIR.LowerAnalysis using (emitAnalysisKernelMLIR; emitBatchKernelMLIR)
+open import HEP.Backend.Check using (Problem; check)
+open import HEP.MLIR.Compile using (compile)
 ```
 
 ---
@@ -178,17 +180,17 @@ Accumulating these fills on the two axes gives (variation slot `0` is nominal):
 
 `HEP.MLIR.LowerAnalysis` lowers `demo` to a kernel function with one fused `scf.for` loop. Its arguments are the schema's columns, the event weights, an index range, and the histogram and cutflow buffers it adds into. Tensor shapes and histogram/variation indices come from [`HEP.Backend.Plan`](../src/HEP/Backend/Plan.agda), and CSE (via `eqHEP`) shares repeated column loads and cuts:
 
-```agda
-scalarMLIR : String
-scalarMLIR = emitAnalysisKernelMLIR "demo_scalar" demo
-```
-
-The same lowering at batch width 8 (`vector<8xf64>` / `vector<8xi1>`) gives the vectorized kernel. Bin ranges come from the axes in the AST:
+A harness gets its MLIR from [`compile`](../src/HEP/MLIR/Compile.agda), which emits the scalar kernel, the batched one and `finalize`, or lists why it will not: a scale factor applied inside itself, one histogram with two axes, an axis with no bins, names that are ambiguous or not valid identifiers. `demo` passes:
 
 ```agda
-batchMLIR : String
-batchMLIR = emitBatchKernelMLIR 8 "demo_batch" demo
+demo-passes : check demo ≡ []
+demo-passes = refl
+
+kernels : List Problem ⊎ String
+kernels = compile (just 8) "demo" demo
 ```
+
+The batched kernel is the same lowering at batch width 8 (`vector<8xf64>` / `vector<8xi1>`). Bin ranges come from the axes in the AST.
 
 ---
 

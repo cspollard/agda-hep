@@ -84,14 +84,10 @@ core-fills (a ∥ b) p n r w u =
   merge (run u r w (elaborateAt p n a)) _
         (core-fills a p n r w u) (core-fills b p _ r w u)
 core-fills (channel s a) p n r w u = core-fills a (joinPath p s) n r w u
-core-fills (when c a) p n r w u with evalExpr u r c
-... | true  = core-fills a p (suc n) r w u
+core-fills (guard c a) p n r w u with evalExpr u r c
+... | true  = core-fills a p n r w u
 ... | false = refl
-core-fills (branch c t f) p n r w u with evalExpr u r c
-... | true  =
-  trans (cong (filterᵇ isFill) (++-identityʳ (run u r w (elaborateAt p (suc n) t))))
-        (core-fills t p (suc n) r w u)
-... | false = core-fills f p _ r w u
+core-fills (tally c) p n r w u = refl
 core-fills (withSF k v a) p n r w u = core-fills a p n r (w * evalExpr u r v) u
 core-fills (hist1D h x e) p n r w u = refl
 core-fills (each {fs} c es a) p n r w u = over (lookupRow r c)
@@ -213,10 +209,8 @@ private
   unreached (a ∥ b) p r w u =
     join (cutflow a (mkCutCtx r p w u false)) _ (unreached a p r w u) (unreached b p r w u)
   unreached (channel s a) p r w u = unreached a (joinPath p s) r w u
-  unreached (when c a) p r w u = refl ∷ unreached a p r w u
-  unreached (branch c t f) p r w u =
-    refl ∷ join (cutflow t (mkCutCtx r p w u false)) _
-                (unreached t p r w u) (unreached f p r w u)
+  unreached (guard c a) p r w u = unreached a p r w u
+  unreached (tally c) p r w u = refl ∷ []
   unreached (withSF k v a) p r w u = unreached a p r (w * evalExpr u r v) u
   unreached (hist1D h x e) p r w u = []
   unreached (each {fs} c es a) p r w u =
@@ -295,39 +289,14 @@ private
   guarded a p n r w u k true  eq = eq
   guarded a p n r w u k false eq = sym (rowAt-zeros n (unreached a p r w u) k)
 
-  -- One cut's line followed by what is below it.
-  after : ∀ n k u path name w q xs below
-        → cutState k xs ≡ rowAt (suc n) (rows below) k
-        → cutState k (emission counts n 0 (Reducer.act countsR w (entry counts q)) ∷ xs)
-          ≡ rowAt n (rows (cutEntry u path name w true q ∷ below)) k
-  after n k u path name w q xs below eq =
-    trans (split-cuts k (emission counts n 0 _ ∷ []) xs)
-      (trans (cong₂ _∙_ (at-cut n k u path name w q) eq)
-             (sym (rowAt-∷ n _ (rows below) k)))
-
 core-rows empty p n r w u k = sym (rowAt-[] n k)
 core-rows (a ∥ b) p n r w u k =
   both a b n r p w u k true true (run u r w (elaborateAt p n a)) _
        (core-rows a p n r w u k) (core-rows b p _ r w u k)
 core-rows (channel s a) p n r w u k = core-rows a (joinPath p s) n r w u k
-core-rows (when c a) p n r w u k =
-  after n k u p (showExpr c) w (evalExpr u r c)
-        (if evalExpr u r c then run u r w (elaborateAt p (suc n) a) else [])
-        (cutflow a (mkCutCtx r p w u (evalExpr u r c)))
-        (guarded a p (suc n) r w u k (evalExpr u r c) (core-rows a p (suc n) r w u k))
-core-rows (branch c t f) p n r w u k =
-  after n k u p (showExpr c) w q
-    ((if q then run u r w (elaborateAt p (suc n) t) else [])
-       ++ (if not q then run u r w (elaborateAt p m f) else []))
-    (cutflow t (mkCutCtx r p w u q) ++ cutflow f (mkCutCtx r p w u (not q)))
-    (both t f (suc n) r p w u k q (not q)
-          (if q then run u r w (elaborateAt p (suc n) t) else [])
-          (if not q then run u r w (elaborateAt p m f) else [])
-          (guarded t p (suc n) r w u k q (core-rows t p (suc n) r w u k))
-          (guarded f p m r w u k (not q) (core-rows f p m r w u k)))
-  where
-    q = evalExpr u r c
-    m = suc n + length (cutSites p t)
+core-rows (guard c a) p n r w u k =
+  guarded a p n r w u k (evalExpr u r c) (core-rows a p n r w u k)
+core-rows (tally c) p n r w u k = at-cut n k u p (showExpr c) w (evalExpr u r c)
 core-rows (withSF x v a) p n r w u k = core-rows a p n r (w * evalExpr u r v) u k
 core-rows (hist1D h x e) p n r w u k = sym (rowAt-[] n k)
 core-rows (each {fs} c es a) p n r w u k =

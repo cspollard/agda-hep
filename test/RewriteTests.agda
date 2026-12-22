@@ -10,6 +10,7 @@ open import Relation.Binary.PropositionalEquality using (_≡_; refl)
 open import HEP.DSL.Analysis
 open import HEP.Backend.Eval using (FillRecord; evalStreamUnder)
 open import HEP.Examples.Toy
+open import HEP.Backend.Cutflow using (cutSites; cutflowStream)
 open import HEP.Semantics
 open import HEP.Transform.Rewrite
 
@@ -21,9 +22,20 @@ verbose =
   ∥ channel "cr" ptH
   ∥ channel "sr" (when (# "pass_trig") (withSF 0 (litN 2) nJetsH))
 
+-- The selection is applied once; both counts stay, one cutflow row for each
+-- declaration.
 _ : result (share verbose)
   ≡ ( channel "cr" ptH
-    ∥ channel "sr" (when (# "pass_trig") (withSF 0 (litN 2) (ptH ∥ nJetsH))) )
+    ∥ channel "sr"
+        ( tally (# "pass_trig")
+        ∥ when (# "pass_trig") (withSF 0 (litN 2) (ptH ∥ nJetsH))) )
+_ = refl
+
+_ : cutSites "" (result (share verbose)) ≡ cutSites "" verbose
+_ = refl
+
+_ : cutflowStream (result (share verbose)) demoEvents
+  ≡ cutflowStream verbose demoEvents
 _ = refl
 
 _ : trace (share verbose)
@@ -40,7 +52,18 @@ _ = refl
 nested : Analysis Toy
 nested = when (# "pass_trig") (when (# "is_barrel") ptH)
 
-_ : result (optimise nested) ≡ when (andB (# "pass_trig") (# "is_barrel")) ptH
+-- The fill is under one conjunction; the two counts stay where they were.
+_ : result (optimise nested)
+  ≡ ( tally (# "pass_trig")
+    ∥ guard (# "pass_trig") (tally (# "is_barrel"))
+    ∥ guard (andB (# "pass_trig") (# "is_barrel")) ptH )
+_ = refl
+
+_ : cutSites "" (result (optimise nested)) ≡ cutSites "" nested
+_ = refl
+
+_ : cutflowStream (result (optimise nested)) demoEvents
+  ≡ cutflowStream nested demoEvents
 _ = refl
 
 -- The guarantee comes with the rewrite: any histogram content is unchanged.

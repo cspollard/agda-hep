@@ -326,7 +326,7 @@ _ : evalEvent doPipeline evtBarrel
 _ = refl
 
 _ : showAnalysis doPipeline
-  ≡ "channel sr\n  when (pass_trig && (pt >= 25.0))\n    sf 0 2.0\n      hist pt [30, 0.0, 300.0] pt\n      hist njets [10, 0.0, 10.0] njets\n"
+  ≡ "channel sr\n  count (pass_trig && (pt >= 25.0))\n  where (pass_trig && (pt >= 25.0))\n    sf 0 2.0\n      hist pt [30, 0.0, 300.0] pt\n      hist njets [10, 0.0, 10.0] njets\n"
 _ = refl
 
 ------------------------------------------------------------------------

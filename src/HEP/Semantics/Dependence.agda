@@ -44,10 +44,6 @@ private
           → (if b then x else y) ≡ (if b′ then x′ else y′)
   if-cong refl refl refl = refl
 
-  cong₃ : ∀ {A B C D : Set} (f : A → B → C → D) {a a′ b b′ c c′}
-        → a ≡ a′ → b ≡ b′ → c ≡ c′ → f a b c ≡ f a′ b′ c′
-  cong₃ f refl refl refl = refl
-
   ∨-false : ∀ x {y} → x ∨ y ≡ false → x ≡ false
   ∨-false false _ = refl
 
@@ -141,17 +137,12 @@ run-nominal φ v r (a ∥ b)        p o =
                          (Sum.map₂ (∨-falseʳ (observes v a)) o))
 run-nominal φ v r (channel s a)  p o =
   cong (ValueAlg.vChan φ s) (run-nominal φ v r a p o)
-run-nominal φ v r (when c a)     p o =
-  cong₂ (ValueAlg.vWhen φ c)
+run-nominal φ v r (guard c a)    p o =
+  cong₂ (ValueAlg.vGuard φ c)
     (evalExpr-unused v r c (∨-false (uses v c) p))
     (run-nominal φ v r a (∨-falseʳ (uses v c) p) o)
-run-nominal φ v r (branch c t f) p o =
-  cong₃ (ValueAlg.vBranch φ c)
-    (evalExpr-unused v r c (∨-false (uses v c) p))
-    (run-nominal φ v r t (∨-false (selects v t) (∨-falseʳ (uses v c) p))
-                         (Sum.map₂ (∨-false (observes v t)) o))
-    (run-nominal φ v r f (∨-falseʳ (selects v t) (∨-falseʳ (uses v c) p))
-                         (Sum.map₂ (∨-falseʳ (observes v t)) o))
+run-nominal φ v r (tally c)      p _ =
+  cong (ValueAlg.vTally φ c) (evalExpr-unused v r c p)
 run-nominal φ v r (withSF k w a) p o =
   cong₂ (ValueAlg.vSF φ k w)
     (evalExpr-unused v r w (∨-false (uses v w) p))
@@ -202,8 +193,8 @@ fillValue = record
   { vEmpty  = λ _ _ → []
   ; vPar    = λ a b p w → a p w ++ b p w
   ; vChan   = λ s a p w → a (joinPath p s) w
-  ; vWhen   = λ _ q a p w → if q then a p w else []
-  ; vBranch = λ _ q t f p w → if q then t p w else f p w
+  ; vGuard  = λ _ q a p w → if q then a p w else []
+  ; vTally  = λ _ _ _ _ → []
   ; vSF     = λ _ _ x a p w → a p (w * x)
   ; vHist1D = λ n x _ q p w → mkFill (joinPath p n) nothing x q w ∷ []
   ; vEach   = λ _ _ _ bodies p w → concatMap (λ s → s p w) bodies
@@ -217,12 +208,10 @@ eval-is-fold (a ∥ b) r p w u =
   trans (cong₂ _++_ (eval-is-fold a r p w u) (eval-is-fold b r p w u))
         (sym (map-++ (retag u) (run fillValue u r a p w) _))
 eval-is-fold (channel s a) r p w u = eval-is-fold a r (joinPath p s) w u
-eval-is-fold (when c a) r p w u with evalExpr u r c
+eval-is-fold (guard c a) r p w u with evalExpr u r c
 ... | true  = eval-is-fold a r p w u
 ... | false = refl
-eval-is-fold (branch c t f) r p w u with evalExpr u r c
-... | true  = eval-is-fold t r p w u
-... | false = eval-is-fold f r p w u
+eval-is-fold (tally c) r p w u = refl
 eval-is-fold (withSF k x a) r p w u = eval-is-fold a r p (w * evalExpr u r x) u
 eval-is-fold (hist1D n x e) r p w u = refl
 eval-is-fold (each {fs} c es a) r p w u = over (lookupRow r c)
@@ -267,12 +256,10 @@ private
       (cong₂ _++_ (none h a ctx (∨-false (fills h (ctxPath ctx) a) p))
                   (none h b ctx (∨-falseʳ (fills h (ctxPath ctx) a) p)))
   none h (channel s a) ctx p = none h a _ p
-  none h (when c a) ctx p with evalIn ctx c
+  none h (guard c a) ctx p with evalIn ctx c
   ... | true  = none h a ctx p
   ... | false = refl
-  none h (branch c t f) ctx p with evalIn ctx c
-  ... | true  = none h t ctx (∨-false (fills h (ctxPath ctx) t) p)
-  ... | false = none h f ctx (∨-falseʳ (fills h (ctxPath ctx) t) p)
+  none h (tally c) ctx p = refl
   none h (withSF k w a) ctx p = none h a _ p
   none h (hist1D n x e) ctx p rewrite p = refl
   none h (each {fs} c es a) ctx p = over (lookupRow (ctxRow ctx) c)
@@ -295,17 +282,12 @@ fills-slice h (a ∥ b) ctx =
   trans (split h (⟦ a ⟧ ctx) (⟦ b ⟧ ctx))
         (cong₂ _++_ (fills-slice h a ctx) (fills-slice h b ctx))
 fills-slice h (channel s a) ctx = fills-slice h a _
-fills-slice h (when c a) ctx with fills h (ctxPath ctx) a in eq
-... | false = none h (when c a) ctx eq
+fills-slice h (guard c a) ctx with fills h (ctxPath ctx) a in eq
+... | false = none h (guard c a) ctx eq
 ... | true with evalIn ctx c
 ...   | true  = fills-slice h a ctx
 ...   | false = refl
-fills-slice h (branch c t f) ctx
-  with fills h (ctxPath ctx) t ∨ fills h (ctxPath ctx) f in eq
-... | false = none h (branch c t f) ctx eq
-... | true with evalIn ctx c
-...   | true  = fills-slice h t ctx
-...   | false = fills-slice h f ctx
+fills-slice h (tally c) ctx = refl
 fills-slice h (withSF k w a) ctx with fills h (ctxPath ctx) a in eq
 ... | false = none h (withSF k w a) ctx eq
 ... | true  = fills-slice h a _
@@ -360,9 +342,8 @@ cutValue = record
   { vEmpty  = λ _ _ _ → []
   ; vPar    = λ a b p w m → a p w m ++ b p w m
   ; vChan   = λ s a p w m → a (joinPath p s) w m
-  ; vWhen   = λ c q a p w m → cutEntry nothing p (showExpr c) w m q ∷ a p w (m ∧ q)
-  ; vBranch = λ c q t f p w m →
-                cutEntry nothing p (showExpr c) w m q ∷ (t p w (m ∧ q) ++ f p w (m ∧ not q))
+  ; vGuard  = λ _ q a p w m → a p w (m ∧ q)
+  ; vTally  = λ c q p w m → cutEntry nothing p (showExpr c) w m q ∷ []
   ; vSF     = λ _ _ x a p w m → a p (w * x) m
   ; vHist1D = λ _ _ _ _ _ _ _ → []
   ; vEach   = λ _ _ zero bodies p w m →
@@ -400,15 +381,10 @@ cutflow-is-fold (a ∥ b) r p w u m =
   trans (cong₂ _++_ (cutflow-is-fold a r p w u m) (cutflow-is-fold b r p w u m))
         (sym (map-++ (retagCut u) (run cutValue u r a p w m) _))
 cutflow-is-fold (channel s a) r p w u m = cutflow-is-fold a r (joinPath p s) w u m
-cutflow-is-fold (when c a) r p w u m =
-  cong₂ _∷_ (retag-entry u p (showExpr c) w m (evalExpr u r c))
-            (cutflow-is-fold a r p w u (m ∧ evalExpr u r c))
-cutflow-is-fold (branch c t f) r p w u m =
-  cong₂ _∷_ (retag-entry u p (showExpr c) w m (evalExpr u r c))
-    (trans (cong₂ _++_ (cutflow-is-fold t r p w u (m ∧ evalExpr u r c))
-                       (cutflow-is-fold f r p w u (m ∧ not (evalExpr u r c))))
-           (sym (map-++ (retagCut u)
-                        (run cutValue u r t p w (m ∧ evalExpr u r c)) _)))
+cutflow-is-fold (guard c a) r p w u m =
+  cutflow-is-fold a r p w u (m ∧ evalExpr u r c)
+cutflow-is-fold (tally c) r p w u m =
+  cong (_∷ []) (retag-entry u p (showExpr c) w m (evalExpr u r c))
 cutflow-is-fold (withSF k x a) r p w u m =
   cutflow-is-fold a r p (w * evalExpr u r x) u m
 cutflow-is-fold (hist1D n x e) r p w u m = refl
@@ -466,11 +442,8 @@ cutflow-sites a r p w u m =
       trans (map-++ cutKey (run cutValue u r a p w m) _)
             (cong₂ _++_ (keys a r p w m) (keys b r p w m))
     keys (channel s a) r p w m = keys a r (joinPath p s) w m
-    keys (when c a) r p w m = cong₂ _∷_ (key p _ w m _) (keys a r p w _)
-    keys (branch c t f) r p w m =
-      cong₂ _∷_ (key p _ w m _)
-        (trans (map-++ cutKey (run cutValue u r t p w (m ∧ evalExpr u r c)) _)
-               (cong₂ _++_ (keys t r p w _) (keys f r p w _)))
+    keys (guard c a) r p w m = keys a r p w _
+    keys (tally c) r p w m = cong (_∷ []) (key p _ w m _)
     keys (withSF k x a) r p w m = keys a r p _ m
     keys (hist1D n x e) r p w m = refl
     keys (each {fs} c es a) r p w m =

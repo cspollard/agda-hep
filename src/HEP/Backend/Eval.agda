@@ -105,10 +105,9 @@ evalAlg = record
   ; onPar    = λ a b ctx → a ctx ++ b ctx
   ; onChan   = λ label body ctx →
                  body (record ctx { ctxPath = joinPath (ctxPath ctx) label })
-  ; onWhen   = λ cond body ctx →
+  ; onGuard  = λ cond body ctx →
                  if evalIn ctx cond then body ctx else []
-  ; onBranch = λ cond t f ctx →
-                 if evalIn ctx cond then t ctx else f ctx
+  ; onTally  = λ _ _ → []
   ; onSF     = λ _ wExpr body ctx →
                  body (record ctx { ctxWeight = ctxWeight ctx * evalIn ctx wExpr })
   ; onHist1D = λ name x obs ctx →

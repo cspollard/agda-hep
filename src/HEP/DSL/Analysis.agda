@@ -6,7 +6,7 @@
 --   1. No opaque host closures: every expression and branch is inspectable AST.
 --   2. Applicative / SMC fan-out (`empty`, `_∥_`) for multi-histogram analyses.
 --   3. Selective branching (`when`, `branch`) for cuts, triggers, and
---      conditional scale factors — lowering to `scf.if` or `arith.select`.
+--      conditional scale factors — lowered to masked updates.
 --   4. Explicit SF slot nodes (`withSF`) and systematic variations (`varied`)
 --      so static-analysis backends can collect slots and variations without
 --      running a single event.
@@ -73,16 +73,21 @@ infix 10 #_
 #_ : ∀ {Γ τ} (name : String) {_ : T (is-just (findRef name (val τ) Γ))} → Expr Γ τ
 #_ {Γ} {τ} name {p} = col (fromIsJust (findRef name (val τ) Γ) p)
 
--- Composable Analysis DSL (free SMC + Selective + scoped SF/Var effects).
+-- Composable Analysis DSL. An analysis is an observation of an event: the
+-- constructors are what can be observed (`hist1D`, `tally`), how observations
+-- combine (`empty`, `∥`, `channel`), and the action of each generating step on
+-- them (`guard`, `withSF`, `each`; see `HEP.DSL.Step`).
 data Analysis (Γ : Schema) : Set where
   -- Applicative / monoidal unit and fan-out (shares one event stream!).
   empty    : Analysis Γ
   _∥_      : Analysis Γ → Analysis Γ → Analysis Γ
   -- Named channel scoping (corresponds to `channelWithLabel`).
   channel  : String → Analysis Γ → Analysis Γ
-  -- Selective control flow: no opaque `A → Analysis` continuation!
-  when     : Expr Γ bool → Analysis Γ → Analysis Γ
-  branch   : Expr Γ bool → Analysis Γ → Analysis Γ → Analysis Γ
+  -- A silent cut: nothing is counted. `when` is the counted one.
+  guard    : Expr Γ bool → Analysis Γ → Analysis Γ
+  -- One cutflow row: how many pass the condition and how many fail it, under
+  -- the enclosing cuts and weights. It fills no histogram.
+  tally    : Expr Γ bool → Analysis Γ
   -- Named scale-factor slot application (slot id + weight expression).
   withSF   : ℕ → Expr Γ num → Analysis Γ → Analysis Γ
   -- Leaf reduction: 1D histogram fill (name, axis, observable).
@@ -95,6 +100,14 @@ data Analysis (Γ : Schema) : Set where
            → Analysis (inner fs (vars vs ++ˡ Γ)) → Analysis Γ
 
 infixr 4 _∥_
+
+-- A cut that is counted in the cutflow.
+when : ∀ {Γ} → Expr Γ bool → Analysis Γ → Analysis Γ
+when c a = tally c ∥ guard c a
+
+-- Two complementary cuts with one cutflow row (pass is the first arm).
+branch : ∀ {Γ} → Expr Γ bool → Analysis Γ → Analysis Γ → Analysis Γ
+branch c t f = tally c ∥ (guard c t ∥ guard (notB c) f)
 
 -- `each` by name: `forEach "jets" (hist1D "pt" axis (# "pt"))`, or, to read
 -- event values inside, `forEachWith "jets" ("ht" ≔ … ⨾ done) (…)`.

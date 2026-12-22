@@ -25,7 +25,7 @@ This document covers the deep-embedded analysis language and its initial-algebra
 
 Both syntax trees are indexed by the schema `Γ`:
 
-1. **`Expr Γ τ`** — the single, typed expression language: `col`, `lit`, `litB`, `add`, `mul`, `ge`, `eqN`, `andB`, `orB`, `notB`, branchless `ite` and `fold` over a collection. `# "pt"` looks a column up by name; a missing column or a type mismatch is a type error.
+1. **`Expr Γ τ`** — the single, typed expression language: `col`, `lit`, `litB`, `add`, `mul`, `ge`, `eqN`, `andB`, `orB`, `notB`, branchless `ite`, the systematic `varied` and `fold` over a collection. `# "pt"` looks a column up by name; a missing column or a type mismatch is a type error.
 2. **`Analysis Γ`** — composable analysis graphs:
    - **Applicative / SMC fan-out:** `empty`, `_∥_` (shares a single event stream).
    - **Channel scoping:** `channel` (and helper `channelWithCut`).

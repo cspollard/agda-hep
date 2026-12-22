@@ -10,26 +10,27 @@
 --     INVARIANT: `a ∥ b` evaluates both sides on the same event with the same
 --     weight context, so siblings may freely use the same slot (each histogram
 --     sees the SF once). Double counting is NESTING: `withSF k (… withSF k …)`.
---     `branch` arms are mutually exclusive, so they may share a slot too.
+--     The arms of a `branch` are siblings in this sense, so they may too.
+--     `HEP.Backend.CheckProofs` says what this gives for the evaluator.
 --   * `hasHistConflict`: two histograms with the same path but different axes
 --     (they would alias one tensor slot).
 module HEP.Backend.Static where
 
 open import Data.Bool.Base using (Bool; true; false; _∨_; not; if_then_else_)
 open import Data.Bool.ListAction using (any)
-open import Data.List.Base using (List; []; _∷_; map)
+open import Data.List.Base using (List; []; _∷_; _++_; map)
 open import Data.Nat.Base using (ℕ; _≤ᵇ_)
 open import Data.Nat.Properties using (_≟_)
-open import Data.Product using (_×_; _,_)
+open import Data.Product using (_×_; _,_; proj₁)
 open import Data.String.Base using (String)
 import Data.String.Properties as StrP
 open import Relation.Nullary.Decidable using (yes; no; does)
 
 open import HEP.DSL.Types using (Axis; nBins; sameAxis; joinPath)
-open import HEP.DSL.Analysis using (Analysis)
+open import HEP.DSL.Analysis
 open import HEP.DSL.Algebra using (AnalysisAlg; foldAnalysis)
 open import HEP.DSL.Variations using (unionℕ; variations)
-open import HEP.Core.Program using (Program; skip; _&_; guard; scale; put; each; moments; counts)
+open import HEP.Core.Program using (Program; skip; _&_; guard; scale; put; each; moments; counts; histSites)
 open import HEP.Core.Elaborate using (elaborate)
 
 private
@@ -63,8 +64,24 @@ histClash (k , x) ((nm , y) ∷ xs) with k StrP.≟ nm
 ... | yes _ = not (sameAxis x y) ∨ histClash (k , x) xs
 ... | no  _ = histClash (k , x) xs
 
-histConflict : List (String × Axis) → List (String × Axis) → Bool
-histConflict xs ys = any (λ h → histClash h ys) xs
+-- The paths of the sites that clash with a later site.
+clashes : List (String × Axis) → List String
+clashes []       = []
+clashes (h ∷ hs) =
+  if histClash h hs then proj₁ h ∷ clashes hs else clashes hs
+
+-- The slots applied inside another application of themselves, given the slots
+-- `s` already applied around `a` (`HEP.Backend.CheckProofs`).
+reapplied : ∀ {Γ} → List ℕ → Analysis Γ → List ℕ
+reapplied s empty          = []
+reapplied s (a ∥ b)        = reapplied s a ++ reapplied s b
+reapplied s (channel _ a)  = reapplied s a
+reapplied s (guard _ a)    = reapplied s a
+reapplied s (tally _)      = []
+reapplied s (withSF k _ a) =
+  (if elemℕ k s then k ∷ [] else []) ++ reapplied (k ∷ s) a
+reapplied s (hist1D _ _ _) = []
+reapplied s (each _ _ a)   = reapplied s a
 
 record StaticReport : Set where
   constructor mkReport
@@ -80,44 +97,29 @@ open StaticReport public
 emptyReport : StaticReport
 emptyReport = mkReport [] [] [] false false
 
--- Combine two concurrent (parallel) reports. Siblings share one event and one
--- weight context, so SF overlap between them is NOT a double count.
-mergePar : StaticReport → StaticReport → StaticReport
-mergePar a b = mkReport
+-- Combine the reports of two sub-analyses. The two flags are left false here:
+-- `analyze` decides them.
+merge : StaticReport → StaticReport → StaticReport
+merge a b = mkReport
   (unionHists (hists a) (hists b))
   (unionℕ (sfSlots a) (sfSlots b))
-  []
-  (hasDuplicateSF a ∨ hasDuplicateSF b)
-  (hasHistConflict a ∨ hasHistConflict b ∨ histConflict (hists a) (hists b))
-
--- Combine two mutually exclusive branches (`Selective` branch):
--- SF slots appearing in BOTH branches are NOT double-counted!
-mergeBranch : StaticReport → StaticReport → StaticReport
-mergeBranch a b = mkReport
-  (unionHists (hists a) (hists b))
-  (unionℕ (sfSlots a) (sfSlots b))
-  []
-  (hasDuplicateSF a ∨ hasDuplicateSF b)
-  (hasHistConflict a ∨ hasHistConflict b ∨ histConflict (hists a) (hists b))
+  [] false false
 
 prefixHists : String → StaticReport → StaticReport
 prefixHists p r = record r
   { hists = map (λ (name , x) → (joinPath p name , x)) (hists r) }
 
 addSF : ℕ → StaticReport → StaticReport
-addSF k r = record r
-  { sfSlots        = insertUnique k (sfSlots r)
-  ; hasDuplicateSF = hasDuplicateSF r ∨ elemℕ k (sfSlots r)
-  }
+addSF k r = record r { sfSlots = insertUnique k (sfSlots r) }
 
 -- The Static analysis backend as an `AnalysisAlg`.
 staticAlg : AnalysisAlg (λ _ → StaticReport)
 staticAlg = record
   { onEmpty  = emptyReport
-  ; onPar    = mergePar
+  ; onPar    = merge
   ; onChan   = prefixHists
-  ; onWhen   = λ _ r → r
-  ; onBranch = λ _ t f → mergeBranch t f
+  ; onGuard  = λ _ r → r
+  ; onTally  = λ _ → emptyReport
   ; onSF     = λ k _ r → addSF k r
   ; onHist1D = λ name x _ → mkReport ((name , x) ∷ []) [] [] false false
   ; onEach   = λ _ _ r → r
@@ -133,10 +135,19 @@ programHists (put moments site e) = site ∷ []
 programHists (put counts k e)     = []
 programHists (each c es a)        = programHists a
 
+nonNull : ∀ {A : Set} → List A → Bool
+nonNull []      = false
+nonNull (_ ∷ _) = true
+
 -- `staticAlg` leaves `varIds` empty; they come from `variations`, the same
 -- function that decides which universes the reference evaluator runs.
--- The histograms are read off the elaborated program rather than taken from
--- `staticAlg`, so their paths are the ones the evaluator and the kernels use.
+-- The histograms and their clashes are read off the elaborated program rather
+-- than taken from `staticAlg`, so their paths are the ones the evaluator and
+-- the kernels use.
 analyze : ∀ {Γ} → Analysis Γ → StaticReport
 analyze a = record (foldAnalysis staticAlg a)
-  { hists = programHists (elaborate a) ; varIds = variations a }
+  { hists = programHists (elaborate a)
+  ; varIds = variations a
+  ; hasDuplicateSF = nonNull (reapplied [] a)
+  ; hasHistConflict = nonNull (clashes (histSites (elaborate a)))
+  }

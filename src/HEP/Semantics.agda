@@ -79,21 +79,18 @@ exact p = mk≋ λ ctx → ↭-reflexive (p ctx)
 channel-cong : ∀ s → a ≋ b → channel s a ≋ channel s b
 channel-cong s p = mk≋ λ ctx → at p _
 
-when-cong : ∀ (q : Expr Γ bool) → a ≋ b → when q a ≋ when q b
-when-cong {Γ} {a} {b} q p = mk≋ λ ctx → go ctx (evalIn ctx q)
+guard-cong : ∀ (q : Expr Γ bool) → a ≋ b → guard q a ≋ guard q b
+guard-cong {Γ} {a} {b} q p = mk≋ λ ctx → go ctx (evalIn ctx q)
   where
     go : ∀ ctx x → (if x then ⟦ a ⟧ ctx else []) ↭ (if x then ⟦ b ⟧ ctx else [])
     go ctx Data.Bool.Base.true  = at p ctx
     go ctx Data.Bool.Base.false = refl
 
+when-cong : ∀ (q : Expr Γ bool) → a ≋ b → when q a ≋ when q b
+when-cong q p = mk≋ λ ctx → at (guard-cong q p) ctx
+
 branch-cong : ∀ (q : Expr Γ bool) → a ≋ a′ → b ≋ b′ → branch q a b ≋ branch q a′ b′
-branch-cong {Γ} {a} {a′} {b} {b′} q p r =
-  mk≋ λ ctx → go ctx (evalIn ctx q)
-  where
-    go : ∀ ctx x → (if x then ⟦ a ⟧ ctx else ⟦ b ⟧ ctx)
-                     ↭ (if x then ⟦ a′ ⟧ ctx else ⟦ b′ ⟧ ctx)
-    go ctx Data.Bool.Base.true  = at p ctx
-    go ctx Data.Bool.Base.false = at r ctx
+branch-cong q p r = ∥-cong ≋-refl (∥-cong (guard-cong q p) (guard-cong (notB q) r))
 
 withSF-cong : ∀ k (w : Expr Γ num) → a ≋ b → withSF k w a ≋ withSF k w b
 withSF-cong k w p = mk≋ λ ctx → at p _

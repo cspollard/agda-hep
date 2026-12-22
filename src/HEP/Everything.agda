@@ -4,12 +4,16 @@
 -- Imports every library module (used by `make check` and `make html`).
 module HEP.Everything where
 
+import HEP.Backend.Check
+import HEP.Backend.CheckProofs
 import HEP.Backend.Cutflow
 import HEP.Backend.Eval
 import HEP.Backend.Plan
 import HEP.Backend.PlanProofs
 import HEP.Backend.Static
 import HEP.Backend.StaticProofs
+import HEP.Category.Bag
+import HEP.Category.Effect
 import HEP.Category.Fold
 import HEP.Category.Selective
 import HEP.Core.Algebra
@@ -24,6 +28,7 @@ import HEP.DSL.Dependence
 import HEP.DSL.Equality
 import HEP.DSL.Fold
 import HEP.DSL.Show
+import HEP.DSL.Step
 import HEP.DSL.Surface
 import HEP.DSL.Types
 import HEP.DSL.Variations
@@ -33,6 +38,8 @@ import HEP.Jet.Adapter
 import HEP.Jet.Bishop
 import HEP.Jet.FromReals
 import HEP.MLIR.Body
+import HEP.MLIR.Compile
+import HEP.MLIR.CompileProofs
 import HEP.MLIR.Correct
 import HEP.MLIR.Kernel
 import HEP.MLIR.LowerAnalysis
@@ -48,10 +55,13 @@ import HEP.Reals.Bishop
 import HEP.Reals.Kinematics
 import HEP.ScaleFactor
 import HEP.Semantics
+import HEP.Semantics.Bridge
+import HEP.Semantics.Bridge.Instances
 import HEP.Semantics.Core
 import HEP.Semantics.Dependence
 import HEP.Semantics.Fold
 import HEP.Semantics.Laws
+import HEP.Semantics.Step
 import HEP.Stats.Model
 import HEP.Transform.Optimize
 import HEP.Transform.Rewrite

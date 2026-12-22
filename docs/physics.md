@@ -18,7 +18,7 @@ Both modules remain `--without-K --safe` and dependency-light.
 - **`intRing`** — exact `ℤ` instance for `refl`-checked tests in [`test/Tests.agda`](../test/Tests.agda).
 - **Other instantiations:**
   - [`HEP.Reals.Kinematics`](../src/HEP/Reals/Kinematics.agda) — generic adapter from `agda-reals`'s `OrderedHeytingField`.
-  - [`HEP.Reals.Bishop`](../src/HEP/Reals/Bishop.agda) — concrete Bishop constructive-real `bishopRing` and `ℝ-LVec` kinematics (verified in [`test/DeepTests.agda`](../test/DeepTests.agda)).
+  - [`HEP.Reals.Bishop`](../src/HEP/Reals/Bishop.agda) — concrete Bishop constructive-real `bishopRing` and `ℝ-LVec` kinematics (type-checked; [`test/DeepTests.agda`](../test/DeepTests.agda) asserts nothing about its values).
 
 Neither kinematics nor IRC safety is connected to the analysis DSL or to compiled kernels yet: there are no four-vector columns.
 

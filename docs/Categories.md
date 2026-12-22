@@ -1,0 +1,314 @@
+# What an analysis is, categorically
+
+The design the project is building towards. Rewritten 2026-12-22. [`Semantics.md`](Semantics.md) describes the code as it is now, which differs (§6). §7 says what is proved and where, and §8 what must be settled before code is written.
+
+The first version of this document said that an analysis is a Kleisli arrow of weighted bags followed by an observation. That was wrong in three ways: it forgot which event a fill came from, so `Σw²` was wrong; it had no way for the weights of several objects to multiply into one event; and it lost the weights of whatever failed a cut.
+
+## 1. The answer
+
+There are three kinds of thing, and one way for each to meet the next:
+
+```
+Γ ──step──▶ Δ   ══fold══▶   R ──function──▶ B
+  one event        a sample       results
+```
+
+- A **step** `Γ → P Δ` works on one event. It selects, reconstructs and reweights. Steps compose.
+- A **fold** consumes many independent things of one kind and gives a result. Folds do not compose end to end. They run side by side, and they nest.
+- A **function** on results computes efficiencies, ratios and limits after the run.
+
+A fold after a step is a fold (`via`), and a function after a fold is a fold (`map`). An analysis pass is a fold over events, built this way. A pass whose result feeds a second pass is ordinary function application between two folds. It is outside any single fold.
+
+**What varies.** The structure has four parameters, and a use of it is a choice of them. Nothing in §2 may assume more than the table says.
+
+| Parameter | Must be | Examples |
+|---|---|---|
+| the effect `N` of a step (§2.2) | a monad, with a way to read it into results (§2.5); commutative for laws 3 and 6 | none (data); weights and variations (simulation) |
+| the collection (§2.3) | traversable, and able to drop elements | `List` |
+| the sample `T` (§2.4) | a functor | `List` within an event, bags across events |
+| what an event contributes, and what is kept of it (§2.5) | a function into a commutative monoid | yields, variances, covariances, replicas |
+
+**Scope.** This describes passes over events. Fits, background estimates and iterated calibrations are functions on results, or several passes.
+
+## 2. The structure
+
+### 2.1 Values: the category `𝔼`
+
+Objects are types of event data. Arrows are total functions that can be written as syntax. `𝔼` needs products (records), coproducts (`Bool`, options), lists, and an abstract number object: `ℚ` in the specification, `f64` in kernels.
+
+Lists are ordinary objects of `𝔼`. "The good jets" is a value of type `List Jet`, not an effect.
+
+### 2.2 Steps: the Kleisli category of `P`
+
+```
+P X = N (1 + X)
+```
+
+`1 + X` is a failure or a value. `N` is any monad, and holds every effect other than failure. Because `N` is outside, a failed event keeps its effects, such as the weight it had. `P` is then a monad, and steps form its Kleisli category `Kl(P)`.
+
+| Use | `N X` | `P X` |
+|---|---|---|
+| Data | `X` | `1 + X` |
+| Weights only | `K × X` | `K × (1 + X)` |
+| Simulation | `V → K × X` | `V → K × (1 + X)` |
+
+`V` is the set of variations, with the nominal as a chosen point, and `K` is a monoid of weights: `ℚ` under multiplication. The last row is `PhysObj` from `haskell-atlas`, `MaybeT (WriterT SF Vars)`. The identity functor alone gives steps that cannot cut, so data needs `N = Id`, not `P = Id`.
+
+**What each primitive asks of `N`:** composition, `via`, `where` and `select` ask only that it is a monad; `weigh` needs weights; `varied` needs variations. Fusing and reordering also need `N` to be commutative. Weights and variations are, if `K` is.
+
+**Changing the effect.** A monad map `N → N′` carries steps, their composition and `select` from one effect to the other. Two matter:
+
+- `Data → Simulation` (weight 1, no variation): a selection written for data runs on simulation unchanged.
+- `Simulation → Data` (take the nominal, drop the weights): an analysis written for simulation runs on data, and `weigh` does nothing there.
+
+So data is not a special case inside an analysis, and one selection serves both.
+
+`P` gives **at most one** result. Multiplicity lives in lists (§2.3), never in the monad.
+
+`P` need **not** be commutative when `N` is. For data it is. With weights it is not: "weigh, then fail" keeps the weight and "fail, then weigh" does not. Once the effects of failures are forgotten, independent steps commute. So cuts may be reordered for histograms, but not for anything that reads failures, such as a cutflow.
+
+### 2.3 Collections: two ways out of a list
+
+A list of objects can act on an event in two ways, and an analyst must say which.
+
+**Jointly.** `select` lifts a step on one object to a step on the collection:
+
+```
+select : (X → P Y) → (List X → P (List Y))
+select k = map catMaybes ∘ traverse k        traversing in N, not in P
+```
+
+Read as an arrow `X → N (1 + Y)`, `k` never fails, so an object that fails is dropped and the event survives. (This is `wither`, and any collection that has it will do.) The weights of all the objects multiply into the event, **including those that failed**: b-tagging needs the weights of untagged jets. An event-level cut on the result, such as "at least two", is a separate step.
+
+Traversing in `P` is not a substitute. There a failing object fails the event, and two passes do not fuse into one.
+
+**Apart.** Each object contributes on its own, carrying the event's weight. This is `each`, and it belongs to folds: from a contribution `f : X → Y` it makes `List X → Y` by adding over the list, before the effect is read (§2.5). It is used only at the end, to fill once per object.
+
+At a single variation this is the same as `split : P (List X) → List (P X)` followed by adding, and `split` is `collapsePO`. For a general `N` there is no `split`: the length of the list may depend on the effect, as it does on the variation.
+
+The two interact in one way that matters. Selecting and then looping gives the same entries as looping and then cutting **when the selection applies no weights**. With weights they differ: after `select`, every object carries the product of all the objects' weights. That is right when the weights describe the event.
+
+### 2.4 Folds: functions out of a sample
+
+Write `T X` for a sample: a list when order matters, a bag when it does not. A fold is a monoid of states `R` with a way in and a way out:
+
+```
+Fold X B  =  R,  X → R,  R → B        run : T X → B
+```
+
+Identify folds related by a homomorphism of states that respects both ends. What is left is exactly the function `T X → B`. Three facts follow.
+
+- **It is a profunctor, not a category.** `T X → B` and `T B → C` do not compose, because `T` is a monad and not a comonad. Steps act on the input side, functions on the output side, and folds over the same input combine in parallel (applicative).
+- **Folds nest, and levels add.** From `f : T X → Y` and `g : T Y → Z` comes `g ∘ T f : T (T X) → Z`. Each `T` is a level of sampling: objects in an event, events in a sample.
+- **Levels are not to be flattened.** `join : T (T X) → T X` erases the boundary between events. It is harmless when the inner fold is a homomorphism into the outer state.
+
+The same `Fold` serves at both levels:
+
+| | Sample | Order | Use |
+|---|---|---|---|
+| Within an event | a `List` of objects | may matter (`leading`) | running it gives an arrow of `𝔼`: `HT`, a count, a value to cut on |
+| Across events | a bag of events | must not matter | the analysis; `hadd`, chunks and threads |
+
+Folds over events take `P Γ`, not `Γ`, so that they can see failures. `via k` precomposes with the extension of `k` to `P Γ → P Δ`.
+
+### 2.5 Ending an event
+
+An **event** is the unit of statistical independence. If weighted entries are correlated, such as the counter-events of an NLO generator, together they are one event.
+
+A fold over events has two stages, with the event boundary between them:
+
+```
+P Γ ──contribute──▶ Y ──end──▶ R        then add in R over events
+```
+
+- `Y` is a commutative monoid. `contribute` adds up everything one event does, over all its objects. For histograms, `y_b` is the total weight the event puts in bin `b`.
+- To contribute, the effect must be **read**: `N Y → Y′`. For data this is the identity. For simulation it scales `y` by the weight, at each variation. An effect with no reading can be used in steps but not observed. A failed event contributes nothing, unless the output asks for failures.
+- `end` is **any function** into a commutative monoid `R`. It runs once per event and says what is kept.
+
+That is all the structure asks, so what is kept is the analyst's choice:
+
+| Kept | `end y` |
+|---|---|
+| yields | `y` |
+| variance of each bin | `(y, y²)` |
+| covariances of chosen bins or histograms | `(y, y ⊗ y)`, or some blocks of it |
+| covariances between variations | the same, with `y` indexed by variation too |
+| bootstrap replicas | `y ⊗ p`, with `p` random weights fixed by the event's identity |
+| features for training | the one-element bag of `y` |
+
+An output also needs to know **where it is**: the channel path of a histogram, and the key of a cutflow row. These are passed down to the leaves and are not part of the event.
+
+The fourth row needs a fold that sees all variations at once. Folds take the whole of `P Γ`, so it can be written, but it is not a fold per variation. The bridge (§7) covers only folds per variation, which is all that today's analyses contain.
+
+**Fills, and why squares are taken per event.** A *fill* is one execution of a `hist` leaf: one weight added to one bin. An event may fill a bin several times. What is Poisson distributed is the number of independent **events**, not of fills. For `S = Σ y` over a Poisson number of independent events with mean `λ`,
+
+```
+Var S = λ E[y²]        estimated without bias by Σ y², one term per event
+```
+
+- **Counting events**, `y` is 0 or 1, so `Σ y² = N`: the usual `√N`.
+- **Counting objects**, `y` is the number in the bin. A Poisson process of `N` events with two jets each in the bin has `2N` entries and estimated variance `4N`. `Σ y²` gives `4N`. Summing squares over fills gives `2N`, which is wrong.
+
+So squares are taken per event. This is a matter of correctness and not a convention. Squaring per fill is a valid optimisation when no two fills of an event share a bin (law 10). Otherwise it is too small for positive weights, and can be wrong in either direction for weights of mixed sign. For a sample generated with a fixed number of events, the Poisson formula is itself an approximation, good when a bin holds a small part of the sample.
+
+**Linear maps of the result.** Merging bins, projecting, adding channels and subtracting are linear in `y`. On yields they act directly. On second moments they act through the covariances:
+
+```
+Σ (a·y)(b·y)  =  Σᵢⱼ aᵢ bⱼ Cᵢⱼ        where Cᵢⱼ = Σ yᵢ yⱼ
+```
+
+Per-bin variances alone cannot be merged, unless no event contributes to both bins. So the operations a result offers depend on what was kept. Adding independent samples (`hadd`) is always allowed.
+
+**Weights after the run.** A cross section can be applied to the result when `R` has an action with `end (w · y) = w · end y`: `(w, w²)` for the second moments.
+
+### 2.6 Counted steps
+
+A cutflow records something on the way through, so a counted cut is not a step. It is a pair: what it records, and the step.
+
+```
+(o , k) ⨾ (p , l)  =  (o ∥ via k p ,  k ⨾ l)
+apply (o , k) a    =  o ∥ via k a
+```
+
+Counted steps form a category, and `apply` respects composition. Each record is made where the cut stands, with the weight at that point, so both the pass and the fail columns come out right. A plain step is one that records nothing.
+
+Applying a counted step to `a ∥ b` records once. Distributing it over `∥` records twice, so that law holds only for plain steps.
+
+## 3. The primitives
+
+| Primitive | Meaning | Use | Today |
+|---|---|---|---|
+| **In `𝔼`** | | | |
+| operations, `let` | composition | observables, derived quantities | expressions; `let` only as the values of `each` |
+| `over f` | a fold run on a list | `HT`, counts, `leading` | `fold`, `HEP.DSL.Fold` |
+| records, options, pairs | products, coproducts, lists | candidates, overlap removal | missing |
+| **Steps, `Kl(P)`** | | | |
+| `let` | a pure arrow | calibrate, define, project | missing |
+| `where p` | succeed or fail | a cut, a trigger | `keep` |
+| `weigh s w` | a weight, in slot `s` | a scale factor | `weigh` |
+| `select k` | §2.3, joint | object definitions, with their scale factors | missing |
+| `⨾` | Kleisli composition | chain, name and reuse steps | `⨾` |
+| **Folds** | | | |
+| `hist`, `tally` | a leaf | histograms, cutflow rows | `hist1D`, `tally` |
+| `∅`, `∥`, `channel` | parallel folds, keys | many outputs in one pass | as named |
+| `each` | add over a list (§2.3) | fill once per object | `each`; also `enter`, as a step |
+| `via k` | precomposition | apply a step to an analysis | `via` |
+| `map g` | postcomposition | ratios, efficiencies | missing for analyses |
+| **Counted** | | | |
+| `cut p` | `(tally p , where p)` | a cut with a cutflow row | `cut`, with `count` inside `Step` |
+
+`varied` writes an element of `V → X`. For folds that treat each variation alone, everything above holds at each one separately.
+
+`end` is not an operation inside an analysis. It is a property of each output, chosen where the output is declared.
+
+## 4. Laws
+
+Rewrites and compilation may use these. `=` means equality of effects in `N`: for simulation, at every variation.
+
+1. `⨾` is associative with identities; `via (k ⨾ l) a = via k (via l a)`; `via id a = a`.
+2. For plain steps, `via k` preserves `∅` and `∥`. `∥` is a commutative monoid, if outputs are keyed by name. Cutflow rows are keyed by position today, so swapping the sides of `∥` reorders them (§8, item 11).
+3. Independent steps commute, for folds that ignore failures, if `N` is commutative.
+4. `where p ⨾ where q = where (p ∧ q)`, for folds that ignore failures. Weights multiply.
+5. `via k a ∥ via k b = via k (a ∥ b)` for plain `k`: one loop, not two.
+6. `select id = id`. If `N` is commutative, `select k ⨾ select l = select (k ⨾ l)`: one pass over the objects.
+7. If `k` has no effect but failure, looping over `select k xs` is looping over `xs` and then applying `k`. So a selection need not build a list.
+8. A fold whose state is a commutative monoid does not depend on the order of events, and the states of the parts of a sample add up to the state of the whole.
+9. An inner fold may be flattened into an outer one when it is a homomorphism into the outer state. This covers yields and not `Σy²`.
+10. If the fills of an event are pairwise disjoint in bins, squaring per fill equals squaring per event.
+11. A monad map `N → N′` preserves `⨾` and `select`.
+
+## 5. What is not in the category
+
+- **"A scale factor is applied once."** `w²` is a fine weight. This is a grade: a function on syntax that must combine under `⨾`, `∥` and `select`. Under `select` a slot is used once per object, so its key is the slot **and** the object. A left-biased join is also not a commutative `K`: the `HashMap` of `haskell-atlas` would silently drop the second muon's factor.
+- **Which variations matter** is also a grade.
+- **Names, axes and schemas** are types, checked and not part of the meaning.
+- **Weighted bags.** Forgetting failures maps `P` to bags of weighted values and respects composition. This view, in `HEP.Category.Bag`, is enough for yields. It is derived, not primary.
+- **Smearing and generation** fit `N` as a probability monad, which is commutative, so steps and `select` keep their laws. How to read a distribution is open: averaging before `end` and after it give different variances. Nothing here depends on it.
+- **IRC safety** says that an observable respects an equivalence of inputs. Nothing here depends on it.
+- **Floating point.** The laws are over exact numbers.
+
+## 6. Where the current code differs
+
+- **Fills are squared one at a time.** `HEP.Core.Program` gives each emission `(w, w²)` and adds them, so an analysis with `each`, or with one histogram filled from several places, gets wrong uncertainties (§2.5). Yields are right. This is now a theorem about the core (`sumw2-perFill`), and the two agree when each event fills the bin at most once (`variance-one-fill`). The kernel theorem holds, but for the per-fill specification.
+- **The effect is fixed.** Weights and variations are built in, and data is simulation with weight 1. `DataKind` exists but restricts nothing.
+- **`Step` contains `count`**, which its meaning `stepM` ignores. By §2.6 it belongs in counted steps.
+- **`Step` contains `enter`**, so a step can have many results. By §2.3 that is `each`, which belongs to folds.
+- **A failed cut is an empty bag** in `stepM`, so its weight is lost there. `HEP.Backend.Cutflow` keeps it separately.
+- **No expression has a collection as its value**, and `inner` drops collections inside loops, so `select`, pairs and overlap removal cannot be written.
+- **Schemas can be extended but not projected**, so there is no `let` step.
+
+## 7. What is checked
+
+**In the repository:**
+
+| Claim | Where |
+|---|---|
+| Composition of syntactic steps is associative with identities; `via` respects it | `HEP.DSL.Step` |
+| `via k` preserves equivalence, `∅` and `∥`, for fills | `HEP.Semantics.Step` |
+| Weighted bags are a monad, commutative up to order | `HEP.Category.Bag` |
+| Commutative reducers: chunks, order, homomorphisms | `HEP.Core.Reducer` |
+| Folds over objects: `map`, `zipWith`, `premap`, `prefilter` | `HEP.Semantics.Fold` |
+| For any `N`: `P` is a monad, `via` and counted steps respect composition; `select` fuses if `N` is commutative; monad maps preserve both; data and simulation are instances | `HEP.Category.Effect` |
+| **The bridge**, below | `HEP.Semantics.Bridge`, `HEP.Semantics.Bridge.Instances` |
+
+**The bridge.** Every analysis of today's DSL is translated into §2, using only its combinators: steps are arrows of `Kl(P)` for simulation, observations go into any commutative monoid, and `each` acts on observations.
+
+| Claim | Name |
+|---|---|
+| The value at a variation depends only on the input at that variation | `translate-local` |
+| The fills are those of `Eval`, in the same order, for events and streams; so are all yields | `fills`, `fills-evalStreamUnder`, `fills-observe` |
+| The cutflow is that of `Cutflow`, row by row by position, whether or not the event got there, and including cuts inside `each` | `cut-row`, `cut-cutflowUnder`, `cut-cutflowStream` |
+| A step without `enter` is a counted step: `via` is `apply`, `⨾` is counted composition, and `count` only records | `meaning-via`, `meaning-⨾`, `count-record`, `count-step` |
+| `Σw²` in the core is per fill, and equals `Σy²` per event if each event fills the bin at most once | `sumw2-perFill`, `variance-one-fill` |
+
+`test/BridgeTests.agda` runs it on the example analyses, and has an event with two jets in one bin: `Σy² = 4`, and the core gives 2. For an empty stream today's cutflow has no rows, so `cut-cutflowStream` is about streams with at least one event. The translation ignores scale-factor slots and takes the list of variations from the syntax; both are grades (§5).
+
+**In self-contained test modules**, for simplified settings rather than the DSL: `PhysObjTests` (weights only, `P X = K × (1 + X)`), `EventTests` (folds and the end of an event) and `CovarianceTests`.
+
+| Claim | Name |
+|---|---|
+| `Σ yᵢyⱼ` transforms correctly under any two linear maps | `cov-lin` |
+| **For `N X = K × X`, or as named:** `P` is not commutative | `not-commutative` |
+| Steps act on folds, at each variation | `prebind-⨾`, `prebind-at` |
+| Forgetting failures respects composition; independent steps then commute | `α-bind`, `α-comm` |
+| `split` becomes "for each object" in the bag | `split-bag` |
+| `select` is the obvious loop, preserves the identity, and fuses when `K` is commutative | `select-sel`, `select-η`, `select-⨾` |
+| Plain `traverse` does not fuse | `traverse-no-fusion` |
+| Law 7, and its failure with weights | `select-split`, `select-then-loop` |
+| A fold is a function on lists; a commutative fold is a function on bags | `canonical`, `run-free` |
+| A homomorphic inner fold may be flattened | `flat` |
+| Per-fill and per-event squares differ; law 10 | `per-event`, `one-fill` |
+| `end` commutes with weights | `end-act` |
+| Per-bin `(y, y²)` cannot be rebinned; with `Σ y₁y₂`, two bins can | `no-rebinning`, `merge` |
+| Counted steps are associative | `⊙-ass` |
+
+**Argued, not proved:** the statistical statements in §2.5, which are standard but not formalised; that a probability monad is an instance; every statement about syntax in §3 that is marked missing.
+
+## 8. Before code
+
+**Settled:** squares are taken per event (§2.5), and what is kept per event is chosen per output. The new design accounts for today's language (item 4).
+
+**To decide** (the recommendation comes first):
+
+1. **What is kept by default?** `(y, y²)` per bin, with covariance blocks on request. Merging bins of a result without covariances is then refused for variances, or needs a check that no event fills both.
+2. **What is an event in the input?** One row. Samples with correlated rows need a group column, or are refused.
+3. **What does `weigh` do on data?** Nothing, by the map from simulation to data. The alternative is to make it a type error, by recording in a step's type which effects it uses.
+
+**To prove**, on paper or in a sketch, since a failure would change the design:
+
+4. **The bridge.** Done (§7).
+5. **Readings.** State what a reading of `N` must satisfy, and show that `via`, `each` and the map from simulation to data respect it. Only the case of weights is proved (`split-bag`).
+6. **Counted `select`.** Cuts on objects are counted too. Give the counted form of `select` and show that it fuses.
+7. **The grade.** Define "slot used once" for `⨾`, `∥`, `select` and `each`, and prove what it guarantees, as `HEP.Backend.CheckProofs` does today. If effects appear in types (item 3), it is the same mechanism.
+8. **Syntax.** `𝔼` with lists, records and options, and a meaning that takes syntactic composition to composition. Composition must bind, never substitute into a fold body.
+9. **When law 10 applies.** A static check that an analysis fills each bin at most once per event, and its soundness. `each` and repeated histogram paths both break it, and exclusive cuts may restore it.
+
+**To find out**, by experiment:
+
+10. **The cost of ending an event in a kernel.** It needs a per-event buffer, or a list of the bins touched, and covariances cost more. Item 9 says which analyses can avoid it.
+
+**Raised by the bridge**, to decide:
+
+11. **What identifies a cutflow row?** Today its position, since names can repeat. Recommended: the channel path and a name, with repeats refused or numbered. Then `∥` is commutative for cutflows too, and results can be merged by key.
+
+After that, the order is: change the specification of `Σw²` and its proofs; move `count` and `enter` out of `Step`; then `let`, collections as values and `select`. The schedule in [`roadmap.md`](roadmap.md) predates this and needs revising.

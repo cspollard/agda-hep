@@ -42,10 +42,8 @@ showAlg = record
   { onEmpty  = λ _ → ""
   ; onPar    = λ a b i → a i ++ b i
   ; onChan   = λ s a i → block i ("channel " ++ s) (a (deeper i))
-  ; onWhen   = λ c a i → block i ("when " ++ showExpr c) (a (deeper i))
-  ; onBranch = λ c t f i →
-                 block i ("if " ++ showExpr c) (t (deeper i))
-                   ++ block i "else" (f (deeper i))
+  ; onGuard  = λ c a i → block i ("where " ++ showExpr c) (a (deeper i))
+  ; onTally  = λ c i → i ++ "count " ++ showExpr c ++ "\n"
   ; onSF     = λ k w a i → block i ("sf " ++ show k ++ " " ++ showExpr w) (a (deeper i))
   ; onHist1D = λ s x e i →
                  i ++ "hist " ++ s ++ " [" ++ show (nBins x) ++ ", "

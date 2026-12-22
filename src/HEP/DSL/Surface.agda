@@ -27,7 +27,7 @@ open import HEP.DSL.Analysis
 -- Channel & cut combinators (Selective, statically inspectable)
 ------------------------------------------------------------------------
 
--- Apply a cut predicate to a sub-analysis (lowers to `scf.if` or `arith.select`).
+-- Apply a cut predicate to a sub-analysis (kernels mask the updates).
 cut : ∀ {Γ} → Expr Γ bool → Analysis Γ → Analysis Γ
 cut = when
 

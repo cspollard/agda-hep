@@ -1,6 +1,7 @@
 {-# OPTIONS --without-K --safe #-}
 
--- Verification tests for concrete Bishop-real kinematics & AD-lowered `profileNLL`.
+-- Checks only that concrete Bishop-real kinematics and the AD lowering of
+-- `profileNLL` type-check; nothing here asserts a value.
 module DeepTests where
 
 open import Data.String.Base using (String)

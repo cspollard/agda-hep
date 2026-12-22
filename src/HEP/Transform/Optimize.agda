@@ -167,17 +167,17 @@ mkPar a b with isEmpty a | isEmpty b
 ... | _     | true  = a
 ... | false | false = a ∥ b
 
-mkWhen : Expr Γ bool → Analysis Γ → Analysis Γ
-mkWhen c a with literalB? (simp c)
+mkGuard : Expr Γ bool → Analysis Γ → Analysis Γ
+mkGuard c a with literalB? (simp c)
 ... | just (true  , _) = a
 ... | just (false , _) = empty
-... | nothing          = when (simp c) a
+... | nothing          = guard (simp c) a
 
-mkBranch : Expr Γ bool → Analysis Γ → Analysis Γ → Analysis Γ
-mkBranch c t f with literalB? (simp c)
-... | just (true  , _) = t
-... | just (false , _) = f
-... | nothing          = branch (simp c) t f
+-- A count of a constant condition is dropped: rewrites preserve fills only.
+mkTally : Expr Γ bool → Analysis Γ
+mkTally c with literalB? (simp c)
+... | just _  = empty
+... | nothing = tally (simp c)
 
 mkChan : String → Analysis Γ → Analysis Γ
 mkChan s a with isEmpty a
@@ -193,8 +193,8 @@ deadBranchElim : Analysis Γ → Analysis Γ
 deadBranchElim empty          = empty
 deadBranchElim (a ∥ b)        = mkPar (deadBranchElim a) (deadBranchElim b)
 deadBranchElim (channel s a)  = mkChan s (deadBranchElim a)
-deadBranchElim (when c a)     = mkWhen c (deadBranchElim a)
-deadBranchElim (branch c t f) = mkBranch c (deadBranchElim t) (deadBranchElim f)
+deadBranchElim (guard c a)    = mkGuard c (deadBranchElim a)
+deadBranchElim (tally c)      = mkTally c
 deadBranchElim (withSF k w a) = mkSF k w (deadBranchElim a)
 deadBranchElim (hist1D s x e) = hist1D s x (simp e)
 deadBranchElim (each c es a)  = each c es (deadBranchElim a)
@@ -223,19 +223,17 @@ private
   ... | false | _  | true  | pb rewrite pb refl = sym (++-identityʳ (evalCtx a ctx))
   ... | false | _  | false | _  = refl
 
-  mkWhen-sound : ∀ (c : Expr Γ bool) (a : Analysis Γ) ctx
-               → evalCtx (mkWhen c a) ctx ≡ evalCtx (when c a) ctx
-  mkWhen-sound c a ctx with literalB? (simp c) | simp-sound c (ctxVar ctx) (ctxRow ctx)
+  mkGuard-sound : ∀ (c : Expr Γ bool) (a : Analysis Γ) ctx
+                → evalCtx (mkGuard c a) ctx ≡ evalCtx (guard c a) ctx
+  mkGuard-sound c a ctx with literalB? (simp c) | simp-sound c (ctxVar ctx) (ctxRow ctx)
   ... | just (true  , p) | s rewrite sym s | p (ctxVar ctx) (ctxRow ctx) = refl
   ... | just (false , p) | s rewrite sym s | p (ctxVar ctx) (ctxRow ctx) = refl
   ... | nothing          | s rewrite s = refl
 
-  mkBranch-sound : ∀ (c : Expr Γ bool) (t f : Analysis Γ) ctx
-                 → evalCtx (mkBranch c t f) ctx ≡ evalCtx (branch c t f) ctx
-  mkBranch-sound c t f ctx with literalB? (simp c) | simp-sound c (ctxVar ctx) (ctxRow ctx)
-  ... | just (true  , p) | s rewrite sym s | p (ctxVar ctx) (ctxRow ctx) = refl
-  ... | just (false , p) | s rewrite sym s | p (ctxVar ctx) (ctxRow ctx) = refl
-  ... | nothing          | s rewrite s = refl
+  mkTally-sound : ∀ (c : Expr Γ bool) ctx → evalCtx (mkTally c) ctx ≡ []
+  mkTally-sound c ctx with literalB? (simp c)
+  ... | just _  = refl
+  ... | nothing = refl
 
   mkChan-sound : ∀ (s : String) (a : Analysis Γ) ctx
                → evalCtx (mkChan s a) ctx ≡ evalCtx (channel s a) ctx
@@ -262,12 +260,10 @@ deadBranchElim-sound-ctx (a ∥ b) ctx =
 deadBranchElim-sound-ctx (channel s a) ctx =
   trans (mkChan-sound s (deadBranchElim a) ctx)
         (deadBranchElim-sound-ctx a _)
-deadBranchElim-sound-ctx (when c a) ctx =
-  trans (mkWhen-sound c (deadBranchElim a) ctx)
+deadBranchElim-sound-ctx (guard c a) ctx =
+  trans (mkGuard-sound c (deadBranchElim a) ctx)
         (ite-cong {b₁ = evalIn ctx c} {y₁ = []} refl (deadBranchElim-sound-ctx a ctx) refl)
-deadBranchElim-sound-ctx (branch c t f) ctx =
-  trans (mkBranch-sound c (deadBranchElim t) (deadBranchElim f) ctx)
-        (ite-cong refl (deadBranchElim-sound-ctx t ctx) (deadBranchElim-sound-ctx f ctx))
+deadBranchElim-sound-ctx (tally c) ctx = mkTally-sound c ctx
 deadBranchElim-sound-ctx (withSF k w a) ctx =
   trans (mkSF-sound k w (deadBranchElim a) ctx)
         (deadBranchElim-sound-ctx a _)

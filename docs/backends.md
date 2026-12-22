@@ -1,6 +1,6 @@
 # Backends: Static, Eval, Cutflow & MLIR
 
-Every backend is an `AnalysisAlg` (see [`dsl-and-algebras.md`](dsl-and-algebras.md)):
+`Static`, `Eval` and `Cutflow` are each an `AnalysisAlg` (see [`dsl-and-algebras.md`](dsl-and-algebras.md)). The MLIR lowering goes through the core program of `HEP.Core.Elaborate` instead.
 
 - [`HEP.Backend.Static`](../src/HEP/Backend/Static.agda), with the tensor layout in [`HEP.Backend.Plan`](../src/HEP/Backend/Plan.agda)
 - [`HEP.Backend.Eval`](../src/HEP/Backend/Eval.agda)
@@ -13,7 +13,7 @@ plus the verified pass [`HEP.Transform.Optimize`](../src/HEP/Transform/Optimize.
 
 ## 1. Static Analysis Backend (`HEP.Backend.Static`)
 
-`staticAlg : AnalysisAlg StaticReport` is the `Const M`-style `Selective` homomorphism. Without running a single event, `analyze` extracts:
+`staticAlg` is a `Const M`-style `AnalysisAlg` (it does not instantiate `HEP.Category.Selective`). Without running a single event, `analyze` extracts:
 
 - `hists : List (String × Axis)` — all reachable histograms and their axes.
 - `sfSlots : List ℕ` — all referenced scale-factor slot IDs.
@@ -21,9 +21,21 @@ plus the verified pass [`HEP.Transform.Optimize`](../src/HEP/Transform/Optimize.
 - `hasDuplicateSF : Bool` — duplicate-SF detection. Double counting means **nesting**: `withSF k (… withSF k …)`.
   - Sibling `_∥_` analyses see the same event and weight context, so they may share a slot (fan-out is **not** flagged).
   - Mutually exclusive `branch` arms may share a slot (e.g., barrel vs. endcap SF).
-- `hasHistConflict : Bool` — two histograms with the same path but different axes.
+- `hasHistConflict : Bool` — two histograms with the same path but different axes. Paths are those of the elaborated program, so the ones `Eval` and the kernels use.
 
-These are checked by `refl` in [`test/Tests.agda`](../test/Tests.agda). They are reported, not rejected: the lowering does not refuse a flagged analysis.
+These are checked by `refl` in [`test/Tests.agda`](../test/Tests.agda). `analyze` only reports; `compile` (below) refuses a flagged analysis.
+
+### Checked compilation
+
+`compile b name a` ([`HEP.MLIR.Compile`](../src/HEP/MLIR/Compile.agda)) is what a harness should call. It returns either `@name_scalar`, `@name_finalize` and, for `b = just B`, `@name_batch`, or the list of reasons it will not ([`HEP.Backend.Check`](../src/HEP/Backend/Check.agda)):
+
+- a scale factor applied inside itself;
+- one histogram path with two axes, or a histogram with no bins;
+- a channel or histogram name containing `/`, which would make paths ambiguous;
+- a column, collection or field name that is not made of ASCII letters, digits and `_`, or is used twice;
+- a kernel name that is not an identifier, or a batch size of zero.
+
+[`CompileProofs`](../src/HEP/MLIR/CompileProofs.agda) proves that an analysis which compiles has no empty axis (the hypothesis of the kernel theorem) and no nested scale factor. [`CheckProofs`](../src/HEP/Backend/CheckProofs.agda) says what the latter means for `Eval`: multiplying the weights of one slot by `c` multiplies each fill by `c` once or not at all. That the name checks give unambiguous, valid MLIR is only tested. The emitters underneath (`emitKernel` and the functions on it) are exported and check nothing.
 
 `planOf : Analysis Γ → Plan` turns the report into the tensor layout `[nVars × nHists × nBins × 3]` (variation slot 0 is nominal) and the histogram and variation indices. [`StaticProofs`](../src/HEP/Backend/StaticProofs.agda) proves the histogram lookup the lowering uses is in bounds.
 
@@ -54,11 +66,13 @@ simp-sound           : ∀ e u r → evalExpr u r (simp e) ≡ evalExpr u r e
 deadBranchElim-sound : ∀ a vs e → evalUnder vs (deadBranchElim a) e ≡ evalUnder vs a e
 ```
 
+The proof-carrying rewrites (`fuseCuts`, `share`) are separate, in `HEP.Transform.Rewrite` ([`Semantics.md`](Semantics.md) §4).
+
 ---
 
 ## 5. MLIR Backend (`HEP.MLIR.*`) & C11 Runtime
 
-`agda-hep` lowers into `deps/agda-mlir`'s `Syntax.Prog ΣHEP` and `Codegen.Prog`:
+`agda-hep` lowers into `deps/agda-mlir`'s free category `Syntax.Free ΣHEP` and prints with its block printer and CSE:
 
 - [`HEP.MLIR.Sig`](../src/HEP/MLIR/Sig.agda) — `ΣHEP`, its printer and `eqHEP : Dec₂ ΣHEP` (enabling `Codegen.CSE`). Elementwise ops are indexed by a lane `Width` (`one` or `batch B`).
 - [`HEP.MLIR.LowerAnalysis`](../src/HEP/MLIR/LowerAnalysis.agda) — one lowering for both widths, from the core program that `HEP.Core.Elaborate` makes of an analysis: a single fused `scf.for` loop filling histograms and cutflow, with branchless masked cuts, register-level scale factors, typed column loads, and axes and indices fixed at compile time. Each `each` is an inner `scf.for` over the event's objects (one per lane when batched). The loop body is a private function, `@name_body`, that writes the two buffers in place; with the tensors carried by the loop instead, MLIR's one-shot bufferization takes time exponential in the number of `each` loops.
@@ -69,7 +83,7 @@ deadBranchElim-sound : ∀ a vs e → evalUnder vs (deadBranchElim a) e ≡ eval
 
 ### The kernel
 
-`emitAnalysisKernelMLIR name a` (or `emitBatchKernelMLIR B name a`) prints one kernel:
+`emitAnalysisKernelMLIR name a` (or `emitBatchKernelMLIR B name a`), which `compile` calls, prints one kernel:
 
 ```
 @name(%col_<name>..., %weight, %begin, %end, %hist: memref<nVars × nHists × nBins × 3>, %cutflow: memref<nVars × nCuts × 4>)
@@ -87,7 +101,7 @@ A collection column `jets` is passed as `%off_jets: memref<?xi64>` followed by o
 
 **The cutflow buffer** holds `(passN, failN, passW, failW)` for each variation and cut, the same numbers as `HEP.Backend.Cutflow` (counts are stored as `f64`, exact up to 2⁵³). Row `k` is the `k`-th entry of `cutSites "" a`: the cuts in the order written. `emitCutNames` prints their channel paths and conditions as C string arrays. The two buffers must not overlap.
 
-It needs no runtime library: binning is inline arithmetic and accumulation is `tensor.extract` / `tensor.insert`, which bufferizes in place. It **adds** into `%hist` and `%cutflow`, so calls over different ranges merge. Batched kernels use `vector<Bxf64>` for loads, cuts and weights, and accumulate lane by lane (the cutflow with an ordered `vector.reduction`); the caller runs the scalar kernel on the tail.
+It needs no runtime library: binning is inline arithmetic and accumulation is `tensor.extract` / `tensor.insert`, which bufferizes in place. It **adds** into `%hist` and `%cutflow`, so calls over different ranges merge. Batched kernels use `vector<Bxf64>` for loads, cuts and weights, and accumulate lane by lane (the cutflow with an ordered `vector.reduction`); the caller runs the scalar kernel on the tail, into the same buffers (`loop-split` in [`Kernel`](../src/HEP/MLIR/Kernel.agda)).
 
 ### Testing
 
@@ -99,8 +113,7 @@ This is differential testing, not verification. The oracle is exact `ℚ` and th
 
 ### Current limits
 
-- `HEP.MLIR.LowerStats` / `StatsAD` still emit calls to `@hep_neg_log_*` symbols that nothing implements.
-- A flagged analysis (duplicate SF, histogram conflict) is still lowered.
-- Column names must be valid MLIR identifiers.
+- `HEP.MLIR.LowerStats` emits calls to `@hep_neg_log_*` symbols that nothing implements. (`StatsAD` uses a quadratic stand-in likelihood made of arithmetic only.) Neither is run by any test.
+- Batched kernels are not faster than scalar ones (see [`TensorPlan.md`](TensorPlan.md)).
 
 See [`Tutorial.lagda.md`](Tutorial.lagda.md) for a worked literate Agda example and [`TensorPlan.md`](TensorPlan.md) for the earlier staged plan.

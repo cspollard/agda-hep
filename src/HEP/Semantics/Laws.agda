@@ -22,6 +22,8 @@ open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.Backend.Eval
 open import HEP.Semantics
+open import HEP.Category.Bag using (concatMap-[]; concatMap-++-↭)
+open import Data.List.Base using () renaming (_++_ to _++ˡ_)
 
 private
   variable
@@ -60,34 +62,66 @@ private
 -- Cuts
 ------------------------------------------------------------------------
 
+-- A count fills nothing, so for fills `when` is the silent cut. (`≋` does not
+-- see cutflows.)
+tally-silent : tally p ≋ empty
+tally-silent = exact λ _ → refl
+
+when-guard : when p a ≋ guard p a
+when-guard = exact λ _ → refl
+
 -- Fan-out under a cut is the cut applied to each side.
-when-∥ : when p (a ∥ b) ≋ (when p a ∥ when p b)
-when-∥ {p = p} {a} {b} = exact λ ctx → if-++ (evalIn ctx p) (⟦ a ⟧ ctx) (⟦ b ⟧ ctx)
+guard-∥ : guard p (a ∥ b) ≋ (guard p a ∥ guard p b)
+guard-∥ {p = p} {a} {b} = exact λ ctx → if-++ (evalIn ctx p) (⟦ a ⟧ ctx) (⟦ b ⟧ ctx)
 
 -- Cut fusion.
-when-when : when p (when q a) ≋ when (andB p q) a
-when-when {p = p} {q = q} {a = a} = exact λ ctx →
+guard-guard : guard p (guard q a) ≋ guard (andB p q) a
+guard-guard {p = p} {q = q} {a = a} = exact λ ctx →
   if-if (evalIn ctx p) (evalIn ctx q) (⟦ a ⟧ ctx)
 
-when-empty : when p (empty {Γ}) ≋ empty
-when-empty {p = p} = exact λ ctx → go (evalIn ctx p)
+guard-comm : guard p (guard q a) ≋ guard q (guard p a)
+guard-comm {p = p} {q = q} {a = a} = exact λ ctx →
+  go (evalIn ctx p) (evalIn ctx q) (⟦ a ⟧ ctx)
+  where go : ∀ x y (xs : List FillRecord)
+           → (if x then (if y then xs else []) else [])
+             ≡ (if y then (if x then xs else []) else [])
+        go true  true  xs = refl
+        go true  false xs = refl
+        go false true  xs = refl
+        go false false xs = refl
+
+guard-empty : guard p (empty {Γ}) ≋ empty
+guard-empty {p = p} = exact λ ctx → go (evalIn ctx p)
   where go : ∀ x → (if x then [] else []) ≡ []
         go true  = refl
         go false = refl
 
+guard-true : guard (litB true) a ≋ a
+guard-true = exact λ _ → refl
+
+guard-false : guard (litB false) a ≋ empty
+guard-false = exact λ _ → refl
+
+when-∥ : when p (a ∥ b) ≋ (when p a ∥ when p b)
+when-∥ = ≋-trans when-guard
+           (≋-trans guard-∥ (∥-cong (≋-sym when-guard) (≋-sym when-guard)))
+
+when-when : when p (when q a) ≋ when (andB p q) a
+when-when {p = p} = ≋-trans when-guard
+  (≋-trans (guard-cong p when-guard) (≋-trans guard-guard (≋-sym when-guard)))
+
+when-empty : when p (empty {Γ}) ≋ empty
+when-empty = ≋-trans when-guard guard-empty
+
 when-true : when (litB true) a ≋ a
-when-true = exact λ _ → refl
+when-true = ≋-trans when-guard guard-true
 
 when-false : when (litB false) a ≋ empty
-when-false = exact λ _ → refl
+when-false = ≋-trans when-guard guard-false
 
 -- The two-armed branch is two complementary cuts.
 branch-when : branch p a b ≋ (when p a ∥ when (notB p) b)
-branch-when {p = p} {a} {b} = exact λ ctx → go (evalIn ctx p) (⟦ a ⟧ ctx) (⟦ b ⟧ ctx)
-  where go : ∀ x (xs ys : List FillRecord)
-           → (if x then xs else ys) ≡ (if x then xs else []) ++ (if not x then ys else [])
-        go true  xs ys = sym (++-identityʳ xs)
-        go false xs ys = refl
+branch-when = exact λ _ → refl
 
 ------------------------------------------------------------------------
 -- Channels
@@ -99,11 +133,28 @@ channel-∥ s = exact λ _ → refl
 channel-empty : ∀ s → channel s (empty {Γ}) ≋ empty
 channel-empty s = exact λ _ → refl
 
+channel-guard : ∀ s → channel s (guard p a) ≋ guard p (channel s a)
+channel-guard s = exact λ _ → refl
+
 channel-when : ∀ s → channel s (when p a) ≋ when p (channel s a)
 channel-when s = exact λ _ → refl
 
 channel-withSF : ∀ s k (w : Expr Γ num) {a} → channel s (withSF k w a) ≋ withSF k w (channel s a)
 channel-withSF s k w = exact λ _ → refl
+
+------------------------------------------------------------------------
+-- Loops over a collection
+------------------------------------------------------------------------
+
+each-empty : ∀ {fs vs} (c : Ref Γ (objs fs)) (es : Exprs Γ vs)
+           → each c es empty ≋ empty
+each-empty c es = exact λ ctx → concatMap-[] (lookupRow (ctxRow ctx) c)
+
+-- Two loops over one collection are one loop.
+each-∥ : ∀ {fs vs} (c : Ref Γ (objs fs)) (es : Exprs Γ vs)
+           {a b : Analysis (inner fs (vars vs ++ˡ Γ))}
+       → each c es (a ∥ b) ≋ (each c es a ∥ each c es b)
+each-∥ c es = mk≋ λ ctx → concatMap-++-↭ _ _ (lookupRow (ctxRow ctx) c)
 
 ------------------------------------------------------------------------
 -- Scale factors
@@ -115,6 +166,9 @@ withSF-∥ k w = exact λ _ → refl
 
 -- An event failing a cut fills nothing, so the order of SF and cut is free
 -- for fills (NOT for cutflows, which record the weight at the cut).
+withSF-guard : ∀ k (w : Expr Γ num) {p a} → withSF k w (guard p a) ≋ guard p (withSF k w a)
+withSF-guard k w = exact λ _ → refl
+
 withSF-when : ∀ k (w : Expr Γ num) {p a} → withSF k w (when p a) ≋ when p (withSF k w a)
 withSF-when k w = exact λ _ → refl
 
@@ -141,9 +195,12 @@ private
   if-same false y = refl
 
 -- A cut that does not actually vary is the plain cut.
-when-varied-same : ∀ v → when (varied v p p) a ≋ when p a
-when-varied-same {p = p} {a = a} v = exact λ ctx →
+guard-varied-same : ∀ v → guard (varied v p p) a ≋ guard p a
+guard-varied-same {p = p} {a = a} v = exact λ ctx →
   cong (λ x → if x then ⟦ a ⟧ ctx else []) (if-same (active (ctxVar ctx) v) (evalIn ctx p))
+
+when-varied-same : ∀ v → when (varied v p p) a ≋ when p a
+when-varied-same v = ≋-trans when-guard (≋-trans (guard-varied-same v) (≋-sym when-guard))
 
 -- Likewise for a weight.
 withSF-varied-same : ∀ v k (w : Expr Γ num) {a} → withSF k (varied v w w) a ≋ withSF k w a

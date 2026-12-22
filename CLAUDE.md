@@ -1,10 +1,10 @@
 # agda-hep: notes for agents
 
-An Agda DSL for HEP analyses with proofs, compiled through MLIR. Read [`README.md`](README.md) for the layout, [`docs/roadmap.md`](docs/roadmap.md) for what is next and what is open, and [`docs/Semantics.md`](docs/Semantics.md) before touching the DSL or rewrites.
+An Agda DSL for HEP analyses with proofs, compiled through MLIR. **The goal is an algebra of analyses**: steps are Kleisli arrows of weighted bags, analyses are observations of them in commutative monoids, transport is precomposition. Read [`docs/Categories.md`](docs/Categories.md) before adding any construct. Read [`README.md`](README.md) for the layout, [`docs/roadmap.md`](docs/roadmap.md) for what is next and what is open, [`Audit.md`](Audit.md) for known weaknesses, and [`docs/Semantics.md`](docs/Semantics.md) before touching the DSL or rewrites.
 
 ## State
 
-Phases A–C, systematic variations (`varied`) and cutflows (Agda and kernels) are done, as are steps D0 to D3 of Phase D (collection columns with a general `fold`, per-object programs with `forEach`, ragged arrays in kernels): `Analysis` elaborates into a reducer core (`HEP.Core`), which the kernels are lowered from, and `HEP.MLIR.Kernel` proves the lowering against a model of the operations. Next is D4; see [`docs/PhaseD.md`](docs/PhaseD.md). A fresh checkout needs `git submodule update --init`.
+Phases A–C, systematic variations (`varied`) and cutflows (Agda and kernels) are done, as are steps D0 to D3 of Phase D (collection columns with a general `fold`, per-object programs with `forEach`, ragged arrays in kernels): `Analysis` elaborates into a reducer core (`HEP.Core`), which the kernels are lowered from, and `HEP.MLIR.Kernel` proves the lowering against a model of the operations. Compilation is checked (`HEP.MLIR.Compile.compile`, which refuses flagged analyses). Next is the step calculus (`Step`, `⨾`, `via`), then arrows between schemas, collections as values and typed results, before the host interface: the order is in [`docs/roadmap.md`](docs/roadmap.md), "Next steps". A fresh checkout needs `git submodule update --init`.
 
 ## Commands
 
@@ -14,14 +14,15 @@ make RAMLIMIT=4G check   # layout rule, library, tests, tutorial, executables (~
 make rt-test             # compile kernels with LLVM/MLIR 23 and compare with Eval
 ```
 
-`make rt-test` finds LLVM through `brew --prefix llvm`, or `LLVM_BIN=...`. CI (`.github/workflows/check.yml`) runs both, using a prebuilt Agda from `wenkokke/setup-agda` on `ubuntu-22.04`, as `agda-reals` and `agda-mlir` do. A run takes about 9 minutes without cached interfaces; `57ed17c` passed, including the kernel test on Linux.
+`make rt-test` finds LLVM through `brew --prefix llvm`, or `LLVM_BIN=...`. CI (`.github/workflows/check.yml`) runs both, using a prebuilt Agda from `wenkokke/setup-agda` on `ubuntu-22.04`, as `agda-reals` and `agda-mlir` do. A run takes about 9 minutes without cached interfaces.
 
 ## Rules
 
-- `--without-K --safe` everywhere except the executables. Core directories do not import submodules (`make layout`).
+- `--without-K --safe` everywhere except the executables. Core directories do not import submodules or `HEP.MLIR` (`make layout`).
 - Do not edit `deps/*`: they are separate repositories.
 - `HEP.Backend.Eval` is the specification. A change to meaning starts there, then the laws, then the core (`HEP.Core`, with `HEP.Semantics.Core`), then the lowering, then `rt-test`.
 - Say what is proved and what is only tested.
+- A new construct is a pure map, a step or an observation (`docs/Categories.md` §3), and comes with its meaning and its laws. Weights multiply and are never merged by addition (`Σw²`).
 - New test modules are `test/*Tests.agda`; `make check` picks them up. `HEP.Everything` is generated, do not edit it.
 
 ## Things that cost time
@@ -29,6 +30,7 @@ make rt-test             # compile kernels with LLVM/MLIR 23 and compare with Ev
 - Without K, matching two indexed values (e.g. two `Ref Γ τ`) can fail to unify; compare at different indices and recover equality with UIP on the index (see `HEP.DSL.Equality`).
 - `HEP` (the umbrella) clashes with `IO`: hide `when`, `_>>=_`, `_>>_` as appropriate.
 - A fold that runs over events should be a `ValueAlg` (or be proved equal to one), so the variation guarantees in `HEP.Semantics.Dependence` apply to it.
+- Harnesses get MLIR from `compile`. A new way for an analysis to be unrunnable needs a `Problem` in `HEP.Backend.Check` and a case in `test/CheckTests.agda`.
 - Kernels take two output buffers, histograms and cutflow. The cutflow rows must stay in `cutSites` order.
 - Kernels leave variation slots they do not reach empty; `emitFinalize` fills them. A new backend or harness must call it.
 - MLIR text: a scalar boolean constant is `arith.constant true` with no type. Batched values print as `vector<Bxt>` although their `agda-mlir` object type says `tensor`.

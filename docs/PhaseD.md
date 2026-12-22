@@ -1,6 +1,6 @@
 # Phase D design: one fold, over events and over objects
 
-Steps D0 to D3 are built (§5 says what differs from the sketches). The rest is a proposal, and its code sketches are not checked by Agda.
+Steps D0 to D3 are built (§5 says what differs from the sketches). The rest is a proposal, and its code sketches are not checked by Agda. What remains is scheduled in [`roadmap.md`](roadmap.md), "Next steps": the algebra of analyses ([`Categories.md`](Categories.md)), then usability and performance, come before D4, and D4 is split into numbers (D4a) and the rest (D4b). Parts of D4b and D5 (`filter`, several collections at once) are now the roadmap's step 4.
 
 ## 1. The idea
 
@@ -117,7 +117,8 @@ We do not need NESL-style flattening: the inner loops stay.
 | D1 | Proved lowering for D0 | lowering theorem about the term the kernels are printed from |
 | D2 | One collection, a general fold over it | columnar proofs; `rt-test` with ragged input |
 | D3 | `for`: per-object histograms, cuts and scale factors; variations | dependence theorems cover it |
-| D4 | `filter`, `any` / `all`, `max`, `argmin`, leading object; abstract numeric operations | |
+| D4a | numeric operations (`sub`, `div`, `sqrt`, …) over an abstract interface | invariant mass of a fixed pair is expressible |
+| D4b | `filter`, `argmin` and other named folds (`any`, `all`, `max` and leading object exist since D2) | |
 | D5 | Several bound objects: pairs, triples, cross-collection cuts, merged collections | benchmark queries Q1–Q8 expressible and tested |
 
 D0 comes first because jets would otherwise be built twice, once beside `hist1D` and once beside the cutflow. It touches most proofs and the whole lowering, and it changes no behaviour, so the current tests check it.

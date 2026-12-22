@@ -96,9 +96,8 @@ variations-unique : ∀ (a : Analysis Γ) → Unique (variations a)
 variations-unique empty          = []
 variations-unique (a ∥ b)        = unionℕ-unique (variations a) (variations-unique b)
 variations-unique (channel s a)  = variations-unique a
-variations-unique (when c a)     = unionℕ-unique (exprVars c) (variations-unique a)
-variations-unique (branch c t f) =
-  unionℕ-unique (exprVars c) (unionℕ-unique (variations t) (variations-unique f))
+variations-unique (guard c a)    = unionℕ-unique (exprVars c) (variations-unique a)
+variations-unique (tally c)      = exprVars-unique c
 variations-unique (withSF k w a) = unionℕ-unique (exprVars w) (variations-unique a)
 variations-unique (hist1D n x e) = exprVars-unique e
 variations-unique (each c es a)  =

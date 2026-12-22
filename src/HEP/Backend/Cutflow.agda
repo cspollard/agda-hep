@@ -4,7 +4,7 @@
 --
 -- Closes the `TODO`s in `haskell-atlas` (`src/Atlas/Histogramming.hs` and
 -- `src/Atlas/PhysObj.hs`) where failing a cut dropped inefficiency scale
--- factors. Every `when` / `branch` records BOTH `passW` and `failW` (plus
+-- factors. Every `tally` (and so every `when` / `branch`) records BOTH `passW` and `failW` (plus
 -- unweighted `passN` / `failN` counts).
 --
 -- There is one cutflow per variation, as for histograms. Every event yields the
@@ -89,10 +89,9 @@ private
   below p ctx = record ctx { cReached = cReached ctx ∧ p }
 
 -- Cutflow backend algebra:
---   * `onWhen` records pass or fail, preserving the accumulated SF weight even
---     on failure, then visits the body (which counts only if the cut passed).
---   * `onBranch` records its condition likewise (pass = the then-arm) and
---     visits both arms.
+--   * `onTally` records pass or fail, with the accumulated SF weight even on
+--     failure.
+--   * `onGuard` visits its body, which counts only if the cut passed.
 --   * `onSF` updates the running weight before descending into children.
 cutflowAlg : AnalysisAlg CutflowM
 cutflowAlg = record
@@ -100,13 +99,10 @@ cutflowAlg = record
   ; onPar    = λ a b ctx → a ctx ++ b ctx
   ; onChan   = λ label body ctx →
                  body (record ctx { cPath = joinPath (cPath ctx) label })
-  ; onWhen   = λ cond body ctx →
-                 let p = evalExpr (cVar ctx) (cRow ctx) cond
-                 in entryAt ctx (showExpr cond) p ∷ body (below p ctx)
-  ; onBranch = λ cond t f ctx →
-                 let p = evalExpr (cVar ctx) (cRow ctx) cond
-                 in entryAt ctx (showExpr cond) p
-                      ∷ (t (below p ctx) ++ f (below (not p) ctx))
+  ; onGuard  = λ cond body ctx →
+                 body (below (evalExpr (cVar ctx) (cRow ctx) cond) ctx)
+  ; onTally  = λ cond ctx →
+                 entryAt ctx (showExpr cond) (evalExpr (cVar ctx) (cRow ctx) cond) ∷ []
   ; onSF     = λ _ wExpr body ctx →
                  body (record ctx
                    { cWeight = cWeight ctx * evalExpr (cVar ctx) (cRow ctx) wExpr })
@@ -130,8 +126,8 @@ cutSites : ∀ {Γ} → String → Analysis Γ → List (String × String)
 cutSites p empty          = []
 cutSites p (a ∥ b)        = cutSites p a ++ cutSites p b
 cutSites p (channel s a)  = cutSites (joinPath p s) a
-cutSites p (when c a)     = (p , showExpr c) ∷ cutSites p a
-cutSites p (branch c t f) = (p , showExpr c) ∷ (cutSites p t ++ cutSites p f)
+cutSites p (guard c a)    = cutSites p a
+cutSites p (tally c)      = (p , showExpr c) ∷ []
 cutSites p (withSF k w a) = cutSites p a
 cutSites p (hist1D n x e) = []
 cutSites p (each c es a)  = cutSites p a

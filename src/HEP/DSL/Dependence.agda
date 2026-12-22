@@ -53,8 +53,8 @@ fills : ∀ {Γ} → String → String → Analysis Γ → Bool
 fills h p empty          = false
 fills h p (a ∥ b)        = fills h p a ∨ fills h p b
 fills h p (channel s a)  = fills h (joinPath p s) a
-fills h p (when c a)     = fills h p a
-fills h p (branch c t f) = fills h p t ∨ fills h p f
+fills h p (guard c a)    = fills h p a
+fills h p (tally c)      = false
 fills h p (withSF k w a) = fills h p a
 fills h p (hist1D n x e) = sameHist (joinPath p n) h
 fills h p (each c es a)  = fills h p a
@@ -65,8 +65,8 @@ selects : ∀ {Γ} → ℕ → Analysis Γ → Bool
 selects v empty          = false
 selects v (a ∥ b)        = selects v a ∨ selects v b
 selects v (channel s a)  = selects v a
-selects v (when c a)     = uses v c ∨ selects v a
-selects v (branch c t f) = uses v c ∨ selects v t ∨ selects v f
+selects v (guard c a)    = uses v c ∨ selects v a
+selects v (tally c)      = uses v c
 selects v (withSF k w a) = uses v w ∨ selects v a
 selects v (hist1D n x e) = false
 -- A cut in the body may read a bound value, so those count as cuts.
@@ -77,8 +77,8 @@ observes : ∀ {Γ} → ℕ → Analysis Γ → Bool
 observes v empty          = false
 observes v (a ∥ b)        = observes v a ∨ observes v b
 observes v (channel s a)  = observes v a
-observes v (when c a)     = observes v a
-observes v (branch c t f) = observes v t ∨ observes v f
+observes v (guard c a)    = observes v a
+observes v (tally c)      = false
 observes v (withSF k w a) = observes v a
 observes v (hist1D n x e) = uses v e
 observes v (each c es a)  = observes v a
@@ -93,11 +93,8 @@ slice : ∀ {Γ} → String → String → Analysis Γ → Analysis Γ
 slice h p empty          = empty
 slice h p (a ∥ b)        = slice h p a ∥ slice h p b
 slice h p (channel s a)  = channel s (slice h (joinPath p s) a)
-slice h p (when c a)     = if fills h p a then when c (slice h p a) else empty
-slice h p (branch c t f) =
-  if fills h p t ∨ fills h p f
-  then branch c (slice h p t) (slice h p f)
-  else empty
+slice h p (guard c a)    = if fills h p a then guard c (slice h p a) else empty
+slice h p (tally c)      = empty
 slice h p (withSF k w a) = if fills h p a then withSF k w (slice h p a) else empty
 slice h p (hist1D n x e) =
   if sameHist (joinPath p n) h then hist1D n x e else empty

@@ -59,10 +59,15 @@ everything:
 	   echo 'import HEP'; } > src/HEP/Everything.agda
 
 # Aggregate of the library, every test and literate-Agda module, so one Agda run checks them all.
-_build/AllTests.agda: $(wildcard test/*Tests.agda) $(wildcard docs/*.lagda.md)
+# Rewritten only when the list of modules changes, so that a deleted or renamed
+# test is dropped and Agda's cache stays valid otherwise.
+_build/AllTests.agda: FORCE
 	@mkdir -p _build
 	@{ echo '{-# OPTIONS --safe --without-K #-}'; echo 'module AllTests where'; echo 'import HEP.Everything'; \
-	   for m in $(TEST_MODULES) $(LAGDA_MODULES); do echo "import $$m"; done; } > $@
+	   for m in $(TEST_MODULES) $(LAGDA_MODULES); do echo "import $$m"; done; } > $@.new
+	@if cmp -s $@.new $@; then rm $@.new; else mv $@.new $@; fi
+
+FORCE:
 
 # Full check: module boundaries, library + tests + tutorial in one Agda run, then the executables.
 check: layout everything _build/AllTests.agda
@@ -81,12 +86,13 @@ clean:
 	find . -maxdepth 3 -name '_build' -type d -prune -exec rm -rf {} +
 	rm -rf html
 
-# Layout guard: core modules must not import submodule namespaces directly.
+# Layout guard: core modules must not import submodule namespaces, or the
+# `HEP.MLIR` modules that do.
 CORE_DIRS := src/HEP/Variation.agda src/HEP/ScaleFactor.agda \
              src/HEP/Category src/HEP/Core src/HEP/DSL src/HEP/Backend \
              src/HEP/Transform src/HEP/Physics src/HEP/Stats src/HEP/Examples src/HEP/Semantics.agda src/HEP/Semantics
 layout:
-	@if grep -rnE '^[[:space:]]*(open[[:space:]]+)?import[[:space:]]+(Syntax\.|Codegen\.|Data\.Real\.|Algebra\.OrderedHeytingField|Jet\.|QBS\.)' $(CORE_DIRS); then \
-	  echo "layout: core modules must not import submodule namespaces directly (use HEP.MLIR/Reals/Jet/QBS)"; \
+	@if grep -rnE '^[[:space:]]*(open[[:space:]]+)?import[[:space:]]+(HEP\.MLIR\.|Syntax\.|Codegen\.|Data\.Real\.|Algebra\.OrderedHeytingField|Jet\.|QBS\.)' $(CORE_DIRS); then \
+	  echo "layout: core modules must not import HEP.MLIR or submodule namespaces"; \
 	  exit 1; \
 	fi
