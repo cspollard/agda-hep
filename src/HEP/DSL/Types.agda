@@ -203,17 +203,14 @@ noColls ((n , τ) ∷ fs)     (there r) = noColls fs r
 noCollsV : ∀ fs {gs} → Ref (vars fs) (objs gs) → ⊥
 noCollsV (_ ∷ fs) (there r) = noCollsV fs r
 
--- One value of a tuple.
-getField : ∀ {fs τ} → ORow fs → Ref (vars fs) (val τ) → ⟦ τ ⟧ᵀ
-getField {[]}     []      ()
-getField {_ ∷ _} (x ∷ _) here      = x
-getField {_ ∷ _} (_ ∷ o) (there r) = getField o r
-
 -- What the step of a fold reads: the state, then the object's items.
+asRow : ∀ {fs} → ORow fs → Row (vars fs)
+asRow {[]}    []      = []
+asRow {_ ∷ _} (x ∷ o) = x ∷ asRow o
+
 stepRow : ∀ {st it} → ORow st → ORow it → Row (vars (st ++ˡ it))
-stepRow {[]}    {[]}    []      []      = []
-stepRow {[]}    {_ ∷ _} []      (y ∷ o) = y ∷ stepRow [] o
-stepRow {_ ∷ _}         (x ∷ s) o       = x ∷ stepRow s o
+stepRow {[]}    []      o = asRow o
+stepRow {_ ∷ _} (x ∷ s) o = x ∷ stepRow s o
 
 -- Does a reference into `inner fs Γ` read the object rather than the event?
 ofObject : ∀ fs {Γ c} → Ref (inner fs Γ) c → Bool

@@ -67,8 +67,9 @@ lowerExpr {Γ} w u = go
     go (notB a)        = gen (notI w) ∘ go a
     go (ite {τ} c t f) = select w τ (go c) (go t) (go f)
     go (varied v a b)  = if active u v then go b else go a
-    go (fold {fs} c items start step out) =
-      gen (foldOver w (refName c) fs Γ (resolves u items) (resolves u start) (resolves u step) out)
+    go (fold {fs} c items start step result) =
+      gen (foldOver w (refName c) fs Γ (resolves u items) (resolves u start) (resolves u step)
+             (resolve u result))
 
 -- A scalar expression as a function of the event index.
 emitExprMLIR : ∀ {Γ} → String → Expr Γ num → String

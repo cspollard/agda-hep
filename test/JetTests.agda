@@ -42,6 +42,9 @@ _ : summary (evalStream jetAnalysis (one 0))
     ∷ ("obj/lead" , nothing , q 60 , q 1)
     ∷ ("obj/second" , nothing , q 30 , q 1)
     ∷ ("obj/leadtag" , nothing , q 60 , q 1)
+    ∷ ("combo/taght" , nothing , q 60 , q 1)
+    ∷ ("combo/gap" , nothing , q 30 , q 1)
+    ∷ ("combo/three" , nothing , q 3 , q 1)
     ∷ ("sel/ht" , just 1 , toℚ (dec 1125 1) , q 1)
     ∷ ("sel/njets" , just 1 , q 2 , q 1)
     ∷ ("sel/hard" , just 1 , q 60 , q 2)
@@ -50,11 +53,18 @@ _ : summary (evalStream jetAnalysis (one 0))
     ∷ ("obj/second" , just 1 , toℚ (dec 375 1) , q 1)
     ∷ ("obj/leadtag" , just 1 , q 60 , q 1)
     ∷ ("obj/nhard" , just 1 , q 2 , q 1)
+    ∷ ("combo/taght" , just 1 , q 60 , q 1)
+    ∷ ("combo/gap" , just 1 , toℚ (dec 375 1) , q 1)
+    ∷ ("combo/three" , just 1 , q 3 , q 1)
     ∷ []
 _ = refl
 
 -- No jets: the sum is zero, `anyOf` is false and `allOf` true.
 _ : summary (evalStream jetAnalysis (one 1))
     ≡ ("all/met" , nothing , q 20 , q 1) ∷ ("obj/nhard" , nothing , q 0 , q 1)
-    ∷ ("all/met" , just 1 , q 20 , q 1) ∷ ("obj/nhard" , just 1 , q 0 , q 1) ∷ []
+    ∷ ("combo/taght" , nothing , q 0 , q 1) ∷ ("combo/gap" , nothing , q 0 , q 1)
+    ∷ ("combo/three" , nothing , q 3 , q 1)
+    ∷ ("all/met" , just 1 , q 20 , q 1) ∷ ("obj/nhard" , just 1 , q 0 , q 1)
+    ∷ ("combo/taght" , just 1 , q 0 , q 1) ∷ ("combo/gap" , just 1 , q 0 , q 1)
+    ∷ ("combo/three" , just 1 , q 3 , q 1) ∷ []
 _ = refl

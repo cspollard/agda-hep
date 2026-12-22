@@ -11,7 +11,6 @@ import HEP.Backend.PlanProofs
 import HEP.Backend.Static
 import HEP.Backend.StaticProofs
 import HEP.Category.Fold
-import HEP.Category.Moore
 import HEP.Category.Selective
 import HEP.Core.Algebra
 import HEP.Core.Elaborate
@@ -23,6 +22,7 @@ import HEP.DSL.Algebra
 import HEP.DSL.Analysis
 import HEP.DSL.Dependence
 import HEP.DSL.Equality
+import HEP.DSL.Fold
 import HEP.DSL.Show
 import HEP.DSL.Surface
 import HEP.DSL.Types

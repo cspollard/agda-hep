@@ -73,8 +73,10 @@ exprsVars-unique : ∀ {Γ fs} (es : Exprs Γ fs) → Unique (exprsVars es)
 exprVars-unique (col _)      = []
 exprVars-unique (lit _)      = []
 exprVars-unique (litB _)     = []
-exprVars-unique (fold _ items start step _) =
-  unionℕ-unique (exprsVars items) (unionℕ-unique (exprsVars start) (exprsVars-unique step))
+exprVars-unique (fold _ items start step result) =
+  unionℕ-unique (exprsVars items)
+    (unionℕ-unique (exprsVars start)
+      (unionℕ-unique (exprsVars step) (exprVars-unique result)))
 exprVars-unique (add a b)    = unionℕ-unique (exprVars a) (exprVars-unique b)
 exprVars-unique (mul a b)    = unionℕ-unique (exprVars a) (exprVars-unique b)
 exprVars-unique (ge a b)     = unionℕ-unique (exprVars a) (exprVars-unique b)

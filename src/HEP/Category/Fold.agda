@@ -19,7 +19,6 @@ open import Data.Vec.Properties using ()
 open import Data.Product using (_×_; _,_)
 open import Function.Base using (_∘_)
 
-open import HEP.Category.Moore using (Moore; mkMoore)
 
 -- Statistical moments stored in each histogram bin.
 record BinMoments (W : Set) : Set where
@@ -87,7 +86,3 @@ updateAt {A = A} i f xs = go i xs
 -- Fill a single weighted entry `(binIndex, xValue, weight)` into a dense histogram.
 fillBin : ∀ {nBins W} → NumOps W → Hist nBins W → (Fin nBins × W × W) → Hist nBins W
 fillBin ops h (b , x , w) = updateAt b (addMoments ops (singleFill ops x w)) h
-
--- Histogram fill as a Moore machine.
-histMoore : ∀ {nBins W} → NumOps W → Moore (Fin nBins × W × W) (Hist nBins W)
-histMoore {nBins} {W} ops = mkMoore (Hist nBins W) (emptyHist ops) (fillBin ops) (λ h → h)

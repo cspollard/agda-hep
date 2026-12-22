@@ -32,8 +32,8 @@ resolve u (orB a b)      = orB (resolve u a) (resolve u b)
 resolve u (notB a)       = notB (resolve u a)
 resolve u (ite c t f)    = ite (resolve u c) (resolve u t) (resolve u f)
 resolve u (varied v a b) = if active u v then resolve u b else resolve u a
-resolve u (fold c items start step out) =
-  fold c (resolves u items) (resolves u start) (resolves u step) out
+resolve u (fold c items start step result) =
+  fold c (resolves u items) (resolves u start) (resolves u step) (resolve u result)
 
 resolves u done         = done
 resolves u (n ≔ e ⨾ es) = n ≔ resolve u e ⨾ resolves u es
@@ -65,14 +65,15 @@ resolve-correct u r (ite c t f) =
 resolve-correct u r (varied v a b) with active u v
 ... | true  = resolve-correct u r b
 ... | false = resolve-correct u r a
-resolve-correct u r (fold c items start step out) =
-  cong (λ s → getField s out)
-       (cata-cong (resolves-correct u [] start)
-                  (λ s o → trans
-                     (cong (λ i → evalExprs nothing (stepRow s i) (resolves u step))
-                           (resolves-correct u (innerRow o r) items))
-                     (resolves-correct u (stepRow s (evalExprs u (innerRow o r) items)) step))
-                  (lookupRow r c))
+resolve-correct u r (fold c items start step result) =
+  trans (resolve-correct u _ result)
+        (cong (λ s → evalExpr u (asRow s) result)
+              (cata-cong (resolves-correct u [] start)
+                         (λ s o → trans
+                            (cong (λ i → evalExprs nothing (stepRow s i) (resolves u step))
+                                  (resolves-correct u (innerRow o r) items))
+                            (resolves-correct u (stepRow s (evalExprs u (innerRow o r) items)) step))
+                         (lookupRow r c)))
 
 resolves-correct u r done         = refl
 resolves-correct u r (n ≔ e ⨾ es) =

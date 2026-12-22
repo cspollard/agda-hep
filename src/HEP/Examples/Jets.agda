@@ -10,6 +10,9 @@ open import Data.Product.Base using (_×_; _,_)
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
+-- Qualified, like `Control.Foldl`: `F.sum`, `F.zipWith` and so on.
+open import HEP.DSL.Fold as F
+  using (Fold; mkFold; over; sumOver; countOf; maxOver; anyOf; allOf; leadingOf)
 
 JetFields : Fields
 JetFields = ("pt" , num) ∷ ("btag" , bool) ∷ []
@@ -44,21 +47,39 @@ private
   ptUp : Expr (inner JetFields Jets) num
   ptUp = varied 1 (# "pt") (mul (# "pt") (lit (dec 125 2)))
 
--- Folds that are not sums. `secondPt` is written out: the state is the two
--- largest values seen, and the result is one of them.
+-- Folds that are not sums. `secondLargest` is written out: the state is the
+-- two largest values seen, and the result is one of them.
+secondLargest : Fold (("x" , num) ∷ []) num
+secondLargest =
+  mkFold ("first" ≔ litN 0 ⨾ "second" ≔ litN 0 ⨾ done)
+         (  "first"  ≔ ite (ge (# "x") (# "first")) (# "x") (# "first")
+          ⨾ "second" ≔ ite (ge (# "x") (# "first")) (# "first")
+                         (ite (ge (# "x") (# "second")) (# "x") (# "second"))
+          ⨾ done)
+         (# "second")
+
+-- The `pt` of the tagged inputs: filter `sum`, and say where its input is. A
+-- fold built this way needs its inputs' types written down.
+taggedSum : Fold (("pt" , num) ∷ ("tag" , bool) ∷ []) num
+taggedSum = F.prefilter (# "tag") (F.premap ("x" ≔ # "pt" ⨾ done) F.sum)
+
 leadPt secondPt leadTaggedPt : Expr Jets num
 leadPt   = maxOver "jets" (natD 0) ptUp
-secondPt =
-  foldOver "jets" ("x" ≔ ptUp ⨾ done)
-                  ("first" ≔ litN 0 ⨾ "second" ≔ litN 0 ⨾ done)
-    (  "first"  ≔ ite (ge (# "x") (# "first")) (# "x") (# "first")
-     ⨾ "second" ≔ ite (ge (# "x") (# "first")) (# "first")
-                    (ite (ge (# "x") (# "second")) (# "x") (# "second"))
-     ⨾ done)
-    "second"
+secondPt = over "jets" ("x" ≔ ptUp ⨾ done) secondLargest
 -- `pt` of the leading jet if it is tagged, and 0 otherwise.
 leadTaggedPt =
   leadingOf "jets" ptUp (ite (# "btag") (# "pt") (litN 0)) (natD 0)
+
+-- Folds built from other folds, each still one loop.
+taggedHt gap three : Expr Jets num
+taggedHt = over "jets" ("pt" ≔ # "pt" ⨾ "tag" ≔ # "btag" ⨾ done) taggedSum
+-- How far the leading jet is above the second.
+gap =
+  over "jets" ("x" ≔ ptUp ⨾ done)
+    (F.zipWith (add (# "a") (mul (# "b") (lit (negD 1 0))))
+               (F.maximum (natD 0)) secondLargest)
+-- A constant: a fold with no state.
+three = over "jets" done (F.pure (litN 3))
 
 anyTag allHard : Expr Jets bool
 anyTag  = anyOf "jets" (# "btag")
@@ -78,6 +99,10 @@ jetAnalysis =
            ∥ hist1D "second" htAxis secondPt
            ∥ hist1D "leadtag" htAxis leadTaggedPt)
       ∥ when allHard (hist1D "nhard" countAxis nJets))
+  ∥ channel "combo"
+      ( hist1D "taght" htAxis taggedHt
+      ∥ hist1D "gap" htAxis gap
+      ∥ hist1D "three" countAxis three)
 
 jetEvents : List (Event Jets)
 jetEvents =

@@ -6,7 +6,6 @@ module HEP where
 open import HEP.Variation          public
 open import HEP.ScaleFactor        public
 open import HEP.Category.Selective public
-open import HEP.Category.Moore     public
 open import HEP.Category.Fold      public
 open import HEP.DSL.Types          public
 open import HEP.DSL.Analysis       public

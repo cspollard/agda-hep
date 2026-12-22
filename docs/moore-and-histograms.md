@@ -1,36 +1,32 @@
-# Streaming Folds: Moore Machines & Dense Histograms
+# Folds and Dense Histograms
 
 This document covers the single-pass aggregation layer:
 
-- [`HEP.Category.Moore`](../src/HEP/Category/Moore.agda)
+- [`HEP.Core.Algebra`](../src/HEP/Core/Algebra.agda)
+- [`HEP.DSL.Fold`](../src/HEP/DSL/Fold.agda) and [`HEP.Semantics.Fold`](../src/HEP/Semantics/Fold.agda)
 - [`HEP.Category.Fold`](../src/HEP/Category/Fold.agda)
 
 ---
 
-## 1. Moore Machines (`HEP.Category.Moore`)
+## 1. Folds
 
-`Moore A B` replaces `Control.Foldl` from `src/Atlas/Histogramming.hs`:
+`Control.Foldl`, used by `src/Atlas/Histogramming.hs`, is matched in two layers.
 
-```agda
-record Moore (A B : Set) : Set₁ where
-  constructor mkMoore
-  field
-    State   : Set
-    init    : State
-    step    : State → A → State
-    extract : State → B
-```
+**Algebras** (`HEP.Core.Algebra`). `Algebra A S` is a start state and a step, and `cata` folds a list with it. The laws are fusion, pairing, filtering, continuation across `++`, and order independence when steps commute.
 
-Key combinators:
-- **`lmap : (A → B) → Moore B C → Moore A C`** — contravariant pullback on inputs. Its functoriality law `lmap-comp` is proven directly and expresses single-pass loop fusion.
-- **`rmap : (B → C) → Moore A B → Moore A C`** — covariant map on outputs. Because `foldState` is defined at top level, `runMoore (rmap g m) xs ≡ g (runMoore m xs)` holds definitionally (`refl`).
-- **`fanout : Moore A B → Moore A C → Moore A (B × C)`** — symmetric monoidal product sharing one pass over the input stream.
-- **`filterMoore : (A → Bool) → Moore A B → Moore A B`** — predicated accumulation corresponding to `channel` in `haskell-atlas` (the MLIR lowering uses masks directly rather than going through this).
-- **`MooreOutF`** — exhibits `Moore A` as a covariant `agda-categories` `Functor` on `Setoids` under observational equivalence across all input streams.
+**Fold values** (`HEP.DSL.Fold`). `Fold I τ` reads named values `I` and gives a `τ`. It holds a state tuple, its start, its step and a result expression. All are syntax, so a combined fold is still compiled, as one loop.
 
----
+| Combinator | Meaning, proved in `HEP.Semantics.Fold` |
+|---|---|
+| `map g f` | `g` of the result |
+| `pure e` | `e`, with no state |
+| `zipWith g f h` | `g` of both results, from one pass |
+| `premap σ f` | `f` run on the inputs `σ` computes |
+| `prefilter p f` | `f` run on the inputs that pass `p` |
 
-`HEP.Semantics.evalMoore` presents an analysis as a Moore machine over events (`evalMoore-correct`).
+`sum`, `count`, `maximum`, `any`, `all` and `leading` are folds to start from. `over "jets" items f` runs one on a collection. `HEP.Semantics.evalAlgebra` presents a whole analysis as an algebra over events.
+
+A `Fold` is a profunctor and an applicative functor, as in `foldl`. Folds do not compose end to end: that needs the running state for every object (a scan), which is not provided.
 
 ---
 
@@ -53,6 +49,5 @@ Hist nBins W = Vec (BinMoments W) nBins
 - **`fillBin`** updates a single bin index using `addMoments` and `singleFill`.
 - **`mergeHist`** (`hadd` / `addFiles`) merges two histograms of identical static bin count `nBins` pointwise—schema agreement is enforced by the type.
 - **`scaleHist`** (`scaleH`) scales `sumw` and `sumwx` by `s` and `sumw2` by `s²`.
-- **`histMoore`** packages `emptyHist` and `fillBin` directly as a `Moore` machine.
 
 `HEP.Category.Fold` is not used by the analysis pipeline: the DSL's histograms are described by `Axis` (see [`dsl-and-algebras.md`](dsl-and-algebras.md)).

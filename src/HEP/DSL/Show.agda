@@ -26,9 +26,9 @@ showExprAlg = record
   ; onNot  = λ a → "!" ++ a
   ; onIte  = λ c t f → "(" ++ c ++ " ? " ++ t ++ " : " ++ f ++ ")"
   ; onVaried = λ v a b → "vary[" ++ show v ++ "](" ++ a ++ " -> " ++ b ++ ")"
-  ; onFold = λ c items start step out →
+  ; onFold = λ c items start step result →
                "fold(" ++ refName c ++ "; " ++ items ++ "; " ++ start ++ "; " ++ step
-                 ++ "; " ++ refName out ++ ")"
+                 ++ "; " ++ result ++ ")"
   ; onDone = ""
   ; onBind = λ n a rest → n ++ " = " ++ a ++ ", " ++ rest
   }

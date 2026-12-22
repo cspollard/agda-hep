@@ -57,7 +57,7 @@ The tests are sufficient, not necessary: a `v`-dependent expression whose value 
 
 `HEP.Backend.Cutflow` keeps one cutflow per variation. Each event yields the same cuts in the order written, with zero counts where an outer cut failed. `cutflow-sites` proves that the cuts listed are `cutSites`, read off the syntax, so they do not depend on the event, weight or variation: `cutflowStream` may merge entry by entry, and a kernel can use the position of a cut as its row.
 
-A stream of events is evaluated event by event. `evalStream-++` says splitting the input splits the output, which is why chunked and tail execution are correct, and `evalMoore-correct` presents the analysis as a single-pass Moore machine.
+A stream of events is evaluated event by event. `evalStream-++` says splitting the input splits the output, which is why chunked and tail execution are correct, and `evalAlgebra-correct` presents the analysis as a single-pass fold.
 
 ## 2. Equivalence
 

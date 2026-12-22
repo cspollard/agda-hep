@@ -33,7 +33,7 @@ Both syntax trees are indexed by the schema `Γ`:
    - **Scale factors:** `withSF` (slot ID + weight expression). Systematic variations are not a scope but an expression, `varied v nominal shifted`.
    - **Leaf reductions:** `hist1D` (name, axis, observable).
 
-Every constructor is plain syntax, with no host functions, so every backend can inspect the analysis before running any event. A schema column may be a collection of objects with scalar fields (`"jets" ∶* fields`); `fold` maps each object to items, then runs a step from a start state over them, the state being a tuple of scalars. `foldOver` writes one by name; `sumOver`, `countOf`, `maxOver`, `anyOf`, `allOf` and `leadingOf` are particular ones. Items read one object's fields and the event's scalars, so folds do not nest. There are no per-object histograms or cuts yet.
+Every constructor is plain syntax, with no host functions, so every backend can inspect the analysis before running any event. A schema column may be a collection of objects with scalar fields (`"jets" ∶* fields`); `fold` maps each object to items, then runs a step from a start state over them, the state being a tuple of scalars. Folds are values (`HEP.DSL.Fold`, see [`moore-and-histograms.md`](moore-and-histograms.md)) that combine with `map`, `zipWith`, `premap` and `prefilter` and run with `over`; `sumOver`, `countOf`, `maxOver`, `anyOf`, `allOf` and `leadingOf` are shorthands. Items read one object's fields and the event's scalars, so folds do not nest. There are no per-object histograms or cuts yet.
 
 ---
 

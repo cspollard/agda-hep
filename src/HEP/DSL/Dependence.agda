@@ -39,7 +39,8 @@ uses v (orB a b)      = uses v a ∨ uses v b
 uses v (notB a)       = uses v a
 uses v (ite c t f)    = uses v c ∨ uses v t ∨ uses v f
 uses v (varied u a b) = (v ≡ᵇ u) ∨ uses v a
-uses v (fold _ items start step _) = usesAll v items ∨ usesAll v start ∨ usesAll v step
+uses v (fold _ items start step result) =
+  usesAll v items ∨ usesAll v start ∨ usesAll v step ∨ uses v result
 
 usesAll v done         = false
 usesAll v (n ≔ e ⨾ es) = uses v e ∨ usesAll v es

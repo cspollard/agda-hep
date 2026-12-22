@@ -12,7 +12,7 @@
 module HEP.Semantics where
 
 open import Data.Bool.Base using (if_then_else_)
-open import Data.List.Base using (List; []; _∷_; _++_; foldr; concatMap)
+open import Data.List.Base using (foldl; List; []; _∷_; _++_; foldr; concatMap)
 open import Data.List.Properties using (concatMap-++; ++-assoc)
 open import Data.List.Relation.Binary.Permutation.Propositional
   using (_↭_; refl; prep; swap; trans; ↭-reflexive; ↭-sym)
@@ -27,7 +27,7 @@ open import Relation.Binary.PropositionalEquality
   using (_≡_; refl; sym; cong; cong₂; module ≡-Reasoning)
   renaming (trans to ≡-trans)
 
-open import HEP.Category.Moore using (Moore; mkMoore; runMoore; foldState)
+open import HEP.Core.Algebra using (Algebra; algebra; cata)
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.DSL.Algebra using (foldAnalysis)
@@ -108,13 +108,13 @@ evalStream-++ : ∀ (a : Analysis Γ) xs ys
 evalStream-++ a = concatMap-++ (evalEvent a)
 
 -- The analysis as a single-pass streaming fold.
-evalMoore : Analysis Γ → Moore (Event Γ) (List FillRecord)
-evalMoore a = mkMoore (List FillRecord) [] (λ s e → s ++ evalEvent a e) (λ s → s)
+evalAlgebra : Analysis Γ → Algebra (Event Γ) (List FillRecord)
+evalAlgebra a = algebra [] (λ s e → s ++ evalEvent a e)
 
-evalMoore-correct : ∀ (a : Analysis Γ) es → runMoore (evalMoore a) es ≡ evalStream a es
-evalMoore-correct a es = go [] es
+evalAlgebra-correct : ∀ (a : Analysis Γ) es → cata (evalAlgebra a) es ≡ evalStream a es
+evalAlgebra-correct a es = go [] es
   where
-    go : ∀ s es → foldState (λ s e → s ++ evalEvent a e) s es ≡ s ++ evalStream a es
+    go : ∀ s es → foldl (λ s e → s ++ evalEvent a e) s es ≡ s ++ evalStream a es
     go s []       = sym (Data.List.Properties.++-identityʳ s)
     go s (e ∷ es) = ≡-trans (go (s ++ evalEvent a e) es) (++-assoc s (evalEvent a e) _)
 

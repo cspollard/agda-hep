@@ -14,11 +14,11 @@
 --      of this initial syntax!
 module HEP.DSL.Analysis where
 
-open import Data.Bool.Base using (Bool; true; false; T)
+open import Data.Bool.Base using (Bool; T)
 open import Data.List.Base using ([]; _∷_) renaming (_++_ to _++ˡ_)
 open import Data.Maybe.Base using (is-just)
 open import Data.Nat.Base using (ℕ)
-open import Data.Product.Base using (_,_; proj₁; proj₂)
+open import Data.Product.Base using (_,_)
 open import Data.String.Base using (String)
 
 open import HEP.DSL.Types
@@ -48,12 +48,12 @@ data Expr Γ where
   -- `X ↦ 1 + X × item` (`HEP.Core.Algebra`). Each object is mapped to a tuple
   -- of items, which read its fields and the event's scalars, so folds do not
   -- nest. The state, another tuple, starts at `start`; `step` gives the new
-  -- state from the old one and the items; one component is the result.
+  -- state from the old one and the items; `result` reads the final state.
   fold   : ∀ {fs it st τ} → Ref Γ (objs fs)
          → (items : Exprs (inner fs Γ) it)
          → (start : Exprs [] st)
          → (step  : Exprs (vars (st ++ˡ it)) st)
-         → Ref (vars st) (val τ)
+         → (result : Expr (vars st) τ)
          → Expr Γ τ
 
 -- A tuple of named expressions: `"n" ≔ e ⨾ "s" ≔ f ⨾ done`.
@@ -72,91 +72,6 @@ infix 10 #_
 
 #_ : ∀ {Γ τ} (name : String) {_ : T (is-just (findRef name (val τ) Γ))} → Expr Γ τ
 #_ {Γ} {τ} name {p} = col (fromIsJust (findRef name (val τ) Γ) p)
-
-------------------------------------------------------------------------
--- Folds, by name
-------------------------------------------------------------------------
-
-private
-  Coll : String → Schema → Set
-  Coll name Γ = T (is-just (findColl name Γ))
-
-  fieldsOf : (name : String) (Γ : Schema) → Coll name Γ → Fields
-  fieldsOf name Γ p = proj₁ (fromIsJust (findColl name Γ) p)
-
-  collRef : (name : String) (Γ : Schema) (p : Coll name Γ)
-          → Ref Γ (objs (fieldsOf name Γ p))
-  collRef name Γ p = proj₂ (fromIsJust (findColl name Γ) p)
-
--- The general form, with the collection and the result given by name.
-foldOver : ∀ {Γ it st τ} (name : String) {p : Coll name Γ}
-         → Exprs (inner (fieldsOf name Γ p) Γ) it → Exprs [] st
-         → Exprs (vars (st ++ˡ it)) st
-         → (result : String) {_ : T (is-just (findRef result (val τ) (vars st)))}
-         → Expr Γ τ
-foldOver {Γ} {st = st} {τ} name {p} items start step result {q} =
-  fold (collRef name Γ p) items start step
-       (fromIsJust (findRef result (val τ) (vars st)) q)
-
--- The rest are particular algebras.
-sumFold : ∀ {Γ fs} → Ref Γ (objs fs) → Expr (inner fs Γ) num → Expr Γ num
-sumFold c body =
-  fold c ("x" ≔ body ⨾ done) ("s" ≔ litN 0 ⨾ done)
-       ("s" ≔ add (col here) (col (there here)) ⨾ done) here
-
--- `sumOver "jets" (# "pt")` is the scalar sum of jet `pt`.
-sumOver : ∀ {Γ} (name : String) {p : Coll name Γ}
-        → Expr (inner (fieldsOf name Γ p) Γ) num → Expr Γ num
-sumOver {Γ} name {p} body = sumFold (collRef name Γ p) body
-
--- The number of objects in a collection.
-countOf : ∀ {Γ} (name : String) {_ : Coll name Γ} → Expr Γ num
-countOf name {p} = sumOver name {p} (litN 1)
-
--- The largest value of `body`, and `empty` if there is no larger one.
-maxOver : ∀ {Γ} (name : String) {p : Coll name Γ} → Decimal
-        → Expr (inner (fieldsOf name Γ p) Γ) num → Expr Γ num
-maxOver {Γ} name {p} empty body =
-  fold (collRef name Γ p) ("x" ≔ body ⨾ done) ("m" ≔ lit empty ⨾ done)
-       ("m" ≔ ite (ge (col (there here)) (col here)) (col (there here)) (col here) ⨾ done) here
-
-anyOf allOf : ∀ {Γ} (name : String) {p : Coll name Γ}
-            → Expr (inner (fieldsOf name Γ p) Γ) bool → Expr Γ bool
-anyOf {Γ} name {p} body =
-  fold (collRef name Γ p) ("x" ≔ body ⨾ done) ("s" ≔ litB false ⨾ done)
-       ("s" ≔ orB (col here) (col (there here)) ⨾ done) here
-allOf {Γ} name {p} body =
-  fold (collRef name Γ p) ("x" ≔ body ⨾ done) ("s" ≔ litB true ⨾ done)
-       ("s" ≔ andB (col here) (col (there here)) ⨾ done) here
-
--- `value` of the object with the largest `key` (the first such), and `empty`
--- if there are no objects. The state is three values: whether an object has
--- been seen, the best key so far and its value.
-leadingOf : ∀ {Γ} (name : String) {p : Coll name Γ}
-          → (key value : Expr (inner (fieldsOf name Γ p) Γ) num) → Decimal → Expr Γ num
-leadingOf {Γ} name {p} key value empty =
-  fold (collRef name Γ p)
-       ("k" ≔ key ⨾ "v" ≔ value ⨾ done)
-       ("found" ≔ litB false ⨾ "best" ≔ litN 0 ⨾ "out" ≔ lit empty ⨾ done)
-       (  "found" ≔ litB true
-        ⨾ "best"  ≔ ite take k best
-        ⨾ "out"   ≔ ite take v out
-        ⨾ done)
-       (there (there here))
-  where
-    Step : Schema
-    Step = vars (("found" , bool) ∷ ("best" , num) ∷ ("out" , num)
-                 ∷ ("k" , num) ∷ ("v" , num) ∷ [])
-
-    found : Expr Step bool
-    found = col here
-    best out k v : Expr Step num
-    best = col (there here)
-    out  = col (there (there here))
-    k    = col (there (there (there here)))
-    v    = col (there (there (there (there here))))
-    take : Expr Step bool
-    take = orB (notB found) (notB (ge best k))
 
 -- Composable Analysis DSL (free SMC + Selective + scoped SF/Var effects).
 data Analysis (Γ : Schema) : Set where

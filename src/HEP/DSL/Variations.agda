@@ -39,7 +39,8 @@ exprVarsAlg = record
   ; onNot    = λ a → a
   ; onIte    = λ c t f → unionℕ c (unionℕ t f)
   ; onVaried = λ v a b → unionℕ (v ∷ []) (unionℕ a b)
-  ; onFold   = λ _ items start step _ → unionℕ items (unionℕ start step)
+  ; onFold   = λ _ items start step result →
+                 unionℕ items (unionℕ start (unionℕ step result))
   ; onDone   = []
   ; onBind   = λ _ → unionℕ
   }

@@ -42,11 +42,10 @@ evalExprAlg u = record
   ; onNot  = λ a row → not (a row)
   ; onIte  = λ c t f row → if c row then t row else f row
   ; onVaried = λ v nom shifted row → if active u v then shifted row else nom row
-  ; onFold = λ c items start step out row →
-               getField (cata (algebra (start [])
-                                       (λ s o → step (stepRow s (items (innerRow o row)))))
-                              (lookupRow row c))
-                        out
+  ; onFold = λ c items start step result row →
+               result (asRow (cata (algebra (start [])
+                                            (λ s o → step (stepRow s (items (innerRow o row)))))
+                                   (lookupRow row c)))
   ; onDone = λ _ → []
   ; onBind = λ _ a rest row → a row ∷ rest row
   }

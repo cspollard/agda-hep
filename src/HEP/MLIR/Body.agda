@@ -8,7 +8,7 @@ module HEP.MLIR.Body where
 
 open import Data.Bool.Base using (Bool; true; false; if_then_else_)
 open import Data.Empty using (⊥; ⊥-elim)
-open import Data.List.Base using (List; []; _∷_; upTo; foldr) renaming (map to mapˡ; _++_ to _++ˡ_)
+open import Data.List.Base using (List; []; _∷_; upTo; foldr; zipWith) renaming (map to mapˡ; _++_ to _++ˡ_)
 open import Data.Nat.Base using (ℕ; zero; suc; _≡ᵇ_)
 open import Data.Nat.Show using (show)
 open import Data.Product.Base using (_,_)
@@ -100,6 +100,9 @@ lowerItems fs Γ coll = Lower.lowerTup (itemLoad fs Γ coll) (noColls fs)
 lowerStart : ∀ {st} → Exprs [] st → 𝟙 ⇒ TupObj st
 lowerStart = Lower.lowerTup (λ ()) (λ ())
 
+lowerResult : ∀ st {τ} → Expr (vars st) τ → TupObj st ⇒ ValObj one τ
+lowerResult st = Lower.lowerOne proj (noCollsV st)
+
 lowerStep : ∀ st it → Exprs (vars (st ++ˡ it)) st → (TupObj st ×ₒ TupObj it) ⇒ TupObj st
 lowerStep st it = Lower.lowerTup (projStep st it) (noCollsV (st ++ˡ it))
 
@@ -120,12 +123,6 @@ private
   printBody = printWith (λ _ _ _ _ _ _ _ _ _ _ → [])
 
   open Emit printBody using (printBlockWith)
-
-  -- Position of a component in the state.
-  position : ∀ {fs c} → Ref (vars fs) c → ℕ
-  position {[]}    ()
-  position {_ ∷ _} here      = 0
-  position {_ ∷ _} (there r) = suc (position r)
 
   typeStr : BTy → String
   typeStr num  = "f64"
@@ -148,25 +145,33 @@ private
   zipWith₃ f (a ∷ as) (b ∷ bs) (c ∷ cs) = f a b c ∷ zipWith₃ f as bs cs
   zipWith₃ f _        _        _        = []
 
-  -- The loop results: component `k` is called `r`.
-  results : String → ℕ → ℕ → ℕ → List String
-  results r k zero    n = []
-  results r k (suc m) n =
-    (if n ≡ᵇ k then r else r ++ "_s" ++ show n) ∷ results r k m (suc n)
+  -- The `scf.for`, its results called `outs`. A fold with no state has none.
+  loopHead : (j lo hi unit : String) → List String → List String → List String
+           → List String → String
+  loopHead j lo hi unit outs accs inits [] =
+    "scf.for " ++ j ++ " = " ++ lo ++ " to " ++ hi ++ " step " ++ unit ++ " {"
+  loopHead j lo hi unit outs accs inits tys@(_ ∷ _) =
+    commas outs ++ " = scf.for " ++ j ++ " = " ++ lo ++ " to " ++ hi ++ " step " ++ unit
+      ++ " iter_args(" ++ commas (zipWith (λ a b → a ++ " = " ++ b) accs inits)
+      ++ ") -> (" ++ commas tys ++ ") {"
 
-  length : List String → ℕ
-  length = foldr (λ _ → suc) 0
+  loopYield : List String → List String → List String
+  loopYield next []          = []
+  loopYield next tys@(_ ∷ _) = ("  scf.yield " ++ commas next ++ " : " ++ commas tys) ∷ []
 
-  -- `r` = component `out` of the fold over the objects of the event at `i`.
+  -- `r` = `result` of the fold over the objects of the event at `i`. The loop's
+  -- results are read by the result's block; `r` then copies its value.
   laneLoop : String → (fs : Fields) (Γ : Schema) {it st : Fields} {τ : BTy}
            → Exprs (inner fs Γ) it → Exprs [] st
-           → Exprs (vars (st ++ˡ it)) st → Ref (vars st) (val τ)
+           → Exprs (vars (st ++ˡ it)) st → Expr (vars st) τ
            → (r i : String) → List String
-  laneLoop coll fs Γ {st = st} items start step out r i
+  laneLoop coll fs Γ {st = st} {τ = τ} items start step result r i
     with printBlockWith (r ++ "_z") (cseC (emit (lowerStart start))) (ext ε ⟨⟩) 0
        | printBlockWith (r ++ "_e") (cseC (emit (lowerTurn fs Γ coll items step)))
                         (ext ε ((‵ i , ‵ (r ++ "_j")) , stateNames (r ++ "_acc") st 0)) 0
-  ... | startLines , z | lines , next =
+       | printBlockWith (r ++ "_d") (cseC (emit (lowerResult st result)))
+                        (ext ε (stateNames (r ++ "_s") st 0)) 0
+  ... | startLines , z | lines , next | resultLines , ‵ x =
       startLines
       ++ˡ (r ++ "_one = arith.constant 1 : index")
     ∷ (r ++ "_i1 = arith.addi " ++ i ++ ", " ++ r ++ "_one : index")
@@ -174,22 +179,22 @@ private
     ∷ (r ++ "_o1 = memref.load %off_" ++ coll ++ "[" ++ r ++ "_i1] : memref<?xi64>")
     ∷ (r ++ "_lo = arith.index_cast " ++ r ++ "_o0 : i64 to index")
     ∷ (r ++ "_hi = arith.index_cast " ++ r ++ "_o1 : i64 to index")
-    ∷ (commas (results r (position out) (length (types st)) 0)
-         ++ " = scf.for " ++ r ++ "_j = " ++ r ++ "_lo to " ++ r ++ "_hi step " ++ r
-         ++ "_one iter_args("
-         ++ commas (zipWith₃ (λ a b _ → a ++ " = " ++ b)
-                      (names (stateNames (r ++ "_acc") st 0)) (names z) (types st))
-         ++ ") -> (" ++ commas (types st) ++ ") {")
+    ∷ loopHead (r ++ "_j") (r ++ "_lo") (r ++ "_hi") (r ++ "_one")
+        (names (stateNames (r ++ "_s") st 0)) (names (stateNames (r ++ "_acc") st 0))
+        (names z) (types st)
     ∷ mapˡ (λ l → "  " ++ l) lines
-      ++ˡ ("  scf.yield " ++ commas (names next) ++ " : " ++ commas (types st))
-        ∷ "}"
+      ++ˡ loopYield (names next) (types st)
+      ++ˡ "}"
+        ∷ resultLines
+      ++ˡ (r ++ "_t = arith.constant true")
+        ∷ (r ++ " = arith.select " ++ r ++ "_t, " ++ x ++ ", " ++ x ++ " : " ++ typeStr τ)
         ∷ []
 
   -- A batch runs one loop per lane: events own different numbers of objects.
   loopLines : LoopPrinter
-  loopLines one       coll fs Γ items start step out r i =
-    laneLoop coll fs Γ items start step out r i
-  loopLines (batch B) coll fs Γ {τ = τ} items start step out r i =
+  loopLines one       coll fs Γ items start step result r i =
+    laneLoop coll fs Γ items start step result r i
+  loopLines (batch B) coll fs Γ {τ = τ} items start step result r i =
       (r ++ "_B = arith.constant " ++ show B ++ " : index")
     ∷ (r ++ "_base = arith.muli " ++ i ++ ", " ++ r ++ "_B : index")
     ∷ (r ++ "_a0 = arith.constant dense<" ++ zeroStr τ ++ "> : " ++ vecStr τ)
@@ -209,7 +214,7 @@ private
             to = if suc l ≡ᵇ B then r else r ++ "_a" ++ show (suc l)
         in (r ++ "_l" ++ n ++ " = arith.constant " ++ n ++ " : index")
            ∷ (r ++ "_i" ++ n ++ "x = arith.addi " ++ r ++ "_base, " ++ r ++ "_l" ++ n ++ " : index")
-           ∷ laneLoop coll fs Γ items start step out (r ++ "_v" ++ n) (r ++ "_i" ++ n ++ "x")
+           ∷ laneLoop coll fs Γ items start step result (r ++ "_v" ++ n) (r ++ "_i" ++ n ++ "x")
            ++ˡ (to ++ " = vector.insert " ++ r ++ "_v" ++ n ++ ", " ++ r ++ "_a" ++ n
                   ++ " [" ++ n ++ "] : " ++ typeStr τ ++ " into " ++ vecStr τ)
              ∷ []

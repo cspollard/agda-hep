@@ -73,19 +73,23 @@ private
             (evalExpr-unused v r b (∨-falseʳ (uses v a) p))
 
 evalExpr-unused v r (col _)     _ = refl
-evalExpr-unused v r (fold c items start step out) p =
-  cong (λ s → getField s out)
-       (cata-cong (evalExprs-unused v [] start (∨-false (usesAll v start) rest))
-                  (λ s o → trans
-                     (cong (λ i → evalExprs (just v) (stepRow s i) step)
-                           (evalExprs-unused v (innerRow o r) items
-                              (∨-false (usesAll v items) p)))
-                     (evalExprs-unused v (stepRow s (evalExprs nothing (innerRow o r) items)) step
-                        (∨-falseʳ (usesAll v start) rest)))
-                  (lookupRow r c))
+evalExpr-unused v r (fold c items start step result) p =
+  trans (evalExpr-unused v _ result (∨-falseʳ (usesAll v step) rest₂))
+        (cong (λ s → evalExpr nothing (asRow s) result)
+              (cata-cong (evalExprs-unused v [] start (∨-false (usesAll v start) rest₁))
+                         (λ s o → trans
+                            (cong (λ i → evalExprs (just v) (stepRow s i) step)
+                                  (evalExprs-unused v (innerRow o r) items
+                                     (∨-false (usesAll v items) p)))
+                            (evalExprs-unused v
+                               (stepRow s (evalExprs nothing (innerRow o r) items)) step
+                               (∨-false (usesAll v step) rest₂)))
+                         (lookupRow r c)))
   where
-    rest : usesAll v start ∨ usesAll v step ≡ false
-    rest = ∨-falseʳ (usesAll v items) p
+    rest₁ : usesAll v start ∨ usesAll v step ∨ uses v result ≡ false
+    rest₁ = ∨-falseʳ (usesAll v items) p
+    rest₂ : usesAll v step ∨ uses v result ≡ false
+    rest₂ = ∨-falseʳ (usesAll v start) rest₁
 evalExpr-unused v r (lit _)     _ = refl
 evalExpr-unused v r (litB _)    _ = refl
 evalExpr-unused v r (add a b)   p = both _+_ v r a b p

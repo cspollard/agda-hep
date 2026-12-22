@@ -41,9 +41,9 @@ open import Codegen.Emit using (PrintGen; Names; commaSep)
 
 open import HEP.DSL.Types
   using (Decimal; mkDec; natD; showDec; toℚ; Axis; mkAxis; Schema; Fields; inner; vars;
-         Ref; BTy; num; bool; val; _≟ˢ_; _≟ᶠˢ_; _≟ᵇᵗ_)
+         BTy; num; bool; val; _≟ˢ_; _≟ᶠˢ_; _≟ᵇᵗ_)
 open import HEP.DSL.Analysis using (Expr; Exprs)
-open import HEP.DSL.Equality using (_≟ᴱˢ_; _≟ᵗ_; _≟ʳ_)
+open import HEP.DSL.Equality using (_≟ᴱ_; _≟ᴱˢ_; _≟ᵗ_)
 
 
 -- Shorthand MLIR scalar & tensor objects used across `HEP.MLIR.*`.
@@ -140,12 +140,12 @@ data ΣHEP : Sig where
   loadObjNum  : String → String → ΣHEP IDX F64
   loadObjMask : String → String → ΣHEP IDX I1
   -- The fold over the objects each event owns, by a loop: collection, items,
-  -- start, step and the component wanted. The index is the event (or chunk)
+  -- start, step and the result read from the final state. The index is the event (or chunk)
   -- index. `varied` has been decided already.
   foldOver    : (w : Width) → String → (fs : Fields) (Γ : Schema)
                 {it st : Fields} {τ : BTy}
               → Exprs (inner fs Γ) it → Exprs [] st
-              → Exprs (vars (st ++ˡ it)) st → Ref (vars st) (val τ)
+              → Exprs (vars (st ++ˡ it)) st → Expr (vars st) τ
               → ΣHEP IDX (ValObj w τ)
   -- Binning and histogram accumulation
   binIndex    : Axis → ΣHEP F64 IDX                      -- observable
@@ -346,7 +346,7 @@ LoopPrinter : Set
 LoopPrinter = (w : Width) → String → (fs : Fields) (Γ : Schema)
               {it st : Fields} {τ : BTy}
             → Exprs (inner fs Γ) it → Exprs [] st
-            → Exprs (vars (st ++ˡ it)) st → Ref (vars st) (val τ)
+            → Exprs (vars (st ++ˡ it)) st → Expr (vars st) τ
             → (r i : String) → List String
 
 -- Real MLIR dialect printer plugged into `agda-mlir`'s `Codegen.Emit`.
@@ -467,7 +467,7 @@ eqHEP (foldOver v c fs Γ {τ = σ} i z k o) (foldOver w d gs Δ {τ = τ} j y l
 ...   | nothing   = nothing
 ...   | just refl with z ≟ᴱˢ y
 ...     | nothing   = nothing
-...     | just refl with k ≟ᵗ l | o ≟ʳ p
+...     | just refl with k ≟ᵗ l | o ≟ᴱ p
 ...       | just refl | just refl = just refl
 ...       | _         | _         = nothing
 eqHEP (foldOver v c fs Γ i z k o) (foldOver w d gs Δ j y l p) | _ | _ | _ | _ | _ = nothing

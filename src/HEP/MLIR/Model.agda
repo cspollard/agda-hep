@@ -27,10 +27,10 @@ open import Relation.Nullary.Decidable.Core using (does)
 
 open import Syntax.Ty using (Scalar; i1; f64; index; Ty; scalar; tensor; Obj)
 open import HEP.DSL.Types
-  using (toℚ; num; bool; val; Schema; Row; inner; vars; Ref; ⟦_⟧ᵀ; getField; stepRow; [])
-open import HEP.DSL.Analysis using (Exprs)
+  using (toℚ; num; bool; val; Schema; Row; inner; vars; ⟦_⟧ᵀ; asRow; stepRow; [])
+open import HEP.DSL.Analysis using (Expr; Exprs)
 open import HEP.Core.Algebra using (algebra; cata)
-open import HEP.Backend.Eval using (binOf; evalExprs)
+open import HEP.Backend.Eval using (binOf; evalExpr; evalExprs)
 open import HEP.Core.Ragged using (range; innerFrom)
 open import HEP.Category.Fold using (BinMoments; mkMoments; sumw; sumw2; sumwx)
 open import HEP.Core.Reducer using (Counts; nPass; nFail; wPass; wFail)
@@ -162,18 +162,18 @@ vals : ∀ w τ → (Fin (lanes w) → ⟦ τ ⟧ᵀ) → V (ValTy w τ)
 vals w num  = nums w
 vals w bool = masks w
 
--- The component `out` of the fold over the objects of event `i`.
+-- `result` of the fold over the objects of event `i`.
 foldAt : Env → String → ∀ fs Γ {it st τ}
        → Exprs (inner fs Γ) it → Exprs [] st → Exprs (vars (st ++ˡ it)) st
-       → Ref (vars st) (val τ) → ℕ → ⟦ τ ⟧ᵀ
-foldAt env c fs Γ items start step out i =
-  getField
-    (cata (algebra (evalExprs nothing [] start)
-                   (λ s j → evalExprs nothing
-                              (stepRow s (evalExprs nothing (bodyRow env c fs Γ i j) items))
-                              step))
-          (objectsOf env c i))
-    out
+       → Expr (vars st) τ → ℕ → ⟦ τ ⟧ᵀ
+foldAt env c fs Γ items start step result i =
+  evalExpr nothing
+    (asRow (cata (algebra (evalExprs nothing [] start)
+                          (λ s j → evalExprs nothing
+                                     (stepRow s (evalExprs nothing (bodyRow env c fs Γ i j) items))
+                                     step))
+                 (objectsOf env c i)))
+    result
 
 ------------------------------------------------------------------------
 -- The primitives
@@ -200,8 +200,8 @@ gens env (loadMask w x)  i           = masks w (λ l → Env.boolCol env x (even
 gens env (loadWeight w)  i           = nums w (λ l → Env.wgtCol env (eventAt w i l))
 gens env (loadObjNum c f)  j         = Env.objNum env c f j
 gens env (loadObjMask c f) j         = Env.objBool env c f j
-gens env (foldOver w c fs Γ {τ = τ} items start step out) i =
-  vals w τ (λ l → foldAt env c fs Γ items start step out (eventAt w i l))
+gens env (foldOver w c fs Γ {τ = τ} items start step result) i =
+  vals w τ (λ l → foldAt env c fs Γ items start step result (eventAt w i l))
 gens env (binIndex x)    v           = binOf x v
 gens env (histAccum nv nh nb) (t , v , h , b , m , w , x) =
   addTensor t (fillDelta v h b m w x)

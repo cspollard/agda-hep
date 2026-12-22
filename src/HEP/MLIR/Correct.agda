@@ -39,7 +39,7 @@ open import Syntax.Ty using (Obj) renaming (_×_ to _×ₒ_)
 open import HEP.MLIR.Model
 open import HEP.MLIR.LowerAnalysis
 open import HEP.MLIR.Body
-  using (module Lower; proj; projStep; lowerItems; lowerStart; lowerTurn; itemLoad)
+  using (module Lower; proj; projStep; lowerItems; lowerStart; lowerTurn; lowerResult; itemLoad)
 open import HEP.Core.Algebra using (algebra; cata; next; cata-cong; cata-map; fusion)
 
 open import Codegen.Correct ΣHEP V using (SetsCC; toS)
@@ -180,7 +180,7 @@ module _ (env : Env) where
 
   private
     proj-correct : ∀ {fs τ} (r : Ref (vars fs) (val τ)) x
-                 → asVal τ (sem (proj r) x) ≡ lookupRow (stepRow [] (tupVal fs x)) r
+                 → asVal τ (sem (proj r) x) ≡ lookupRow (asRow (tupVal fs x)) r
     proj-correct {[]}    ()
     proj-correct {_ ∷ _} here      x        = refl
     proj-correct {_ ∷ _} (there r) (_ , xs) = proj-correct r xs
@@ -226,24 +226,30 @@ module _ (env : Env) where
       ... | false | p = sym p
 
   -- So running the loop from the start values over an event's objects, as the
-  -- printed code does, leaves what the model takes `foldOver` to mean.
+  -- printed code does, and then the result's block leaves what the model takes
+  -- `foldOver` to mean.
   loop-body-correct
     : ∀ fs Γ c {it st τ} (items : Exprs (inner fs Γ) it) (start : Exprs [] st)
-        (step : Exprs (vars (st ++ it)) st) (out : Ref (vars st) (val τ)) i
-    → getField
-        (tupVal st (foldl (λ s j → sem (lowerTurn fs Γ c items step) ((i , j) , s))
-                          (sem (lowerStart start) (lift tt))
-                          (objectsOf env c i)))
-        out
-      ≡ foldAt env c fs Γ items start step out i
-  loop-body-correct fs Γ c {st = st} items start step out i =
-    cong (λ s → getField s out)
-         (fusion (algebra (sem (lowerStart start) (lift tt))
-                          (λ s j → sem (lowerTurn fs Γ c items step) ((i , j) , s)))
-                 _ (tupVal st)
-                 (lowerTup-correct (λ ()) (λ ()) (lift tt) [] (λ ()) start)
-                 (λ s j → turn-correct fs Γ c items step i j s)
-                 (objectsOf env c i))
+        (step : Exprs (vars (st ++ it)) st) (result : Expr (vars st) τ) i
+    → asVal τ (sem (lowerResult st result)
+                 (foldl (λ s j → sem (lowerTurn fs Γ c items step) ((i , j) , s))
+                        (sem (lowerStart start) (lift tt))
+                        (objectsOf env c i)))
+      ≡ foldAt env c fs Γ items start step result i
+  loop-body-correct fs Γ c {st = st} items start step result i =
+    trans (lowerOne-correct proj (noCollsV st) final (asRow (tupVal st final))
+             (λ r → proj-correct r final) result)
+          (cong (λ s → evalExpr nothing (asRow s) result)
+                (fusion (algebra (sem (lowerStart start) (lift tt))
+                                 (λ s j → sem (lowerTurn fs Γ c items step) ((i , j) , s)))
+                        _ (tupVal st)
+                        (lowerTup-correct (λ ()) (λ ()) (lift tt) [] (λ ()) start)
+                        (λ s j → turn-correct fs Γ c items step i j s)
+                        (objectsOf env c i)))
+    where
+      final = foldl (λ s j → sem (lowerTurn fs Γ c items step) ((i , j) , s))
+                    (sem (lowerStart start) (lift tt))
+                    (objectsOf env c i)
 
   module _ {Γ} {event : ℕ → Event Γ} (st : Stores env event) (w : Width) (u : Universe) where
 
@@ -261,12 +267,13 @@ module _ (env : Env) where
       : ∀ {τ} (e : Expr Γ τ) i l
       → lane w τ (sem (lowerExpr w u e) i) l
         ≡ evalExpr u (row (event (eventAt w i l))) e
-    lowerExpr-correct (fold {fs} {τ = τ} r items start step out) i l =
+    lowerExpr-correct (fold {fs} {τ = τ} r items start step result) i l =
       trans (lane-vals τ _)
-        (cong (λ s → getField s out)
-          (trans (cata-cong (resolves-correct u [] start) one-step (objectsOf env c n))
-            (trans (sym (cata-map alg objectOf (objectsOf env c n)))
-                   (cong (cata alg) (sym (storesObjs st r n))))))
+        (trans (resolve-correct u _ result)
+          (cong (λ s → evalExpr u (asRow s) result)
+            (trans (cata-cong (resolves-correct u [] start) one-step (objectsOf env c n))
+              (trans (sym (cata-map alg objectOf (objectsOf env c n)))
+                     (cong (cata alg) (sym (storesObjs st r n)))))))
       where
         n = eventAt w i l
         c = refName r

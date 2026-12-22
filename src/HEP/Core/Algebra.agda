@@ -8,7 +8,8 @@
 -- algebra, so the laws here hold of all of them.
 module HEP.Core.Algebra where
 
-open import Data.List.Base using (List; []; _∷_; _++_; map; foldl)
+open import Data.Bool.Base using (Bool; true; false; if_then_else_)
+open import Data.List.Base using (List; []; _∷_; _++_; map; foldl; filterᵇ)
 open import Data.List.Properties using (foldl-++)
 open import Data.List.Relation.Binary.Permutation.Propositional
   using (_↭_; refl; prep; swap; trans)
@@ -55,6 +56,19 @@ cata-map alg f = go (start alg)
     go : ∀ s xs → foldl (next alg) s (map f xs) ≡ foldl (λ t x → next alg t (f x)) s xs
     go s []       = refl
     go s (x ∷ xs) = go (next alg s (f x)) xs
+
+-- Skipping objects is a change of step.
+cata-filter : ∀ (alg : Algebra A S) (keep : A → Bool) xs
+            → cata (algebra (start alg) (λ s x → if keep x then next alg s x else s)) xs
+              ≡ cata alg (filterᵇ keep xs)
+cata-filter alg keep = go (start alg)
+  where
+    go : ∀ s xs → foldl (λ t x → if keep x then next alg t x else t) s xs
+                  ≡ foldl (next alg) s (filterᵇ keep xs)
+    go s []       = refl
+    go s (x ∷ xs) with keep x
+    ... | true  = go (next alg s x) xs
+    ... | false = go s xs
 
 -- Fusion: a homomorphism of algebras commutes with the fold.
 fusion : ∀ (a : Algebra A S) (b : Algebra A T) (h : S → T)

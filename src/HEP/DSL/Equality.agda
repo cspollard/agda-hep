@@ -91,7 +91,7 @@ fold r a b c o ≟ᴱ fold s d e f p with refEq r s
 ...   | nothing   = nothing
 ...   | just refl with b ≟ᴱˢ e
 ...     | nothing   = nothing
-...     | just refl with c ≟ᵗ f | o ≟ʳ p
+...     | just refl with c ≟ᵗ f | o ≟ᴱ p
 ...       | just refl | just refl = just refl
 ...       | _         | _         = nothing
 _         ≟ᴱ _         = nothing

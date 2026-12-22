@@ -26,7 +26,7 @@ Per-module detail lives in the rendered HTML (`make html`); this is only the lay
 
 | Layer | Where | What |
 | --- | --- | --- |
-| Foundations | `HEP/Variation`, `HEP/ScaleFactor`, `HEP/Category/*` | Variation families, SF slot bitmasks, `Selective`, Moore machines, dense histograms. Largely independent of the DSL (see the audit). |
+| Foundations | `HEP/Variation`, `HEP/ScaleFactor`, `HEP/Category/*` | Variation families, SF slot bitmasks, `Selective`, dense histograms. Largely independent of the DSL (see the audit). |
 | DSL | `HEP/DSL/*` | Column schemas, the typed `Expr` / `Analysis` AST, surface combinators, algebras, pretty printer. |
 | Backends | `HEP/Backend/*`, `HEP/Transform/*` | `Static` (+ proofs), `Plan` (tensor layout), `Eval` oracle, `Cutflow`, `Optimize` (proved `deadBranchElim`). |
 | Examples | `HEP/Examples/*` | A toy schema of scalar columns and one with jets, each with a demo analysis. |
@@ -70,7 +70,7 @@ agda --library-file=libraries -i src -i test -i exe test/Tests.agda
 
 - [Tutorial: From Analysis DSL to Vectorized MLIR (Literate Agda)](docs/Tutorial.lagda.md)
 - [Foundations: Variations, Scale Factors & Selective Functors](docs/foundations.md)
-- [Streaming Folds: Moore Machines & Dense Histograms](docs/moore-and-histograms.md)
+- [Folds and Dense Histograms](docs/moore-and-histograms.md)
 - [DSL & Backend Algebras](docs/dsl-and-algebras.md)
 - [Semantics & Equational Theory](docs/Semantics.md)
 - [Backends: Static, Eval, Cutflow & MLIR](docs/backends.md)

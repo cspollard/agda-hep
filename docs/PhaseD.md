@@ -174,15 +174,18 @@ The proof work turned up one bug: for nested or empty channel names the plan cou
 |---|---|
 | Collection columns, `fold`, and `sumOver`, `countOf`, `maxOver`, `anyOf`, `allOf`, `leadingOf`, `foldOver` | `HEP.DSL.Types`, `HEP.DSL.Analysis` |
 | Algebras of `X ↦ 1 + X × A` and their laws | `HEP.Core.Algebra` |
+| Folds as values, their combinators, and `over` | `HEP.DSL.Fold` |
 | Meaning: `cata` of the algebra the syntax denotes, over the event's list | `HEP.Backend.Eval` |
-| What a sum denotes | `HEP.Semantics.Fold` |
+| What each combinator denotes | `HEP.Semantics.Fold` |
 | Ragged arrays; slicing a flattened list gives the list back | `HEP.Core.Ragged` |
 | `varied` decided in the syntax, for the loop | `HEP.Core.Resolve` |
 | The `foldOver` operation, its parts' lowering, the loop printer | `HEP.MLIR.Sig`, `HEP.MLIR.Body` |
 | Model and proofs | `HEP.MLIR.Model`, `HEP.MLIR.Correct` |
 | Example | `HEP.Examples.Jets` |
 
-**The fold.** `fold c items start step out` is the one way to consume a collection. Each object is mapped to a tuple of `items`, which read its fields and the event's scalars. The state is a tuple that starts at `start`; `step` computes the new state from the old state and the items; `out` picks one component. So it is `cata` for the list functor, after a map. `sum` is no longer a constructor: it is the fold with one number of state, and `evalExpr-sum` says it denotes the reduction in `sumℚ`.
+**The fold.** `fold c items start step out` is the one way to consume a collection. Each object is mapped to a tuple of `items`, which read its fields and the event's scalars. The state is a tuple that starts at `start`; `step` computes the new state from the old state and the items; `result` is an expression read from the final state. So it is `cata` for the list functor, after a map. `sum` is not a constructor: it is a `Fold` with one number of state, and `run-sum` says it denotes the reduction in `sumℚ`.
+
+**Folds as values.** A `Fold I τ` is the same data without a collection, and combines as in Haskell's `foldl`: `map`, `pure`, `zipWith`, `premap`, `prefilter`. Each is a substitution on the syntax, so the backend still sees one `fold`, and `run-map` and its companions say what each denotes. `run-over` carries those to the expression.
 
 The laws in `HEP.Core.Algebra` are: fusion, fusion with a map, pairing (two folds are one), continuation across concatenation, and independence of object order when two steps commute. A fold in general depends on the order, which is that of the arrays.
 
@@ -194,7 +197,8 @@ Differences from the sketches in §3 and §4:
 - There is no separate columnar specification: the model reads the arrays, and `Stores` relates them to the lists.
 - A collection is a column of the schema, so existing schemas are unchanged.
 - The loop is one operation of `ΣHEP` whose printed form is an `scf.for` with one `iter_args` entry per component of the state. The loop text around the body is tested, like the outer loop.
-- Folds are not yet values that can be combined: two folds over a collection are two loops unless they are identical, and `out` can only pick a component, so a mean needs two folds and division.
+- Two folds written separately are two loops unless they are identical; `zipWith` makes them one. A mean still needs division.
+- There are no scans, so folds do not compose end to end.
 - A batched kernel runs one loop per lane.
 - The kernels do not check offsets: they must be non-decreasing and within the field arrays.
 

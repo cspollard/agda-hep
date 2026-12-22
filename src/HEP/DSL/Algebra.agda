@@ -45,7 +45,7 @@ record ExprAlg (F : Schema → BTy → Set) (G : Schema → Fields → Set) : Se
     onIte    : ∀ {Γ τ} → F Γ bool → F Γ τ → F Γ τ → F Γ τ
     onVaried : ∀ {Γ τ} → ℕ → F Γ τ → F Γ τ → F Γ τ
     onFold   : ∀ {Γ fs it st τ} → Ref Γ (objs fs) → G (inner fs Γ) it → G [] st
-             → G (vars (st ++ˡ it)) st → Ref (vars st) (val τ) → F Γ τ
+             → G (vars (st ++ˡ it)) st → F (vars st) τ → F Γ τ
     onDone   : ∀ {Γ} → G Γ []
     onBind   : ∀ {Γ τ fs} (n : String) → F Γ τ → G Γ fs → G Γ ((n , τ) ∷ fs)
 
@@ -67,8 +67,8 @@ module _ {F G} (alg : ExprAlg F G) where
   foldExpr (notB a)    = onNot (foldExpr a)
   foldExpr (ite c t f) = onIte (foldExpr c) (foldExpr t) (foldExpr f)
   foldExpr (varied v a b) = onVaried v (foldExpr a) (foldExpr b)
-  foldExpr (fold c items start step out) =
-    onFold c (foldExprs items) (foldExprs start) (foldExprs step) out
+  foldExpr (fold c items start step result) =
+    onFold c (foldExprs items) (foldExprs start) (foldExprs step) (foldExpr result)
 
   foldExprs done          = onDone
   foldExprs (n ≔ e ⨾ es)  = onBind n (foldExpr e) (foldExprs es)
