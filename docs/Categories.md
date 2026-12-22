@@ -1,6 +1,6 @@
 # What an analysis is, categorically
 
-The design the project is building towards. Rewritten 2026-12-22. [`Semantics.md`](Semantics.md) describes the code as it is now, which differs (§6). §7 says what is proved and where, and §8 what must be settled before code is written.
+For an introduction, read [`Introduction.lagda.md`](Introduction.lagda.md) first. This is the full design the project is building towards. Rewritten 2026-12-22. [`Semantics.md`](Semantics.md) describes the code as it is now, which differs (§6). §7 says what is proved and where, and §8 what must be settled before code is written.
 
 The first version of this document said that an analysis is a Kleisli arrow of weighted bags followed by an observation. That was wrong in three ways: it forgot which event a fill came from, so `Σw²` was wrong; it had no way for the weights of several objects to multiply into one event; and it lost the weights of whatever failed a cut.
 

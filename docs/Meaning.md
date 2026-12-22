@@ -1,5 +1,7 @@
 # One meaning
 
+This is the plan. For what it is about, read [`Introduction.lagda.md`](Introduction.lagda.md) first.
+
 The plan for step 3′ of the [roadmap](roadmap.md), before collections as values. It makes the categorical meaning of [`Categories.md`](Categories.md) §2 the definition, and everything else a consequence. Stages M0 and M1 are built (§3, §5): the setting is in the library and the evaluators are proved to be images of its meaning. They are still defined as before.
 
 ## 1. The problem
@@ -121,14 +123,20 @@ What is worth taking from `agda-reals` now is the method: say what a thing is by
 |---|---|---|
 | **M0. Names** (done) | `tally` carries a name, `cut` supplies the printed cut, and `compile` refuses repeats in a channel | cutflow theorems hold with no condition on names, and `KeepsNames` is gone from them. Kernels print the same text |
 | **M1. The setting** (done) | The sketch in the library: `CMon`, the free presheaf, `𝕂`, `𝕄`, `𝕆`, `mean`. `Eval`, `Cutflow` and the core proved to be its images | the evaluators are connected to `mean`, and nothing else has changed |
-| **M2. Laws once** | Transport, renaming and `via` from naturality. Fusing and commuting cuts and weights, from `𝕂`. The old theorems become corollaries, or go | no law of steps has more than one proof by induction on syntax |
+| **M2a. The syntax is the free presheaf** | `Analysis` is defined as the terms of `HEP.Category.FreePresheaf` over the DSL's generators and leaves. `channel`, `guard`, `withSF`, `hist1D`, `tally`, `each` and `bind` become pattern synonyms for them | there is no second datatype of analyses, no proof has changed, and kernels print the same text |
+| **M2b. Steps are the free category** | `Step` is the category's chains, `via` is the action, and an arrow is one generator. `bind` with a renaming appears only when elaborating to the core. `embed` goes | transport along an arrow is naturality, with no induction on analyses |
+| **M2c. Laws once** | Transport, renaming and `via` from naturality. Fusing and commuting cuts and weights, from `𝕂`. The old theorems become corollaries, or go | no law of steps has more than one proof by induction on syntax |
 | **M3. The definition** | `mean` is the specification. The bridge shrinks to the general effect `N` | [`Semantics.md`](Semantics.md) and `CLAUDE.md` name one definition; `rt-test` compares kernels with it |
 
-M2 and M3 change many proofs and no behaviour.
+M2 and M3 change many proofs and no behaviour. **M4**, after them: `foldAnalysis` and the algebras of `HEP.DSL.Algebra` become `interpret` in a presheaf where they are one. The checks that are not (scale-factor slots, `needScratch`) stay as folds on syntax, and are named as such.
 
 **Then a new construct is a generator or a leaf, with one clause of meaning.** Transport and the laws of `∥` hold for it at once. `select` is the first to use this: it is an `arr` on collections, with weights.
 
-**The syntax stays.** `Analysis` keeps its constructors and is embedded. Lowering, printing and the checks match on them. When `each` loses its values (stage 3d), its constructors and the generators coincide, and it could become the free one itself. Decide then.
+**The categorical definition comes first, and the DSL is notation for it**, as in `agda-mlir`, where programs are the morphisms of a free category and the surface syntax only builds them. This replaces an earlier decision to keep `Analysis` as its own datatype.
+
+M2a was tried on a copy of the library. `make check` and `make rt-test` pass, and the kernels are the same, byte for byte. No proof changed. Two things did, because Agda does not overload pattern synonyms with constructors, nor give them the schema as an implicit argument: `guard`, `each` and `bind` of `HEP.Core.Program` need other names, and one test names its schema differently. Scale-factor slots stay on the generator `weigh`, and the meaning ignores them.
+
+M2b has not been tried. The arrow generator needs its own case wherever analyses are matched on, and the lowering must still print the same text for it.
 
 ## 6. What to watch
 
