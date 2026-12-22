@@ -36,7 +36,7 @@ open import Relation.Nullary.Decidable.Core using (yes; no; T?)
 
 open import HEP.DSL.Types using (Schema; Axis; Row)
 open import HEP.DSL.Analysis
-open import HEP.DSL.Variations using (Universe; universes; unionℕ; exprVars; variations)
+open import HEP.DSL.Variations using (Universe; universes; unionℕ; exprVars; exprsVars; variations)
 open import HEP.DSL.Dependence using (reaches; selects)
 open import HEP.Backend.Eval using (evalExpr)
 open import HEP.Core.Program
@@ -68,11 +68,13 @@ unionℕ-unique (k ∷ xs) {ys} u
 ... | true  = unionℕ-unique xs u
 ... | false = absent k _ eq ∷ unionℕ-unique xs u
 
-exprVars-unique : ∀ {τ} (e : Expr Γ τ) → Unique (exprVars e)
+exprVars-unique : ∀ {Γ τ} (e : Expr Γ τ) → Unique (exprVars e)
+exprsVars-unique : ∀ {Γ fs} (es : Exprs Γ fs) → Unique (exprsVars es)
 exprVars-unique (col _)      = []
 exprVars-unique (lit _)      = []
 exprVars-unique (litB _)     = []
-exprVars-unique (sum _ body)  = exprVars-unique body
+exprVars-unique (fold _ items start step _) =
+  unionℕ-unique (exprsVars items) (unionℕ-unique (exprsVars start) (exprsVars-unique step))
 exprVars-unique (add a b)    = unionℕ-unique (exprVars a) (exprVars-unique b)
 exprVars-unique (mul a b)    = unionℕ-unique (exprVars a) (exprVars-unique b)
 exprVars-unique (ge a b)     = unionℕ-unique (exprVars a) (exprVars-unique b)
@@ -84,6 +86,9 @@ exprVars-unique (ite c t f)  =
   unionℕ-unique (exprVars c) (unionℕ-unique (exprVars t) (exprVars-unique f))
 exprVars-unique (varied v a b) =
   unionℕ-unique (v ∷ []) (unionℕ-unique (exprVars a) (exprVars-unique b))
+
+exprsVars-unique done         = []
+exprsVars-unique (n ≔ e ⨾ es) = unionℕ-unique (exprVars e) (exprsVars-unique es)
 
 variations-unique : ∀ (a : Analysis Γ) → Unique (variations a)
 variations-unique empty          = []

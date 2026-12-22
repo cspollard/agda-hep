@@ -145,7 +145,7 @@ simp-sound (notB a) u r =
 simp-sound (varied v a b) u r =
   cong₂ (λ x y → if active u v then y else x) (simp-sound a u r) (simp-sound b u r)
 simp-sound (col _)     _ _ = refl
-simp-sound (sum _ _)   _ _ = refl
+simp-sound (fold _ _ _ _ _) _ _ = refl
 simp-sound (lit _)     _ _ = refl
 simp-sound (litB _)    _ _ = refl
 simp-sound (ge _ _)    _ _ = refl

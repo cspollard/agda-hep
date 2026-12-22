@@ -17,17 +17,20 @@
 module HEP.DSL.Algebra where
 
 open import Data.Bool.Base using (Bool)
+open import Data.List.Base using ([]; _∷_) renaming (_++_ to _++ˡ_)
 open import Data.Nat.Base using (ℕ)
+open import Data.Product.Base using (_,_)
 open import Data.Rational.Base using (ℚ)
 open import Data.String.Base using (String)
 
 open import HEP.DSL.Types
-  using (Schema; BTy; num; bool; ⟦_⟧ᵀ; val; objs; inner; Ref; Decimal; Axis)
+  using (Schema; Fields; BTy; num; bool; ⟦_⟧ᵀ; val; objs; inner; vars; Ref; Decimal; Axis)
 open import HEP.DSL.Analysis
 
 -- Algebra over typed expressions: a carrier `F τ` for every value type.
--- The body of a `sum` lives in another schema, so an algebra is indexed by it.
-record ExprAlg (F : Schema → BTy → Set) : Set where
+-- The parts of a `fold` live in other schemas, so an algebra is indexed by
+-- them. `G` is the carrier for tuples.
+record ExprAlg (F : Schema → BTy → Set) (G : Schema → Fields → Set) : Set where
   field
     onCol    : ∀ {Γ τ} → Ref Γ (val τ) → F Γ τ
     onLit    : ∀ {Γ} → Decimal → F Γ num
@@ -41,26 +44,34 @@ record ExprAlg (F : Schema → BTy → Set) : Set where
     onNot    : ∀ {Γ} → F Γ bool → F Γ bool
     onIte    : ∀ {Γ τ} → F Γ bool → F Γ τ → F Γ τ → F Γ τ
     onVaried : ∀ {Γ τ} → ℕ → F Γ τ → F Γ τ → F Γ τ
-    onSum    : ∀ {Γ fs} → Ref Γ (objs fs) → F (inner fs Γ) num → F Γ num
+    onFold   : ∀ {Γ fs it st τ} → Ref Γ (objs fs) → G (inner fs Γ) it → G [] st
+             → G (vars (st ++ˡ it)) st → Ref (vars st) (val τ) → F Γ τ
+    onDone   : ∀ {Γ} → G Γ []
+    onBind   : ∀ {Γ τ fs} (n : String) → F Γ τ → G Γ fs → G Γ ((n , τ) ∷ fs)
 
-foldExpr : ∀ {F} → ExprAlg F → ∀ {Γ τ} → Expr Γ τ → F Γ τ
-foldExpr {F} alg = go
-  where
-    open ExprAlg alg
-    go : ∀ {Γ τ} → Expr Γ τ → F Γ τ
-    go (col r)     = onCol r
-    go (lit d)     = onLit d
-    go (litB b)    = onLitB b
-    go (add a b)   = onAdd (go a) (go b)
-    go (mul a b)   = onMul (go a) (go b)
-    go (ge a b)    = onGe (go a) (go b)
-    go (eqN a b)   = onEqN (go a) (go b)
-    go (andB a b)  = onAnd (go a) (go b)
-    go (orB a b)   = onOr (go a) (go b)
-    go (notB a)    = onNot (go a)
-    go (ite c t f) = onIte (go c) (go t) (go f)
-    go (varied v a b) = onVaried v (go a) (go b)
-    go (sum c body)   = onSum c (go body)
+module _ {F G} (alg : ExprAlg F G) where
+  open ExprAlg alg
+
+  foldExpr  : ∀ {Γ τ} → Expr Γ τ → F Γ τ
+  foldExprs : ∀ {Γ fs} → Exprs Γ fs → G Γ fs
+
+  foldExpr (col r)     = onCol r
+  foldExpr (lit d)     = onLit d
+  foldExpr (litB b)    = onLitB b
+  foldExpr (add a b)   = onAdd (foldExpr a) (foldExpr b)
+  foldExpr (mul a b)   = onMul (foldExpr a) (foldExpr b)
+  foldExpr (ge a b)    = onGe (foldExpr a) (foldExpr b)
+  foldExpr (eqN a b)   = onEqN (foldExpr a) (foldExpr b)
+  foldExpr (andB a b)  = onAnd (foldExpr a) (foldExpr b)
+  foldExpr (orB a b)   = onOr (foldExpr a) (foldExpr b)
+  foldExpr (notB a)    = onNot (foldExpr a)
+  foldExpr (ite c t f) = onIte (foldExpr c) (foldExpr t) (foldExpr f)
+  foldExpr (varied v a b) = onVaried v (foldExpr a) (foldExpr b)
+  foldExpr (fold c items start step out) =
+    onFold c (foldExprs items) (foldExprs start) (foldExprs step) out
+
+  foldExprs done          = onDone
+  foldExprs (n ≔ e ⨾ es)  = onBind n (foldExpr e) (foldExprs es)
 
 record AnalysisAlg (Γ : Schema) (R : Set) : Set where
   field

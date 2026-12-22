@@ -40,10 +40,10 @@ open import Syntax.DecEq using (Dec₂; Het₂; ⌊_⌋)
 open import Codegen.Emit using (PrintGen; Names; commaSep)
 
 open import HEP.DSL.Types
-  using (Decimal; mkDec; natD; showDec; toℚ; Axis; mkAxis; Schema; Fields; inner; num;
-         _≟ˢ_; _≟ᶠˢ_)
-open import HEP.DSL.Analysis using (Expr)
-open import HEP.DSL.Equality using (_≟ᴱ_)
+  using (Decimal; mkDec; natD; showDec; toℚ; Axis; mkAxis; Schema; Fields; inner; vars;
+         Ref; BTy; num; bool; val; _≟ˢ_; _≟ᶠˢ_; _≟ᵇᵗ_)
+open import HEP.DSL.Analysis using (Expr; Exprs)
+open import HEP.DSL.Equality using (_≟ᴱˢ_; _≟ᵗ_; _≟ʳ_)
 
 
 -- Shorthand MLIR scalar & tensor objects used across `HEP.MLIR.*`.
@@ -70,6 +70,19 @@ maskTy (batch B) = tensor (ι B) i1
 NumObj MaskObj : Width → Obj
 NumObj w  = ‵ numTy w
 MaskObj w = ‵ maskTy w
+
+-- The type of a value of type `τ`.
+ValTy : Width → BTy → Ty
+ValTy w num  = numTy w
+ValTy w bool = maskTy w
+
+ValObj : Width → BTy → Obj
+ValObj w τ = ‵ ValTy w τ
+
+-- The state of a fold, for one lane.
+TupObj : Fields → Obj
+TupObj []             = 𝟙
+TupObj ((_ ,ᵖ τ) ∷ fs) = ValObj one τ × TupObj fs
 
 numStr maskStr : Width → String
 numStr one        = "f64"
@@ -126,10 +139,14 @@ data ΣHEP : Sig where
   -- A field of object `j`: collection, field
   loadObjNum  : String → String → ΣHEP IDX F64
   loadObjMask : String → String → ΣHEP IDX I1
-  -- The sum of the body over the objects each event owns, by a loop. The
-  -- index is the event (or chunk) index. `varied` has been decided already.
-  sumOver     : (w : Width) → String → (fs : Fields) (Γ : Schema)
-              → Expr (inner fs Γ) num → ΣHEP IDX (NumObj w)
+  -- The fold over the objects each event owns, by a loop: collection, items,
+  -- start, step and the component wanted. The index is the event (or chunk)
+  -- index. `varied` has been decided already.
+  foldOver    : (w : Width) → String → (fs : Fields) (Γ : Schema)
+                {it st : Fields} {τ : BTy}
+              → Exprs (inner fs Γ) it → Exprs [] st
+              → Exprs (vars (st ++ˡ it)) st → Ref (vars st) (val τ)
+              → ΣHEP IDX (ValObj w τ)
   -- Binning and histogram accumulation
   binIndex    : Axis → ΣHEP F64 IDX                      -- observable
   histAccum   : (nVars nHists nBins : ℕ)
@@ -219,9 +236,9 @@ private
       ++ˡ moment "2" (r ++ "_wx") (r ++ "_t1") r
     where
       moment : String → String → String → String → List String
-      moment m val from to =
+      moment m value from to =
         let at = "[" ++ v ++ ", " ++ hi ++ ", " ++ b ++ ", " ++ r ++ "_c" ++ m ++ "]"
-        in (r ++ "_d" ++ m ++ " = arith.select " ++ mask ++ ", " ++ val ++ ", " ++ r ++ "_z : f64")
+        in (r ++ "_d" ++ m ++ " = arith.select " ++ mask ++ ", " ++ value ++ ", " ++ r ++ "_z : f64")
          ∷ (r ++ "_o" ++ m ++ " = tensor.extract " ++ from ++ at ++ " : " ++ ty)
          ∷ binary (r ++ "_n" ++ m) "arith.addf" (r ++ "_o" ++ m) (r ++ "_d" ++ m) "f64"
          ∷ (to ++ " = tensor.insert " ++ r ++ "_n" ++ m ++ " into " ++ from ++ at ++ " : " ++ ty)
@@ -270,8 +287,8 @@ private
       ++ˡ cell "3" (r ++ "_s2") r
     where
       pick : String → String → String → String
-      pick m mask val =
-        r ++ "_d" ++ m ++ " = arith.select " ++ r ++ mask ++ ", " ++ val ++ ", "
+      pick m mask value =
+        r ++ "_d" ++ m ++ " = arith.select " ++ r ++ mask ++ ", " ++ value ++ ", "
           ++ r ++ "_z : " ++ selectTy w (numStr w)
 
       add : Width → String → String
@@ -322,12 +339,15 @@ private
        ∷ binary r "arith.cmpi ne," (r ++ "_b") (r ++ "_z") ("vector<" ++ show B ++ "xi8>")
        ∷ []
 
--- Prints the loop of one `sumOver`, given its result and index names. It is a
+-- Prints the loop of one `foldOver`, given its result and index names. It is a
 -- parameter because the body is lowered and printed with this same printer
 -- (`HEP.MLIR.Body`).
 LoopPrinter : Set
 LoopPrinter = (w : Width) → String → (fs : Fields) (Γ : Schema)
-            → Expr (inner fs Γ) num → (r i : String) → List String
+              {it st : Fields} {τ : BTy}
+            → Exprs (inner fs Γ) it → Exprs [] st
+            → Exprs (vars (st ++ˡ it)) st → Ref (vars st) (val τ)
+            → (r i : String) → List String
 
 -- Real MLIR dialect printer plugged into `agda-mlir`'s `Codegen.Emit`.
 printWith : LoopPrinter → PrintGen ΣHEP
@@ -356,7 +376,8 @@ printWith loop (loadMask w name) (‵ i) (‵ r) = loadBool w r (column name) i
 printWith loop (loadWeight w)    (‵ i) (‵ r) = loadF64 w r "%weight" i
 printWith loop (loadObjNum c f)  (‵ j) (‵ r) = loadF64 one r (objColumn c f) j
 printWith loop (loadObjMask c f) (‵ j) (‵ r) = loadBool one r (objColumn c f) j
-printWith loop (sumOver w c fs Γ body) (‵ i) (‵ r) = loop w c fs Γ body r i
+printWith loop (foldOver w c fs Γ items start step out) (‵ i) (‵ r) =
+  loop w c fs Γ items start step out r i
 printWith loop (binIndex ax) (‵ obs) (‵ r) =
   binConsts r ax ++ˡ binLines r obs (r ++ "_n") (r ++ "_lo") (r ++ "_hi")
 printWith loop (histAccum nv nh nb) (‵ h , ‵ v , ‵ hi , ‵ b , ‵ m , ‵ w , ‵ x) (‵ r) =
@@ -440,12 +461,16 @@ eqHEP (loadObjNum c f) (loadObjNum d g) with c StrP.≟ d | f StrP.≟ g
 eqHEP (loadObjMask c f) (loadObjMask d g) with c StrP.≟ d | f StrP.≟ g
 ... | yes refl | yes refl = just refl
 ... | _        | _        = nothing
-eqHEP (sumOver v c fs Γ a) (sumOver w d gs Δ b)
-  with v ≟ʷ w | c StrP.≟ d | fs ≟ᶠˢ gs | Γ ≟ˢ Δ
-... | just refl | yes refl | yes refl | yes refl with a ≟ᴱ b
-...   | just refl = just refl
+eqHEP (foldOver v c fs Γ {τ = σ} i z k o) (foldOver w d gs Δ {τ = τ} j y l p)
+  with v ≟ʷ w | c StrP.≟ d | fs ≟ᶠˢ gs | Γ ≟ˢ Δ | σ ≟ᵇᵗ τ
+... | just refl | yes refl | yes refl | yes refl | yes refl with i ≟ᴱˢ j
 ...   | nothing   = nothing
-eqHEP (sumOver v c fs Γ a) (sumOver w d gs Δ b) | _ | _ | _ | _ = nothing
+...   | just refl with z ≟ᴱˢ y
+...     | nothing   = nothing
+...     | just refl with k ≟ᵗ l | o ≟ʳ p
+...       | just refl | just refl = just refl
+...       | _         | _         = nothing
+eqHEP (foldOver v c fs Γ i z k o) (foldOver w d gs Δ j y l p) | _ | _ | _ | _ | _ = nothing
 eqHEP (binIndex x) (binIndex y) with x ≟ˣ y
 ... | just refl = just refl
 ... | nothing   = nothing

@@ -11,9 +11,9 @@ module HEP.DSL.Types where
 open import Data.Bool.Base using (Bool; true; false; _∧_; if_then_else_; T)
 open import Data.Empty using (⊥)
 open import Data.Integer.Base as ℤ using (+_)
-open import Data.List.Base using (List; []; _∷_; replicate)
+open import Data.List.Base using (List; []; _∷_; replicate) renaming (_++_ to _++ˡ_)
 open import Data.List.Properties using (≡-dec)
-open import Data.Product.Base using (Σ; _×_; _,_; proj₂)
+open import Data.Product.Base using (Σ; _×_; _,_; proj₁; proj₂)
 open import Data.Product.Properties using () renaming (≡-dec to ×-≡-dec)
 open import Data.Maybe.Base using (Maybe; just; nothing; is-just)
 import Data.Nat.Base as ℕ
@@ -91,6 +91,11 @@ inner : Fields → Schema → Schema
 inner []             Γ = scalars Γ
 inner ((n , τ) ∷ fs) Γ = column n (val τ) ∷ inner fs Γ
 
+-- Named values, as a schema: what the step of a `fold` reads.
+vars : Fields → Schema
+vars []       = []
+vars (f ∷ fs) = column (proj₁ f) (val (proj₂ f)) ∷ vars fs
+
 -- A reference to a column of type `c` (de Bruijn style membership).
 data Ref : Schema → CTy → Set where
   here  : ∀ {n c Γ} → Ref (column n c ∷ Γ) c
@@ -128,7 +133,7 @@ _≟ˢ_ = ≡-dec eqColumn
     ... | no ¬p    | _        = no λ { refl → ¬p refl }
     ... | _        | no ¬p    = no λ { refl → ¬p refl }
 
--- Inside a `sum` there are no collections.
+-- Inside a `fold` there are no collections.
 noColls : ∀ fs {Γ gs} → Ref (inner fs Γ) (objs gs) → ⊥
 
 -- Find the column called `name` with type `c` (the first column with that name
@@ -194,6 +199,21 @@ noColls []             {Γ} r        = scalarsOnly Γ r
     scalarsOnly (column n (val τ) ∷ Γ) (there r) = scalarsOnly Γ r
     scalarsOnly (column _ (objs _) ∷ Γ) r        = scalarsOnly Γ r
 noColls ((n , τ) ∷ fs)     (there r) = noColls fs r
+
+noCollsV : ∀ fs {gs} → Ref (vars fs) (objs gs) → ⊥
+noCollsV (_ ∷ fs) (there r) = noCollsV fs r
+
+-- One value of a tuple.
+getField : ∀ {fs τ} → ORow fs → Ref (vars fs) (val τ) → ⟦ τ ⟧ᵀ
+getField {[]}     []      ()
+getField {_ ∷ _} (x ∷ _) here      = x
+getField {_ ∷ _} (_ ∷ o) (there r) = getField o r
+
+-- What the step of a fold reads: the state, then the object's items.
+stepRow : ∀ {st it} → ORow st → ORow it → Row (vars (st ++ˡ it))
+stepRow {[]}    {[]}    []      []      = []
+stepRow {[]}    {_ ∷ _} []      (y ∷ o) = y ∷ stepRow [] o
+stepRow {_ ∷ _}         (x ∷ s) o       = x ∷ stepRow s o
 
 -- Does a reference into `inner fs Γ` read the object rather than the event?
 ofObject : ∀ fs {Γ c} → Ref (inner fs Γ) c → Bool

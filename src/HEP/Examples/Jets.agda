@@ -39,6 +39,31 @@ hardHt = sumOver "jets"
            (ite (ge (varied 1 (# "pt") (mul (# "pt") (lit (dec 125 2)))) (# "met"))
                 (# "pt") (litN 0))
 
+private
+  -- `pt` of one jet, shifted by variation 1.
+  ptUp : Expr (inner JetFields Jets) num
+  ptUp = varied 1 (# "pt") (mul (# "pt") (lit (dec 125 2)))
+
+-- Folds that are not sums. `secondPt` is written out: the state is the two
+-- largest values seen, and the result is one of them.
+leadPt secondPt leadTaggedPt : Expr Jets num
+leadPt   = maxOver "jets" (natD 0) ptUp
+secondPt =
+  foldOver "jets" ("x" ≔ ptUp ⨾ done)
+                  ("first" ≔ litN 0 ⨾ "second" ≔ litN 0 ⨾ done)
+    (  "first"  ≔ ite (ge (# "x") (# "first")) (# "x") (# "first")
+     ⨾ "second" ≔ ite (ge (# "x") (# "first")) (# "first")
+                    (ite (ge (# "x") (# "second")) (# "x") (# "second"))
+     ⨾ done)
+    "second"
+-- `pt` of the leading jet if it is tagged, and 0 otherwise.
+leadTaggedPt =
+  leadingOf "jets" ptUp (ite (# "btag") (# "pt") (litN 0)) (natD 0)
+
+anyTag allHard : Expr Jets bool
+anyTag  = anyOf "jets" (# "btag")
+allHard = allOf "jets" (ge ptUp (litN 35))
+
 jetAnalysis : Analysis Jets
 jetAnalysis =
     channel "sel"
@@ -47,6 +72,12 @@ jetAnalysis =
          ∥ hist1D "njets" countAxis nJets
          ∥ withSF 0 (add (litN 1) nTags) (hist1D "hard" htAxis hardHt)))
   ∥ channel "all" (hist1D "met" metAxis (# "met"))
+  ∥ channel "obj"
+      ( when anyTag
+          (hist1D "lead" htAxis leadPt
+           ∥ hist1D "second" htAxis secondPt
+           ∥ hist1D "leadtag" htAxis leadTaggedPt)
+      ∥ when allHard (hist1D "nhard" countAxis nJets))
 
 jetEvents : List (Event Jets)
 jetEvents =

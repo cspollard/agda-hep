@@ -168,5 +168,6 @@ module Columnar (es : List (Event Jets)) where
       objects (there (there (there ()))) i
 
   -- So the kernel theorem applies to the jet analysis.
-  jets-hist = kernel-hist columns holds (batch 8) jetAnalysis (refl ∷ refl ∷ refl ∷ refl ∷ [])
+  jets-hist = kernel-hist columns holds (batch 8) jetAnalysis
+                (refl ∷ refl ∷ refl ∷ refl ∷ refl ∷ refl ∷ refl ∷ refl ∷ [])
   jets-cut  = kernel-cut columns holds (batch 8) jetAnalysis

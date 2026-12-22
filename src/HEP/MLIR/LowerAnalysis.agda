@@ -34,9 +34,9 @@ open import HEP.Backend.Eval using (active)
 open import HEP.Backend.Plan
 open import HEP.Core.Program using (Summary; moments; counts; Site; Program; skip; _&_; guard; scale; put)
 open import HEP.Core.Elaborate using (elaborate)
-open import HEP.Core.Resolve using (resolve)
+open import HEP.Core.Resolve using (resolve; resolves)
 open import HEP.MLIR.Sig
-open import HEP.MLIR.Body using (ValObj; loadCol; select; printHEP)
+open import HEP.MLIR.Body using (loadCol; select; printHEP)
 open import Syntax.Free ΣHEP using (_⇒_; _∘_; gen; !; π₁; π₂; ⟨_,_⟩)
 open import Codegen.Block ΣHEP using (ext; ε)
 open import Codegen.Functor ΣHEP using (emit)
@@ -67,7 +67,8 @@ lowerExpr {Γ} w u = go
     go (notB a)        = gen (notI w) ∘ go a
     go (ite {τ} c t f) = select w τ (go c) (go t) (go f)
     go (varied v a b)  = if active u v then go b else go a
-    go (sum {fs} c body) = gen (sumOver w (refName c) fs Γ (resolve u body))
+    go (fold {fs} c items start step out) =
+      gen (foldOver w (refName c) fs Γ (resolves u items) (resolves u start) (resolves u step) out)
 
 -- A scalar expression as a function of the event index.
 emitExprMLIR : ∀ {Γ} → String → Expr Γ num → String

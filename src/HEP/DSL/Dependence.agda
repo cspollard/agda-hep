@@ -25,7 +25,8 @@ open import HEP.DSL.Analysis
 -- Can the value of `e` differ from nominal when `v` is active? The shifted
 -- side of a `varied` for another variation is never evaluated, so it does not
 -- count.
-uses : ∀ {Γ τ} → ℕ → Expr Γ τ → Bool
+uses    : ∀ {Γ τ} → ℕ → Expr Γ τ → Bool
+usesAll : ∀ {Γ fs} → ℕ → Exprs Γ fs → Bool
 uses v (col _)        = false
 uses v (lit _)        = false
 uses v (litB _)       = false
@@ -38,7 +39,10 @@ uses v (orB a b)      = uses v a ∨ uses v b
 uses v (notB a)       = uses v a
 uses v (ite c t f)    = uses v c ∨ uses v t ∨ uses v f
 uses v (varied u a b) = (v ≡ᵇ u) ∨ uses v a
-uses v (sum _ body)   = uses v body
+uses v (fold _ items start step _) = usesAll v items ∨ usesAll v start ∨ usesAll v step
+
+usesAll v done         = false
+usesAll v (n ≔ e ⨾ es) = uses v e ∨ usesAll v es
 
 sameHist : String → String → Bool
 sameHist p h = does (p StrP.≟ h)

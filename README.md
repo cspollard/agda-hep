@@ -2,7 +2,7 @@
 
 A prototype Agda library (`--without-K --safe`) exploring a **categorical, statically analyzable HEP analysis DSL** designed to lower cleanly to high-performance backends (e.g., vectorized MLIR).
 
-> **Current status:** a working prototype. Analyses over a typed column schema are statically audited, evaluated by an exact reference evaluator, rewritten by proven-equivalent passes, and compiled through `agda-mlir` to native scalar and batched kernels. The kernel term is proved, in a model of the MLIR operations, to fill what the evaluator says; the printed MLIR and the compiled code are differentially tested against it. Systematic variations are expressions (`varied`) that can shift cuts, weights and observables, each filling its own copy of every histogram and cutflow. A schema can hold collections such as jets, passed to kernels as ragged arrays; so far they can only be summed over (and counted). See [`docs/Tutorial.lagda.md`](docs/Tutorial.lagda.md) for a walkthrough, [`docs/roadmap.md`](docs/roadmap.md) for what is next, and [`CLAUDE.md`](CLAUDE.md) for working on the repository.
+> **Current status:** a working prototype. Analyses over a typed column schema are statically audited, evaluated by an exact reference evaluator, rewritten by proven-equivalent passes, and compiled through `agda-mlir` to native scalar and batched kernels. The kernel term is proved, in a model of the MLIR operations, to fill what the evaluator says; the printed MLIR and the compiled code are differentially tested against it. Systematic variations are expressions (`varied`) that can shift cuts, weights and observables, each filling its own copy of every histogram and cutflow. A schema can hold collections such as jets, passed to kernels as ragged arrays; and folded over (sums, maxima, the leading object, or any fixed tuple of state). See [`docs/Tutorial.lagda.md`](docs/Tutorial.lagda.md) for a walkthrough, [`docs/roadmap.md`](docs/roadmap.md) for what is next, and [`CLAUDE.md`](CLAUDE.md) for working on the repository.
 
 It is inspired by [`haskell-atlas`](..) and replaces dynamic hash-map monad transformer stacks (`MaybeT (WriterT SF (Variation (StrictMap T.Text)))`) with a deep-embedded DSL with inspectable branching and **backends modeled as algebras** (catamorphisms out of it).
 
@@ -31,7 +31,7 @@ Per-module detail lives in the rendered HTML (`make html`); this is only the lay
 | Backends | `HEP/Backend/*`, `HEP/Transform/*` | `Static` (+ proofs), `Plan` (tensor layout), `Eval` oracle, `Cutflow`, `Optimize` (proved `deadBranchElim`). |
 | Examples | `HEP/Examples/*` | A toy schema of scalar columns and one with jets, each with a demo analysis. |
 | Semantics | `HEP/Semantics*`, `HEP/Transform/Rewrite` | Equivalence of analyses, proven laws, and proof-carrying rewrites (see `docs/Semantics.md`). |
-| Core | `HEP/Core/*` | Reducers and the core program an analysis elaborates into (proved against `Eval` and `Cutflow`). |
+| Core | `HEP/Core/*` | Reducers, fold algebras, and the core program an analysis elaborates into (proved against `Eval` and `Cutflow`). |
 | MLIR lowering | `HEP/MLIR/*`, `runtime/` | Lowerings through `agda-mlir` (the analysis one proved against a model), stats AD, the kernels' C header and differential test. |
 | Physics / stats | `HEP/Physics/*`, `HEP/Stats/*`, `HEP/Reals/*`, `HEP/Jet/*` | Kinematics, IRC-safety interface, `profileNLL`; adapters to `agda-reals` and `agda-jet`. |
 | Interface stubs | `HEP/QBS/Adapter` | `QBSStatsKernel` record only; nothing from `qbs` is imported yet. |

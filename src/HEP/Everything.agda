@@ -13,6 +13,7 @@ import HEP.Backend.StaticProofs
 import HEP.Category.Fold
 import HEP.Category.Moore
 import HEP.Category.Selective
+import HEP.Core.Algebra
 import HEP.Core.Elaborate
 import HEP.Core.Program
 import HEP.Core.Ragged
@@ -48,6 +49,7 @@ import HEP.ScaleFactor
 import HEP.Semantics
 import HEP.Semantics.Core
 import HEP.Semantics.Dependence
+import HEP.Semantics.Fold
 import HEP.Semantics.Laws
 import HEP.Stats.Model
 import HEP.Transform.Optimize

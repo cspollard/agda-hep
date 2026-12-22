@@ -1,6 +1,6 @@
 # Phase D design: one fold, over events and over objects
 
-Steps D0 to D2 are built (§5 says what differs from the sketches). The rest is a proposal, and its code sketches are not checked by Agda.
+Steps D0 to D2 are built, and the fold over objects is general (§5 says what differs from the sketches). The rest is a proposal, and its code sketches are not checked by Agda.
 
 ## 1. The idea
 
@@ -115,7 +115,7 @@ We do not need NESL-style flattening: the inner loops stay.
 |---|---|---|
 | D0 | Reducer core for the current scalar language; histograms and cutflows as reducers | existing tests and `rt-test` expected values unchanged |
 | D1 | Proved lowering for D0 | lowering theorem about the term the kernels are printed from |
-| D2 | One collection, `count` and `sum` | columnar proofs; `rt-test` with ragged input |
+| D2 | One collection, a general fold over it | columnar proofs; `rt-test` with ragged input |
 | D3 | `for`: per-object histograms, cuts and scale factors; variations | dependence theorems cover it |
 | D4 | `filter`, `any` / `all`, `max`, `argmin`, leading object; abstract numeric operations | |
 | D5 | Several bound objects: pairs, triples, cross-collection cuts, merged collections | benchmark queries Q1–Q8 expressible and tested |
@@ -172,23 +172,30 @@ The proof work turned up one bug: for nested or empty channel names the plan cou
 
 | Piece | Where |
 |---|---|
-| Collection columns, `sum`, `sumOver`, `countOf` | `HEP.DSL.Types`, `HEP.DSL.Analysis` |
-| Meaning: a fold over the event's list | `HEP.Backend.Eval` |
+| Collection columns, `fold`, and `sumOver`, `countOf`, `maxOver`, `anyOf`, `allOf`, `leadingOf`, `foldOver` | `HEP.DSL.Types`, `HEP.DSL.Analysis` |
+| Algebras of `X ↦ 1 + X × A` and their laws | `HEP.Core.Algebra` |
+| Meaning: `cata` of the algebra the syntax denotes, over the event's list | `HEP.Backend.Eval` |
+| What a sum denotes | `HEP.Semantics.Fold` |
 | Ragged arrays; slicing a flattened list gives the list back | `HEP.Core.Ragged` |
-| `varied` decided in the syntax, for the loop body | `HEP.Core.Resolve` |
-| The `sumOver` operation, the body's lowering, the loop printer | `HEP.MLIR.Sig`, `HEP.MLIR.Body` |
+| `varied` decided in the syntax, for the loop | `HEP.Core.Resolve` |
+| The `foldOver` operation, its parts' lowering, the loop printer | `HEP.MLIR.Sig`, `HEP.MLIR.Body` |
 | Model and proofs | `HEP.MLIR.Model`, `HEP.MLIR.Correct` |
 | Example | `HEP.Examples.Jets` |
 
-The kernel theorem of D1 now covers sums. It assumes each collection's arrays hold the events (`Stores.storesObjs`); `test/KernelTests.agda` shows that offsets and flat arrays built from any list of jet events do.
+**The fold.** `fold c items start step out` is the one way to consume a collection. Each object is mapped to a tuple of `items`, which read its fields and the event's scalars. The state is a tuple that starts at `start`; `step` computes the new state from the old state and the items; `out` picks one component. So it is `cata` for the list functor, after a map. `sum` is no longer a constructor: it is the fold with one number of state, and `evalExpr-sum` says it denotes the reduction in `sumℚ`.
+
+The laws in `HEP.Core.Algebra` are: fusion, fusion with a map, pairing (two folds are one), continuation across concatenation, and independence of object order when two steps commute. A fold in general depends on the order, which is that of the arrays.
+
+The kernel theorem of D1 covers every fold. It assumes each collection's arrays hold the events (`Stores.storesObjs`); `test/KernelTests.agda` shows that offsets and flat arrays built from any list of jet events do. `turn-correct` says one turn of the printed loop is one step of the algebra, and `loop-body-correct` gets the whole loop from it by `fusion`.
 
 Differences from the sketches in §3 and §4:
 
-- There is no `Δ` of bound objects and no general `reduce`. `sum c body` is one expression, and the body's schema is the object's fields followed by the event's scalar columns, so sums cannot nest. `count` is the sum of 1. D3 to D5 will need more.
+- There is no `Δ` of bound objects. Items read the object and the event's scalars, so folds do not nest. D5 will need more.
 - There is no separate columnar specification: the model reads the arrays, and `Stores` relates them to the lists.
 - A collection is a column of the schema, so existing schemas are unchanged.
-- The loop is one operation of `ΣHEP` whose printed form is an `scf.for`. Its body is lowered into the same signature and printed by the same printer, and `loop-body-correct` proves that adding the body up over an event's slice gives the model's value. The loop text around it is tested, like the outer loop.
-- Sums of numbers only. A batched kernel runs one loop per lane.
+- The loop is one operation of `ΣHEP` whose printed form is an `scf.for` with one `iter_args` entry per component of the state. The loop text around the body is tested, like the outer loop.
+- Folds are not yet values that can be combined: two folds over a collection are two loops unless they are identical, and `out` can only pick a component, so a mean needs two folds and division.
+- A batched kernel runs one loop per lane.
 - The kernels do not check offsets: they must be non-decreasing and within the field arrays.
 
 ## 6. Open questions

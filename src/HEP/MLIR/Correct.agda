@@ -7,7 +7,7 @@
 module HEP.MLIR.Correct where
 
 open import Data.Bool.Base using (Bool; true; false; _∧_; _∨_; not; if_then_else_)
-open import Data.Empty using (⊥-elim)
+open import Data.Empty using (⊥; ⊥-elim)
 open import Data.Fin.Base using (Fin; zero; suc; toℕ)
 open import Data.List.Base using (List; []; _∷_; _++_; foldl; foldr; map; concatMap; allFin)
 open import Data.Maybe.Base using (nothing)
@@ -17,6 +17,7 @@ open import Data.Rational.Base using (ℚ; 0ℚ; 1ℚ; _+_; _*_; _≤ᵇ_)
 import Data.Rational.Properties as ℚP
 open import Data.String.Base using (String)
 open import Data.Unit.Base using (tt)
+open import Level using (lift)
 open import Relation.Binary.PropositionalEquality
   using (_≡_; refl; sym; trans; cong; cong₂)
 open import Relation.Nullary.Decidable.Core using (does)
@@ -25,24 +26,27 @@ open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.DSL.Variations using (Universe; universes)
 open import HEP.DSL.Dependence using (reaches; selects)
-open import HEP.Backend.Eval using (evalExpr; binOf; active)
+open import HEP.Backend.Eval using (evalExpr; evalExprs; binOf; active)
 open import HEP.Backend.Plan
 open import HEP.Category.Fold using (BinMoments; mkMoments)
 open import HEP.Core.Ragged
-open import HEP.Core.Resolve using (resolve; resolve-correct)
+open import HEP.Core.Resolve using (resolve; resolves; resolve-correct; resolves-correct)
 open import HEP.Core.Reducer
 open import HEP.Core.Program
 open import HEP.Core.Elaborate using (elaborate)
 open import HEP.MLIR.Sig
+open import Syntax.Ty using (Obj) renaming (_×_ to _×ₒ_)
 open import HEP.MLIR.Model
 open import HEP.MLIR.LowerAnalysis
-open import HEP.MLIR.Body using (ValObj; lowerBody)
+open import HEP.MLIR.Body
+  using (module Lower; proj; projStep; lowerItems; lowerStart; lowerTurn; itemLoad)
+open import HEP.Core.Algebra using (algebra; cata; next; cata-cong; cata-map; fusion)
 
 open import Codegen.Correct ΣHEP V using (SetsCC; toS)
 open import Syntax.Free.Universal ΣHEP SetsCC V using (⟦_⟧ₒ; module Interpret)
 import Codegen.CSE ΣHEP eqHEP as CSE
 open import Codegen.Functor ΣHEP using (emit)
-open import Syntax.Free ΣHEP using (_⇒_; _∘_; gen; ⟨_,_⟩; π₂)
+open import Syntax.Free ΣHEP using (_⇒_; _∘_; gen; ⟨_,_⟩; π₁; π₂)
 
 module Sum = Reduce sumℚ
 
@@ -127,58 +131,119 @@ module _ (env : Env) where
           → a ≡ a′ → b ≡ b′ → c ≡ c′ → f a b c ≡ f a′ b′ c′
     cong₃ f refl refl refl = refl
 
-  -- The body of a sum computes its expression for one object.
-  lowerBody-correct
-    : ∀ fs Γ c {τ} (e : Expr (inner fs Γ) τ) i j
-    → lane one τ (sem (lowerBody fs Γ c e) (i , j)) zero
-      ≡ evalExpr nothing (bodyRow env c fs Γ i j) e
-  lowerBody-correct fs Γ c {num} (col r) i j
-    with ofObject fs r | lookup-innerNum (λ f → Env.objNum env c f j) (λ f → Env.objBool env c f j)
-                           (λ x → Env.numCol env x i) (λ x → Env.boolCol env x i) fs Γ r
-  ... | true  | p = sym p
-  ... | false | p = sym p
-  lowerBody-correct fs Γ c {bool} (col r) i j
-    with ofObject fs r | lookup-innerBool (λ f → Env.objNum env c f j) (λ f → Env.objBool env c f j)
-                           (λ x → Env.numCol env x i) (λ x → Env.boolCol env x i) fs Γ r
-  ... | true  | p = sym p
-  ... | false | p = sym p
-  lowerBody-correct fs Γ c (lit d)  i j = refl
-  lowerBody-correct fs Γ c (litB b) i j = refl
-  lowerBody-correct fs Γ c (add a b) i j =
-    cong₂ _+_ (lowerBody-correct fs Γ c a i j) (lowerBody-correct fs Γ c b i j)
-  lowerBody-correct fs Γ c (mul a b) i j =
-    cong₂ _*_ (lowerBody-correct fs Γ c a i j) (lowerBody-correct fs Γ c b i j)
-  lowerBody-correct fs Γ c (ge a b) i j =
-    cong₂ (λ x y → y ≤ᵇ x) (lowerBody-correct fs Γ c a i j) (lowerBody-correct fs Γ c b i j)
-  lowerBody-correct fs Γ c (eqN a b) i j =
-    cong₂ (λ x y → does (x ℚP.≟ y))
-          (lowerBody-correct fs Γ c a i j) (lowerBody-correct fs Γ c b i j)
-  lowerBody-correct fs Γ c (andB a b) i j =
-    cong₂ _∧_ (lowerBody-correct fs Γ c a i j) (lowerBody-correct fs Γ c b i j)
-  lowerBody-correct fs Γ c (orB a b) i j =
-    cong₂ _∨_ (lowerBody-correct fs Γ c a i j) (lowerBody-correct fs Γ c b i j)
-  lowerBody-correct fs Γ c (notB a) i j = cong not (lowerBody-correct fs Γ c a i j)
-  lowerBody-correct fs Γ c (ite {num} b t f) i j =
-    cong₃ (λ x y z → if x then y else z) (lowerBody-correct fs Γ c b i j)
-          (lowerBody-correct fs Γ c t i j) (lowerBody-correct fs Γ c f i j)
-  lowerBody-correct fs Γ c (ite {bool} b t f) i j =
-    cong₃ (λ x y z → if x then y else z) (lowerBody-correct fs Γ c b i j)
-          (lowerBody-correct fs Γ c t i j) (lowerBody-correct fs Γ c f i j)
-  lowerBody-correct fs Γ c (varied v a b) i j = lowerBody-correct fs Γ c a i j
-  lowerBody-correct fs Γ c (sum r _) i j = ⊥-elim (noColls fs r)
+  -- The value of one lane, and of the state of a fold.
+  asVal : ∀ τ → ⟦ ValObj one τ ⟧ₒ → ⟦ τ ⟧ᵀ
+  asVal num  x = x
+  asVal bool x = x
 
-  -- So adding the body up over an event's objects, as the printed loop does,
-  -- gives what the model takes `sumOver` to mean.
-  loop-body-correct
-    : ∀ fs Γ c (e : Expr (inner fs Γ) num) i
-    → foldr (λ j s → sem (lowerBody fs Γ c e) (i , j) + s) 0ℚ (objectsOf env c i)
-      ≡ sumAt env c fs Γ e i
-  loop-body-correct fs Γ c e i = over (objectsOf env c i)
+  tupVal : ∀ fs → ⟦ TupObj fs ⟧ₒ → ORow fs
+  tupVal []             _        = []
+  tupVal ((_ , τ) ∷ fs) (x , xs) = asVal τ x ∷ tupVal fs xs
+
+  -- A term computes its expression on a row, if its columns read that row.
+  module _ {A : Obj} {Δ : Schema}
+           (load : ∀ {τ} → Ref Δ (val τ) → A ⇒ ValObj one τ)
+           (flat : ∀ {gs} → Ref Δ (objs gs) → ⊥)
+           (a : ⟦ A ⟧ₒ) (ρ : Row Δ)
+           (load-correct : ∀ {τ} (r : Ref Δ (val τ))
+                         → asVal τ (sem (load r) a) ≡ lookupRow ρ r)
+           where
+    open Lower load flat
+
+    lowerOne-correct : ∀ {τ} (e : Expr Δ τ)
+                     → asVal τ (sem (lowerOne e) a) ≡ evalExpr nothing ρ e
+    lowerOne-correct (col r)  = load-correct r
+    lowerOne-correct (lit d)  = refl
+    lowerOne-correct (litB b) = refl
+    lowerOne-correct (add x y) = cong₂ _+_ (lowerOne-correct x) (lowerOne-correct y)
+    lowerOne-correct (mul x y) = cong₂ _*_ (lowerOne-correct x) (lowerOne-correct y)
+    lowerOne-correct (ge x y) =
+      cong₂ (λ p q → q ≤ᵇ p) (lowerOne-correct x) (lowerOne-correct y)
+    lowerOne-correct (eqN x y) =
+      cong₂ (λ p q → does (p ℚP.≟ q)) (lowerOne-correct x) (lowerOne-correct y)
+    lowerOne-correct (andB x y) = cong₂ _∧_ (lowerOne-correct x) (lowerOne-correct y)
+    lowerOne-correct (orB x y)  = cong₂ _∨_ (lowerOne-correct x) (lowerOne-correct y)
+    lowerOne-correct (notB x)   = cong not (lowerOne-correct x)
+    lowerOne-correct (ite {num} c t f) =
+      cong₃ (λ x y z → if x then y else z)
+            (lowerOne-correct c) (lowerOne-correct t) (lowerOne-correct f)
+    lowerOne-correct (ite {bool} c t f) =
+      cong₃ (λ x y z → if x then y else z)
+            (lowerOne-correct c) (lowerOne-correct t) (lowerOne-correct f)
+    lowerOne-correct (varied v x y)    = lowerOne-correct x
+    lowerOne-correct (fold r _ _ _ _) = ⊥-elim (flat r)
+
+    lowerTup-correct : ∀ {fs} (es : Exprs Δ fs)
+                     → tupVal fs (sem (lowerTup es) a) ≡ evalExprs nothing ρ es
+    lowerTup-correct done         = refl
+    lowerTup-correct (_ ≔ e ⨾ es) = cong₂ _∷_ (lowerOne-correct e) (lowerTup-correct es)
+
+  private
+    proj-correct : ∀ {fs τ} (r : Ref (vars fs) (val τ)) x
+                 → asVal τ (sem (proj r) x) ≡ lookupRow (stepRow [] (tupVal fs x)) r
+    proj-correct {[]}    ()
+    proj-correct {_ ∷ _} here      x        = refl
+    proj-correct {_ ∷ _} (there r) (_ , xs) = proj-correct r xs
+
+    projStep-correct : ∀ st it {τ} (r : Ref (vars (st ++ it)) (val τ)) s x
+                     → asVal τ (sem (projStep st it r) (s , x))
+                       ≡ lookupRow (stepRow (tupVal st s) (tupVal it x)) r
+    projStep-correct []       it r         s       x = proj-correct r x
+    projStep-correct (_ ∷ st) it here      (_ , _) x = refl
+    projStep-correct (_ ∷ st) it (there r) (_ , s) x = projStep-correct st it r s x
+
+  -- One turn of the printed loop is one step of the fold.
+  turn-correct
+    : ∀ fs Γ c {it st} (items : Exprs (inner fs Γ) it)
+        (step : Exprs (vars (st ++ it)) st) i j s
+    → tupVal st (sem (lowerTurn fs Γ c items step) ((i , j) , s))
+      ≡ evalExprs nothing
+          (stepRow (tupVal st s) (evalExprs nothing (bodyRow env c fs Γ i j) items)) step
+  turn-correct fs Γ c {it} {st} items step i j s =
+    trans (lowerTup-correct (projStep st it) (noCollsV (st ++ it))
+             (s , itemsV) (stepRow (tupVal st s) (tupVal it itemsV))
+             (λ r → projStep-correct st it r s itemsV) step)
+          (cong (λ x → evalExprs nothing (stepRow (tupVal st s) x) step)
+                (lowerTup-correct load (noColls fs) (i , j) (bodyRow env c fs Γ i j)
+                                  load-correct items))
     where
-      over : ∀ js → foldr (λ j s → sem (lowerBody fs Γ c e) (i , j) + s) 0ℚ js
-                    ≡ foldr (λ j s → evalExpr nothing (bodyRow env c fs Γ i j) e + s) 0ℚ js
-      over []       = refl
-      over (j ∷ js) = cong₂ _+_ (lowerBody-correct fs Γ c e i j) (over js)
+      itemsV = sem (lowerItems fs Γ c items) (i , j)
+
+      load : ∀ {τ} → Ref (inner fs Γ) (val τ) → (IDX ×ₒ IDX) ⇒ ValObj one τ
+      load = itemLoad fs Γ c
+
+      load-correct : ∀ {τ} (r : Ref (inner fs Γ) (val τ))
+                   → asVal τ (sem (load r) (i , j)) ≡ lookupRow (bodyRow env c fs Γ i j) r
+      load-correct {num} r
+        with ofObject fs r | lookup-innerNum (λ f → Env.objNum env c f j) (λ f → Env.objBool env c f j)
+                               (λ x → Env.numCol env x i) (λ x → Env.boolCol env x i) fs Γ r
+      ... | true  | p = sym p
+      ... | false | p = sym p
+      load-correct {bool} r
+        with ofObject fs r | lookup-innerBool (λ f → Env.objNum env c f j) (λ f → Env.objBool env c f j)
+                               (λ x → Env.numCol env x i) (λ x → Env.boolCol env x i) fs Γ r
+      ... | true  | p = sym p
+      ... | false | p = sym p
+
+  -- So running the loop from the start values over an event's objects, as the
+  -- printed code does, leaves what the model takes `foldOver` to mean.
+  loop-body-correct
+    : ∀ fs Γ c {it st τ} (items : Exprs (inner fs Γ) it) (start : Exprs [] st)
+        (step : Exprs (vars (st ++ it)) st) (out : Ref (vars st) (val τ)) i
+    → getField
+        (tupVal st (foldl (λ s j → sem (lowerTurn fs Γ c items step) ((i , j) , s))
+                          (sem (lowerStart start) (lift tt))
+                          (objectsOf env c i)))
+        out
+      ≡ foldAt env c fs Γ items start step out i
+  loop-body-correct fs Γ c {st = st} items start step out i =
+    cong (λ s → getField s out)
+         (fusion (algebra (sem (lowerStart start) (lift tt))
+                          (λ s j → sem (lowerTurn fs Γ c items step) ((i , j) , s)))
+                 _ (tupVal st)
+                 (lowerTup-correct (λ ()) (λ ()) (lift tt) [] (λ ()) start)
+                 (λ s j → turn-correct fs Γ c items step i j s)
+                 (objectsOf env c i))
 
   module _ {Γ} {event : ℕ → Event Γ} (st : Stores env event) (w : Width) (u : Universe) where
 
@@ -196,11 +261,12 @@ module _ (env : Env) where
       : ∀ {τ} (e : Expr Γ τ) i l
       → lane w τ (sem (lowerExpr w u e) i) l
         ≡ evalExpr u (row (event (eventAt w i l))) e
-    lowerExpr-correct (sum {fs} r body) i l =
-      trans (numAt-nums w _ l)
-        (trans (over (objectsOf env c n))
-               (sym (cong (foldr (λ o s → evalExpr u (innerRow o (row (event n))) body + s) 0ℚ)
-                          (storesObjs st r n))))
+    lowerExpr-correct (fold {fs} {τ = τ} r items start step out) i l =
+      trans (lane-vals τ _)
+        (cong (λ s → getField s out)
+          (trans (cata-cong (resolves-correct u [] start) one-step (objectsOf env c n))
+            (trans (sym (cata-map alg objectOf (objectsOf env c n)))
+                   (cong (cata alg) (sym (storesObjs st r n))))))
       where
         n = eventAt w i l
         c = refName r
@@ -213,20 +279,33 @@ module _ (env : Env) where
           ; agreeBool = λ x → storesBool st x n
           }
 
-        one-object : ∀ j → evalExpr nothing (bodyRow env c fs Γ n j) (resolve u body)
-                           ≡ evalExpr u (innerRow (objectOf j) (row (event n))) body
+        -- The fold `Eval` runs over the event's list.
+        alg = algebra (evalExprs u [] start)
+                      (λ s o → evalExprs u
+                                 (stepRow s (evalExprs u (innerRow o (row (event n))) items))
+                                 step)
+
+        lane-vals : ∀ σ (f : Fin (lanes w) → ⟦ σ ⟧ᵀ) → lane w σ (vals w σ f) l ≡ f l
+        lane-vals num  f = numAt-nums w f l
+        lane-vals bool f = maskAt-masks w f l
+
+        one-object : ∀ j → evalExprs nothing (bodyRow env c fs Γ n j) (resolves u items)
+                           ≡ evalExprs u (innerRow (objectOf j) (row (event n))) items
         one-object j =
-          trans (resolve-correct u (bodyRow env c fs Γ n j) body)
-                (cong (λ r′ → evalExpr u r′ body)
+          trans (resolves-correct u (bodyRow env c fs Γ n j) items)
+                (cong (λ r′ → evalExprs u r′ items)
                       (sym (innerRow-from fs (Env.objNum env c) (Env.objBool env c) j
                                           (row (event n)) columns)))
 
-        over : ∀ js
-             → foldr (λ j s → evalExpr nothing (bodyRow env c fs Γ n j) (resolve u body) + s) 0ℚ js
-               ≡ foldr (λ o s → evalExpr u (innerRow o (row (event n))) body + s) 0ℚ
-                       (map objectOf js)
-        over []       = refl
-        over (j ∷ js) = cong₂ _+_ (one-object j) (over js)
+        one-step : ∀ s j
+                 → evalExprs nothing
+                     (stepRow s (evalExprs nothing (bodyRow env c fs Γ n j) (resolves u items)))
+                     (resolves u step)
+                   ≡ next alg s (objectOf j)
+        one-step s j =
+          trans (cong (λ x → evalExprs nothing (stepRow s x) (resolves u step)) (one-object j))
+                (resolves-correct u
+                   (stepRow s (evalExprs u (innerRow (objectOf j) (row (event n))) items)) step)
     lowerExpr-correct (col {num} r) i l =
       trans (numAt-nums w _ l) (storesNum st r _)
     lowerExpr-correct (col {bool} r) i l =

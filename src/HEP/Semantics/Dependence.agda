@@ -31,6 +31,7 @@ open import HEP.DSL.Variations using (Universe)
 open import HEP.Backend.Eval
 open import HEP.Backend.Cutflow
 open import HEP.Semantics using (⟦_⟧)
+open import HEP.Core.Algebra using (cata-cong)
 
 private
   variable
@@ -59,6 +60,8 @@ private
 
 evalExpr-unused : ∀ v (r : Row Γ) (e : Expr Γ τ) → uses v e ≡ false
                 → evalExpr (just v) r e ≡ evalExpr nothing r e
+evalExprs-unused : ∀ {fs} v (r : Row Γ) (es : Exprs Γ fs) → usesAll v es ≡ false
+                 → evalExprs (just v) r es ≡ evalExprs nothing r es
 private
   both : ∀ {σ₁ σ₂} {C : Set} (f : ⟦ σ₁ ⟧ᵀ → ⟦ σ₂ ⟧ᵀ → C)
            v (r : Row Γ) (a : Expr Γ σ₁) (b : Expr Γ σ₂)
@@ -70,12 +73,19 @@ private
             (evalExpr-unused v r b (∨-falseʳ (uses v a) p))
 
 evalExpr-unused v r (col _)     _ = refl
-evalExpr-unused v r (sum c body) p = over (lookupRow r c)
+evalExpr-unused v r (fold c items start step out) p =
+  cong (λ s → getField s out)
+       (cata-cong (evalExprs-unused v [] start (∨-false (usesAll v start) rest))
+                  (λ s o → trans
+                     (cong (λ i → evalExprs (just v) (stepRow s i) step)
+                           (evalExprs-unused v (innerRow o r) items
+                              (∨-false (usesAll v items) p)))
+                     (evalExprs-unused v (stepRow s (evalExprs nothing (innerRow o r) items)) step
+                        (∨-falseʳ (usesAll v start) rest)))
+                  (lookupRow r c))
   where
-    over : ∀ os → foldr (λ o s → evalExpr (just v) (innerRow o r) body + s) 0ℚ os
-                  ≡ foldr (λ o s → evalExpr nothing (innerRow o r) body + s) 0ℚ os
-    over []       = refl
-    over (o ∷ os) = cong₂ _+_ (evalExpr-unused v (innerRow o r) body p) (over os)
+    rest : usesAll v start ∨ usesAll v step ≡ false
+    rest = ∨-falseʳ (usesAll v items) p
 evalExpr-unused v r (lit _)     _ = refl
 evalExpr-unused v r (litB _)    _ = refl
 evalExpr-unused v r (add a b)   p = both _+_ v r a b p
@@ -92,6 +102,11 @@ evalExpr-unused v r (ite c t f) p =
 evalExpr-unused v r (varied u a b) p
   rewrite ∨-false (active (just v) u) p =
   evalExpr-unused v r a (∨-falseʳ (active (just v) u) p)
+
+evalExprs-unused v r done         _ = refl
+evalExprs-unused v r (n ≔ e ⨾ es) p =
+  cong₂ _∷_ (evalExpr-unused v r e (∨-false (uses v e) p))
+            (evalExprs-unused v r es (∨-falseʳ (uses v e) p))
 
 ------------------------------------------------------------------------
 -- Any well-behaved fold

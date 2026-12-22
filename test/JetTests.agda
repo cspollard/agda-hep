@@ -28,24 +28,33 @@ private
   one : ℕ → List (Event Jets)
   one n = take 1 (drop n jetEvents)
 
-_ : showExpr nTags ≡ "sum(jets, (btag ? 1.0 : 0.0))"
+_ : showExpr nTags
+    ≡ "fold(jets; x = (btag ? 1.0 : 0.0), ; s = 0.0, ; s = (s + x), ; s)"
 _ = refl
 
 _ : variations jetAnalysis ≡ 1 ∷ []
 _ = refl
 
--- 90 GeV of jets fails the cut; scaled up 25% it passes. `hard` keeps jets at
+-- Jets of 60 (tagged) and 30: 90 GeV of jets fails the cut; scaled up 25% it passes. `hard` keeps jets at
 -- least as hard as `met` (scaled), and sums their unscaled `pt`.
 _ : summary (evalStream jetAnalysis (one 0))
     ≡ ("all/met" , nothing , q 40 , q 1)
+    ∷ ("obj/lead" , nothing , q 60 , q 1)
+    ∷ ("obj/second" , nothing , q 30 , q 1)
+    ∷ ("obj/leadtag" , nothing , q 60 , q 1)
     ∷ ("sel/ht" , just 1 , toℚ (dec 1125 1) , q 1)
     ∷ ("sel/njets" , just 1 , q 2 , q 1)
     ∷ ("sel/hard" , just 1 , q 60 , q 2)
     ∷ ("all/met" , just 1 , q 40 , q 1)
+    ∷ ("obj/lead" , just 1 , q 75 , q 1)
+    ∷ ("obj/second" , just 1 , toℚ (dec 375 1) , q 1)
+    ∷ ("obj/leadtag" , just 1 , q 60 , q 1)
+    ∷ ("obj/nhard" , just 1 , q 2 , q 1)
     ∷ []
 _ = refl
 
--- No jets: the sum is zero and nothing passes.
+-- No jets: the sum is zero, `anyOf` is false and `allOf` true.
 _ : summary (evalStream jetAnalysis (one 1))
-    ≡ ("all/met" , nothing , q 20 , q 1) ∷ ("all/met" , just 1 , q 20 , q 1) ∷ []
+    ≡ ("all/met" , nothing , q 20 , q 1) ∷ ("obj/nhard" , nothing , q 0 , q 1)
+    ∷ ("all/met" , just 1 , q 20 , q 1) ∷ ("obj/nhard" , just 1 , q 0 , q 1) ∷ []
 _ = refl
