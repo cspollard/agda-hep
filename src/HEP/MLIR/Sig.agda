@@ -37,7 +37,7 @@ open import Linear.Prod using (Prod; ι; _⊗_)
 open import Syntax.Ty using (Scalar; i1; f64; index; Ty; scalar; tensor; Obj; 𝟙; ‵_; _×_; _,_)
 open import Syntax.Sig using (Sig)
 open import Syntax.DecEq using (Dec₂; Het₂; ⌊_⌋)
-open import Codegen.Emit using (PrintGen; Names; commaSep)
+open import Codegen.Emit using (PrintGen; Names; names; commaSep)
 
 open import HEP.DSL.Types
   using (Decimal; mkDec; natD; showDec; toℚ; Axis; mkAxis; Schema; Fields; inner; vars;
@@ -82,10 +82,14 @@ ValTy w bool = maskTy w
 ValObj : Width → BTy → Obj
 ValObj w τ = ‵ ValTy w τ
 
+-- A tuple of values of width `w`.
+TupObjAt : Width → Fields → Obj
+TupObjAt w []               = 𝟙
+TupObjAt w ((_ ,ᵖ τ) ∷ fs) = ValObj w τ × TupObjAt w fs
+
 -- The state of a fold, for one lane.
 TupObj : Fields → Obj
-TupObj []             = 𝟙
-TupObj ((_ ,ᵖ τ) ∷ fs) = ValObj one τ × TupObj fs
+TupObj = TupObjAt one
 
 numStr maskStr : Width → String
 numStr one        = "f64"
@@ -163,12 +167,14 @@ data ΣHEP : Sig where
               → ΣHEP IDX (ValObj w τ)
   -- A program run once per object of a collection, by a loop, adding into
   -- both outputs. It gets the event (or chunk) index and, per lane, whether
-  -- the event reached this point and its weight there. The body is lowered
-  -- when it is printed, for one universe.
+  -- the event reached this point, its weight there and the values computed
+  -- for the body. The body is lowered when it is printed, for one universe.
   eachObj     : (w : Width) (p : Plan) (n : ℕ)
                 (needed : (s : Summary) → Site s → Universe → Bool) (u : Universe)
-              → String → (fs : Fields) (Γ : Schema) → Program (inner fs Γ)
-              → ΣHEP (OutObj p n × (IDX × (MaskObj w × NumObj w))) (OutObj p n)
+              → String → (fs : Fields) (Γ : Schema) (vs : Fields)
+              → Program (inner fs (vars vs ++ˡ Γ))
+              → ΣHEP (OutObj p n × (IDX × (MaskObj w × (NumObj w × TupObjAt w vs))))
+                     (OutObj p n)
   -- Binning and histogram accumulation
   binIndex    : Axis → ΣHEP F64 IDX                      -- observable
   histAccum   : (nVars nHists nBins : ℕ)
@@ -375,8 +381,9 @@ LoopPrinter = (w : Width) → String → (fs : Fields) (Γ : Schema)
 EachPrinter : Set
 EachPrinter = (w : Width) (p : Plan) (n : ℕ)
               (needed : (s : Summary) → Site s → Universe → Bool) (u : Universe)
-            → String → (fs : Fields) (Γ : Schema) → Program (inner fs Γ)
-            → (h cf i mask wgt hr cr : String) → List String
+            → String → (fs : Fields) (Γ : Schema) (vs : Fields)
+            → Program (inner fs (vars vs ++ˡ Γ))
+            → (h cf i mask wgt : String) → List String → (hr cr : String) → List String
 
 -- Real MLIR dialect printer plugged into `agda-mlir`'s `Codegen.Emit`.
 printWith : LoopPrinter → EachPrinter → PrintGen ΣHEP
@@ -407,9 +414,9 @@ printWith loop each (loadObjNum c f)  (‵ j) (‵ r) = loadF64 one r (objColumn
 printWith loop each (loadObjMask c f) (‵ j) (‵ r) = loadBool one r (objColumn c f) j
 printWith loop each (foldOver w c fs Γ items start step out) (‵ i) (‵ r) =
   loop w c fs Γ items start step out r i
-printWith loop each (eachObj w p n needed u c fs Γ body)
-                    ((‵ h , ‵ cf) , ‵ i , ‵ m , ‵ x) (‵ hr , ‵ cr) =
-  each w p n needed u c fs Γ body h cf i m x hr cr
+printWith loop each (eachObj w p n needed u c fs Γ vs body)
+                    ((‵ h , ‵ cf) , ‵ i , ‵ m , ‵ x , bound) (‵ hr , ‵ cr) =
+  each w p n needed u c fs Γ vs body h cf i m x (names bound) hr cr
 printWith loop each (binIndex ax) (‵ obs) (‵ r) =
   binConsts r ax ++ˡ binLines r obs (r ++ "_n") (r ++ "_lo") (r ++ "_hi")
 printWith loop each (histAccum nv nh nb) (‵ h , ‵ v , ‵ hi , ‵ b , ‵ m , ‵ w , ‵ x) (‵ r) =

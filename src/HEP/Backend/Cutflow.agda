@@ -24,12 +24,12 @@ open import Data.String.Base using (String)
 
 open import HEP.DSL.Types
   using (Schema; Event; Row; row; weight; joinPath; inner; ORow; innerRow; zeroObj;
-         lookupRow; _∷_; [])
+         lookupRow; bindRow; _∷_; [])
 open import HEP.DSL.Analysis
 open import HEP.DSL.Algebra using (AnalysisAlg; foldAnalysis)
 open import HEP.DSL.Show using (showExpr)
 open import HEP.DSL.Variations using (Universe; universes; variations)
-open import HEP.Backend.Eval using (evalExpr)
+open import HEP.Backend.Eval using (evalExpr; evalExprs)
 
 -- Pass/fail weighted and unweighted counts at one cut, in one universe.
 record CutEntry : Set where
@@ -113,9 +113,10 @@ cutflowAlg = record
   ; onHist1D = λ _ _ _ _ → []
   -- A cut inside `each` counts objects. The blank object gives the body's
   -- lines with nothing counted, which is the result when there are none.
-  ; onEach   = λ {_} {fs} c body ctx →
-                 let at : ORow fs → Bool → CutCtx (inner fs _)
-                     at o reached = mkCutCtx (innerRow {fs} o (cRow ctx)) (cPath ctx)
+  ; onEach   = λ {_} {fs} c es body ctx →
+                 let bound = bindRow (evalExprs (cVar ctx) (cRow ctx) es) (cRow ctx)
+                     at : ORow fs → Bool → CutCtx (inner fs _)
+                     at o reached = mkCutCtx (innerRow {fs} o bound) (cPath ctx)
                                              (cWeight ctx) (cVar ctx) reached
                  in foldl (λ t o → zipWith mergeCutEntry t (body (at o (cReached ctx))))
                           (body (at zeroObj false))
@@ -133,7 +134,7 @@ cutSites p (when c a)     = (p , showExpr c) ∷ cutSites p a
 cutSites p (branch c t f) = (p , showExpr c) ∷ (cutSites p t ++ cutSites p f)
 cutSites p (withSF k w a) = cutSites p a
 cutSites p (hist1D n x e) = []
-cutSites p (each c a)     = cutSites p a
+cutSites p (each c es a)  = cutSites p a
 
 -- One event, under each universe in `universes vs`.
 cutflowUnder : ∀ {Γ} → List ℕ → Analysis Γ → Event Γ → List CutEntry

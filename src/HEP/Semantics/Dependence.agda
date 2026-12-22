@@ -118,7 +118,7 @@ evalExprs-unused v r (n ≔ e ⨾ es) p =
 
 -- Fold `a` over one row under one variation.
 run : ValueAlg S → Universe → Row Γ → Analysis Γ → S
-run φ u r a = foldAnalysis (reading φ (λ r′ e → evalExpr u r′ e)) a r
+run φ u r a = foldAnalysis (reading φ (λ r′ e → evalExpr u r′ e) (λ r′ es → evalExprs u r′ es)) a r
 
 -- A fold that does not look at the values of observables, e.g. a cutflow.
 Blind : ValueAlg S → Set
@@ -159,10 +159,19 @@ run-nominal φ v r (withSF k w a) p o =
 run-nominal φ v r (hist1D n x e) _ (inj₁ blind) = blind n x e _ _
 run-nominal φ v r (hist1D n x e) _ (inj₂ q) =
   cong (ValueAlg.vHist1D φ n x e) (evalExpr-unused v r e q)
-run-nominal φ v r (each {fs} c a) p o =
-  cong₂ (ValueAlg.vEach φ c)
-    (run-nominal φ v (innerRow {fs} zeroObj r) a p o)
-    (map-cong (λ x → run-nominal φ v (innerRow {fs} x r) a p o) (lookupRow r c))
+run-nominal φ v r (each {fs} c es a) p o =
+  trans
+    (cong₂ (ValueAlg.vEach φ c es)
+      (run-nominal φ v (innerRow {fs} zeroObj (at (just v))) a p′ o)
+      (map-cong (λ x → run-nominal φ v (innerRow {fs} x (at (just v))) a p′ o)
+                (lookupRow r c)))
+    (cong (λ r′ → ValueAlg.vEach φ c es (run φ nothing (innerRow {fs} zeroObj r′) a)
+                    (map (λ x → run φ nothing (innerRow {fs} x r′) a) (lookupRow r c)))
+          (cong (λ b → bindRow b r)
+                (evalExprs-unused v r es (∨-false (usesAll v es) p))))
+  where
+    at = λ u → bindRow (evalExprs u r es) r
+    p′ = ∨-falseʳ (usesAll v es) p
 
 run-unmentioned
   : ∀ (φ : ValueAlg S) v (r : Row Γ) a → mentions v a ≡ false
@@ -197,7 +206,7 @@ fillValue = record
   ; vBranch = λ _ q t f p w → if q then t p w else f p w
   ; vSF     = λ _ _ x a p w → a p (w * x)
   ; vHist1D = λ n x _ q p w → mkFill (joinPath p n) nothing x q w ∷ []
-  ; vEach   = λ _ _ bodies p w → concatMap (λ s → s p w) bodies
+  ; vEach   = λ _ _ _ bodies p w → concatMap (λ s → s p w) bodies
   }
 
 eval-is-fold
@@ -216,17 +225,19 @@ eval-is-fold (branch c t f) r p w u with evalExpr u r c
 ... | false = eval-is-fold f r p w u
 eval-is-fold (withSF k x a) r p w u = eval-is-fold a r p (w * evalExpr u r x) u
 eval-is-fold (hist1D n x e) r p w u = refl
-eval-is-fold (each {fs} c a) r p w u = over (lookupRow r c)
+eval-is-fold (each {fs} c es a) r p w u = over (lookupRow r c)
   where
+    r′ = bindRow (evalExprs u r es) r
+
     over : ∀ os
-         → concatMap (λ o → ⟦ a ⟧ (mkCtx (innerRow {fs} o r) p w u)) os
+         → concatMap (λ o → ⟦ a ⟧ (mkCtx (innerRow {fs} o r′) p w u)) os
            ≡ map (retag u)
                (concatMap (λ s → s p w)
-                  (map (λ o → run fillValue u (innerRow {fs} o r) a) os))
+                  (map (λ o → run fillValue u (innerRow {fs} o r′) a) os))
     over []       = refl
     over (o ∷ os) =
-      trans (cong₂ _++_ (eval-is-fold a (innerRow {fs} o r) p w u) (over os))
-            (sym (map-++ (retag u) (run fillValue u (innerRow {fs} o r) a p w) _))
+      trans (cong₂ _++_ (eval-is-fold a (innerRow {fs} o r′) p w u) (over os))
+            (sym (map-++ (retag u) (run fillValue u (innerRow {fs} o r′) a p w) _))
 
 eval-unmentioned
   : ∀ (a : Analysis Γ) v r p w → mentions v a ≡ false
@@ -264,10 +275,12 @@ private
   ... | false = none h f ctx (∨-falseʳ (fills h (ctxPath ctx) t) p)
   none h (withSF k w a) ctx p = none h a _ p
   none h (hist1D n x e) ctx p rewrite p = refl
-  none h (each {fs} c a) ctx p = over (lookupRow (ctxRow ctx) c)
+  none h (each {fs} c es a) ctx p = over (lookupRow (ctxRow ctx) c)
     where
       at : ORow fs → EvalCtx (inner fs _)
-      at o = mkCtx (innerRow {fs} o (ctxRow ctx)) (ctxPath ctx) (ctxWeight ctx) (ctxVar ctx)
+      at o = mkCtx (innerRow {fs} o (bindRow (evalExprs (ctxVar ctx) (ctxRow ctx) es)
+                                             (ctxRow ctx)))
+                   (ctxPath ctx) (ctxWeight ctx) (ctxVar ctx)
 
       over : ∀ os → fillsAt h (concatMap (λ o → ⟦ a ⟧ (at o)) os) ≡ []
       over []       = refl
@@ -300,12 +313,14 @@ fills-slice h (hist1D n x e) ctx with sameHist (joinPath (ctxPath ctx) n) h
 ... | true  = refl
 ... | false = refl
 
-fills-slice h (each {fs} c a) ctx with fills h (ctxPath ctx) a in eq
-... | false = none h (each c a) ctx eq
+fills-slice h (each {fs} c es a) ctx with fills h (ctxPath ctx) a in eq
+... | false = none h (each c es a) ctx eq
 ... | true  = over (lookupRow (ctxRow ctx) c)
   where
     at : ORow fs → EvalCtx (inner fs _)
-    at o = mkCtx (innerRow {fs} o (ctxRow ctx)) (ctxPath ctx) (ctxWeight ctx) (ctxVar ctx)
+    at o = mkCtx (innerRow {fs} o (bindRow (evalExprs (ctxVar ctx) (ctxRow ctx) es)
+                                           (ctxRow ctx)))
+                 (ctxPath ctx) (ctxWeight ctx) (ctxVar ctx)
 
     over : ∀ os → fillsAt h (concatMap (λ o → ⟦ a ⟧ (at o)) os)
                   ≡ concatMap (λ o → ⟦ slice h (ctxPath ctx) a ⟧ (at o)) os
@@ -350,7 +365,7 @@ cutValue = record
                 cutEntry nothing p (showExpr c) w m q ∷ (t p w (m ∧ q) ++ f p w (m ∧ not q))
   ; vSF     = λ _ _ x a p w m → a p (w * x) m
   ; vHist1D = λ _ _ _ _ _ _ _ → []
-  ; vEach   = λ _ zero bodies p w m →
+  ; vEach   = λ _ _ zero bodies p w m →
                 foldl (λ t s → zipWith mergeCutEntry t (s p w m)) (zero p w false) bodies
   }
 
@@ -397,21 +412,23 @@ cutflow-is-fold (branch c t f) r p w u m =
 cutflow-is-fold (withSF k x a) r p w u m =
   cutflow-is-fold a r p (w * evalExpr u r x) u m
 cutflow-is-fold (hist1D n x e) r p w u m = refl
-cutflow-is-fold (each {fs} c a) r p w u m =
-  over (lookupRow r c) _ _ (cutflow-is-fold a (innerRow {fs} zeroObj r) p w u false)
+cutflow-is-fold (each {fs} c es a) r p w u m =
+  over (lookupRow r c) _ _ (cutflow-is-fold a (innerRow {fs} zeroObj r′) p w u false)
   where
+    r′ = bindRow (evalExprs u r es) r
+
     over : ∀ os t t′ → t ≡ map (retagCut u) t′
          → foldl (λ t o → zipWith mergeCutEntry t
-                            (cutflow a (mkCutCtx (innerRow {fs} o r) p w u m))) t os
+                            (cutflow a (mkCutCtx (innerRow {fs} o r′) p w u m))) t os
            ≡ map (retagCut u)
                (foldl (λ t s → zipWith mergeCutEntry t (s p w m)) t′
-                      (map (λ o → run cutValue u (innerRow {fs} o r) a) os))
+                      (map (λ o → run cutValue u (innerRow {fs} o r′) a) os))
     over []       t t′ e = e
     over (o ∷ os) t t′ e =
       over os _ _
         (trans (cong₂ (zipWith mergeCutEntry) e
-                      (cutflow-is-fold a (innerRow {fs} o r) p w u m))
-               (sym (retag-merge u t′ (run cutValue u (innerRow {fs} o r) a p w m))))
+                      (cutflow-is-fold a (innerRow {fs} o r′) p w u m))
+               (sym (retag-merge u t′ (run cutValue u (innerRow {fs} o r′) a p w m))))
 
 -- A variation that no cut or scale factor depends on leaves the cutflow as it
 -- is nominally, whatever it does to observables.
@@ -456,18 +473,20 @@ cutflow-sites a r p w u m =
                (cong₂ _++_ (keys t r p w _) (keys f r p w _)))
     keys (withSF k x a) r p w m = keys a r p _ m
     keys (hist1D n x e) r p w m = refl
-    keys (each {fs} c a) r p w m =
-      over (lookupRow r c) _ (keys a (innerRow {fs} zeroObj r) p w false)
+    keys (each {fs} c es a) r p w m =
+      over (lookupRow r c) _ (keys a (innerRow {fs} zeroObj r′) p w false)
       where
+        r′ = bindRow (evalExprs u r es) r
+
         over : ∀ os t → map cutKey t ≡ cutSites p a
              → map cutKey (foldl (λ t s → zipWith mergeCutEntry t (s p w m)) t
-                             (map (λ o → run cutValue u (innerRow {fs} o r) a) os))
+                             (map (λ o → run cutValue u (innerRow {fs} o r′) a) os))
                ≡ cutSites p a
         over []       t e = e
         over (o ∷ os) t e =
           over os _
-            (trans (keys-merge t (run cutValue u (innerRow {fs} o r) a p w m)
-                      (trans e (sym (keys a (innerRow {fs} o r) p w m))))
+            (trans (keys-merge t (run cutValue u (innerRow {fs} o r′) a p w m)
+                      (trans e (sym (keys a (innerRow {fs} o r′) p w m))))
                    e)
 
 -- So cutflows line up, and merging entry by entry (`cutflowStream`, or adding

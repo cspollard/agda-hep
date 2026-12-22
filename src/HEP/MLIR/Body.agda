@@ -75,10 +75,9 @@ module Lower {A : Obj} {Δ : Schema}
 -- Items, start and step
 ------------------------------------------------------------------------
 
-private
-  loadObj : (τ : BTy) → String → String → IDX ⇒ ValObj one τ
-  loadObj num  c f = gen (loadObjNum c f)
-  loadObj bool c f = gen (loadObjMask c f)
+loadObj : (τ : BTy) → String → String → IDX ⇒ ValObj one τ
+loadObj num  c f = gen (loadObjNum c f)
+loadObj bool c f = gen (loadObjMask c f)
 
 -- One component of a tuple.
 proj : ∀ {fs τ} → Ref (vars fs) (val τ) → TupObj fs ⇒ ValObj one τ
@@ -124,14 +123,27 @@ lowerTurn fs Γ coll {it} {st} items step =
 
 -- The update for object `j` of event `i`, in universe `u`: the indices, the
 -- mask and weight the event arrived with, and the outputs.
+BodyDom : Fields → Obj
+BodyDom vs = ((IDX ×ₒ IDX) ×ₒ (MaskObj one ×ₒ NumObj one)) ×ₒ TupObj vs
+
+-- A column of the body: a field of the object, a value computed for the
+-- event, or an event column.
+eachLoad : ∀ fs Γ vs (coll : String) {τ} → Ref (inner fs (vars vs ++ˡ Γ)) (val τ)
+         → BodyDom vs ⇒ ValObj one τ
+eachLoad fs Γ vs coll {τ} r =
+  innerCase fs vs r
+    (λ f → loadObj τ coll f ∘ π₂ ∘ π₁ ∘ π₁)
+    (λ b → proj b ∘ π₂)
+    (λ x → loadCol one τ x ∘ π₁ ∘ π₁ ∘ π₁)
+
 lowerBody : (p : Plan) (n : ℕ) → ((s : Summary) → Site s → Universe → Bool)
-          → Universe → (coll : String) → ∀ fs Γ → Program (inner fs Γ)
-          → KernelFn p n ((IDX ×ₒ IDX) ×ₒ (MaskObj one ×ₒ NumObj one))
-lowerBody p n needed u coll fs Γ body =
+          → Universe → (coll : String) → ∀ fs Γ vs
+          → Program (inner fs (vars vs ++ˡ Γ)) → KernelFn p n (BodyDom vs)
+lowerBody p n needed u coll fs Γ vs body =
   lowerIn one p n needed
-    (λ u′ e → Lower.lowerOne (itemLoad fs Γ coll) (noColls fs) (resolve u′ e) ∘ π₁)
-    (λ c _ _ → ⊥-elim (noColls fs c))
-    body (mkKCtx u (π₁ ∘ π₂) (π₂ ∘ π₂))
+    (λ u′ e → Lower.lowerOne (eachLoad fs Γ vs coll) (noColls fs) (resolve u′ e))
+    (λ c _ _ _ → ⊥-elim (noColls fs c))
+    body (mkKCtx u (π₁ ∘ π₂ ∘ π₁) (π₂ ∘ π₂ ∘ π₁))
 
 ------------------------------------------------------------------------
 -- The loops
@@ -141,7 +153,7 @@ private
   -- Bodies hold no loops of their own.
   printBody : PrintGen ΣHEP
   printBody = printWith (λ _ _ _ _ _ _ _ _ _ _ → [])
-                        (λ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ → [])
+                        (λ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ → [])
 
   open Emit printBody using (printBlockWith)
 
@@ -247,14 +259,21 @@ private
              ∷ []
 
 private
+  namesFrom : (fs : Fields) → List String → Names (TupObj fs)
+  namesFrom []       _        = ⟨⟩
+  namesFrom (_ ∷ fs) []       = (‵ "") , namesFrom fs []
+  namesFrom (_ ∷ fs) (x ∷ xs) = (‵ x) , namesFrom fs xs
+
   -- One `scf.for` over the objects of the event at `i`, threading the outputs
-  -- from `h`, `cf` to `hr`, `cr`.
+  -- from `h`, `cf` to `hr`, `cr`. `vals` names the body's event values.
   eachLane : (p : Plan) (n : ℕ) → ((s : Summary) → Site s → Universe → Bool)
-           → Universe → (coll : String) → ∀ fs Γ → Program (inner fs Γ)
-           → (r h cf i mask wgt hr cr : String) → List String
-  eachLane p n needed u coll fs Γ body r h cf i mask wgt hr cr
-    with printBlockWith (r ++ "_b") (cseC (emit (lowerBody p n needed u coll fs Γ body)))
-           (ext ε (((‵ i , ‵ (r ++ "_j")) , (‵ mask , ‵ wgt)) , (‵ (r ++ "_ha") , ‵ (r ++ "_ca")))) 0
+           → Universe → (coll : String) → ∀ fs Γ vs
+           → Program (inner fs (vars vs ++ˡ Γ))
+           → (r h cf i mask wgt : String) → List String → (hr cr : String) → List String
+  eachLane p n needed u coll fs Γ vs body r h cf i mask wgt vals hr cr
+    with printBlockWith (r ++ "_b") (cseC (emit (lowerBody p n needed u coll fs Γ vs body)))
+           (ext ε ((((‵ i , ‵ (r ++ "_j")) , (‵ mask , ‵ wgt)) , namesFrom vs vals)
+                   , (‵ (r ++ "_ha") , ‵ (r ++ "_ca")))) 0
   ... | lines , (‵ h′ , ‵ c′) =
       let hty = histShapeStr (nVarSlots p) (nHistSlots p) (nBinSlots p)
           cty = cutShapeStr (nVarSlots p) n
@@ -267,11 +286,27 @@ private
         ∷ "}"
         ∷ []
 
+  -- Lane `k` of each vector of event values, named `r_ev0`, `r_ev1`, ….
+  extractAll : (r k : String) (B : ℕ) → Fields → List String → ℕ → List String
+  extractAll r k B ((_ , τ) ∷ fs) (x ∷ xs) j =
+    (r ++ "_ev" ++ show j ++ " = vector.extract " ++ x ++ "[" ++ k ++ "] : " ++ typeStr τ
+       ++ " from " ++ vecStr τ)
+    ∷ extractAll r k B fs xs (suc j)
+    where
+      vecStr : BTy → String
+      vecStr num  = numStr (batch B)
+      vecStr bool = maskStr (batch B)
+  extractAll r k B _ _ _ = []
+
+  extracted : (r : String) → List String → ℕ → List String
+  extracted r []       j = []
+  extracted r (_ ∷ xs) j = (r ++ "_ev" ++ show j) ∷ extracted r xs (suc j)
+
   -- A batch runs one loop per lane, one after another.
   eachLines : EachPrinter
-  eachLines one p n needed u coll fs Γ body h cf i mask wgt hr cr =
-    eachLane p n needed u coll fs Γ body hr h cf i mask wgt hr cr
-  eachLines (batch B) p n needed u coll fs Γ body h cf i mask wgt hr cr =
+  eachLines one p n needed u coll fs Γ vs body h cf i mask wgt vals hr cr =
+    eachLane p n needed u coll fs Γ vs body hr h cf i mask wgt vals hr cr
+  eachLines (batch B) p n needed u coll fs Γ vs body h cf i mask wgt vals hr cr =
       (hr ++ "_B = arith.constant " ++ show B ++ " : index")
     ∷ (hr ++ "_base = arith.muli " ++ i ++ ", " ++ hr ++ "_B : index")
     ∷ lanes B h cf
@@ -288,7 +323,9 @@ private
          ∷ (r ++ "_i = arith.addi " ++ hr ++ "_base, " ++ r ++ "_l : index")
          ∷ (r ++ "_m = vector.extract " ++ mask ++ "[" ++ k ++ "] : i1 from " ++ maskStr (batch B))
          ∷ (r ++ "_w = vector.extract " ++ wgt ++ "[" ++ k ++ "] : f64 from " ++ numStr (batch B))
-         ∷ eachLane p n needed u coll fs Γ body r h cf (r ++ "_i") (r ++ "_m") (r ++ "_w") h′ cf′
+         ∷ extractAll r k B vs vals 0
+         ++ˡ eachLane p n needed u coll fs Γ vs body r h cf (r ++ "_i") (r ++ "_m") (r ++ "_w")
+               (extracted r vals 0) h′ cf′
          ++ˡ lanes todo h′ cf′
 
 -- The printer of every kernel.

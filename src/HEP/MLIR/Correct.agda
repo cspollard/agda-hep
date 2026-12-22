@@ -40,7 +40,7 @@ open import HEP.MLIR.Model
 open import HEP.MLIR.LowerAnalysis
 open import HEP.MLIR.Body
   using (module Lower; proj; projStep; lowerItems; lowerStart; lowerTurn; lowerResult; itemLoad;
-         lowerBody)
+         lowerBody; eachLoad; loadObj; loadCol; BodyDom)
 open import HEP.MLIR.Update
 open import HEP.Core.Algebra using (algebra; cata; next; cata-cong; cata-map; fusion)
 
@@ -93,15 +93,6 @@ module _ (env : Env) where
     cong₃ : ∀ {A B C D : Set} (f : A → B → C → D) {a a′ b b′ c c′}
           → a ≡ a′ → b ≡ b′ → c ≡ c′ → f a b c ≡ f a′ b′ c′
     cong₃ f refl refl refl = refl
-
-  -- The value of one lane, and of the state of a fold.
-  asVal : ∀ τ → ⟦ ValObj one τ ⟧ₒ → ⟦ τ ⟧ᵀ
-  asVal num  x = x
-  asVal bool x = x
-
-  tupVal : ∀ fs → ⟦ TupObj fs ⟧ₒ → ORow fs
-  tupVal []             _        = []
-  tupVal ((_ , τ) ∷ fs) (x , xs) = asVal τ x ∷ tupVal fs xs
 
   -- A term computes its expression on a row, if its columns read that row.
   module _ {A : Obj} {Δ : Schema}
@@ -382,15 +373,17 @@ module _ (env : Env) where
            (needed : (s : Summary) → Site s → Universe → Bool) {I : Obj}
            (a₀ : ⟦ I ⟧ₒ) (ρ : Fin (lanes w) → Row Γ)
            (lower : Universe → ∀ {τ} → Expr Γ τ → I ⇒ ValObj w τ)
-           (loop : ∀ {fs} → Ref Γ (objs fs) → Program (inner fs Γ)
+           (loop : ∀ {fs vs} → Ref Γ (objs fs) → Exprs Γ vs
+                 → Program (inner fs (vars vs ++ Γ))
                  → KernelCtx w I → KernelFn p n I)
            (lower-ok : ∀ u {τ} (e : Expr Γ τ) l
                      → lane w τ (sem (lower u e) a₀) l ≡ evalExpr u (ρ l) e)
-           (loop-ok : ∀ {fs} (r : Ref Γ (objs fs)) (body : Program (inner fs Γ))
+           (loop-ok : ∀ {fs vs} (r : Ref Γ (objs fs)) (es : Exprs Γ vs)
+                        (body : Program (inner fs (vars vs ++ Γ)))
                         (ctx : KernelCtx w I) (o : ⟦ OutObj p n ⟧ₒ) c
-                    → read (sem (loop r body ctx) (a₀ , o)) c
+                    → read (sem (loop r es body ctx) (a₀ , o)) c
                       ≡ read o c
-                        + Sum.reduce (addedAt w p n needed a₀ ρ (each r body) ctx c)
+                        + Sum.reduce (addedAt w p n needed a₀ ρ (each r es body) ctx c)
                                      (allFin (lanes w))) where
 
     private
@@ -622,7 +615,7 @@ module _ (env : Env) where
             skipped (cutCell _)  l rewrite q = if-zero (maskAt w (sem (KernelCtx.kMask ctx) a₀) l)
             skipped (histCell _) l = if-zero (maskAt w (sem (KernelCtx.kMask ctx) a₀) l)
 
-    lowerIn-correct (each r body) ctx o c = loop-ok r body ctx o c
+    lowerIn-correct (each r es body) ctx o c = loop-ok r es body ctx o c
 
 ------------------------------------------------------------------------
 -- Per-object loops
@@ -633,71 +626,149 @@ module _ (env : Env) where
     lane-val num  v l = refl
     lane-val bool v l = refl
 
+    val-extract : ∀ w τ (x : ⟦ ValObj w τ ⟧ₒ) l → asVal τ (extract w τ x l) ≡ lane w τ x l
+    val-extract w num  x l = refl
+    val-extract w bool x l = refl
+
     -- Reading a cell of what `eachObj` returns.
     read-each
-      : ∀ w p n needed u c fs Γ (body : Program (inner fs Γ)) i m x
+      : ∀ w p n needed u c fs Γ vs (body : Program (inner fs (vars vs ++ Γ))) i m x b
           (o : ⟦ OutObj p n ⟧ₒ) cell
-      → read (gens env (eachObj w p n needed u c fs Γ body) (o , i , m , x)) cell
-        ≡ read o cell + eachAdds env w p n needed u c fs Γ body i m x cell
-    read-each w p n needed u c fs Γ body i m x o (histCell ix) = refl
-    read-each w p n needed u c fs Γ body i m x o (cutCell ix)  = refl
+      → read (gens env (eachObj w p n needed u c fs Γ vs body) (o , i , m , x , b)) cell
+        ≡ read o cell + eachAdds env w p n needed u c fs Γ vs body i m x b cell
+    read-each w p n needed u c fs Γ vs body i m x b o (histCell ix) = refl
+    read-each w p n needed u c fs Γ vs body i m x b o (cutCell ix)  = refl
+
+  -- A column of the body reads the body's row.
+  eachLoad-correct
+    : ∀ fs Γ vs c i j (mx : ⟦ MaskObj one ×ₒ NumObj one ⟧ₒ) (b : ⟦ TupObj vs ⟧ₒ)
+        {τ} (r : Ref (inner fs (vars vs ++ Γ)) (val τ))
+    → asVal τ (sem (eachLoad fs Γ vs c r) (((i , j) , mx) , b))
+      ≡ lookupRow (eachRow env c fs Γ (tupVal vs b) i j) r
+  eachLoad-correct fs Γ vs c i j mx b {τ} r =
+    objects fs r
+    where
+      at = (((i , j) , mx) , b)
+      numAt′  = λ x → Env.numCol env x i
+      boolAt′ = λ x → Env.boolCol env x i
+      evs = eventRow numAt′ boolAt′ Γ
+
+      evColAt : ∀ σ → String → BodyDom vs ⇒ ValObj one σ
+      evColAt σ x = loadCol one σ x ∘ π₁ ∘ π₁ ∘ π₁
+
+      evCol : String → BodyDom vs ⇒ ValObj one τ
+      evCol = evColAt τ
+
+      objCol : String → BodyDom vs ⇒ ValObj one τ
+      objCol f = loadObj τ c f ∘ π₂ ∘ π₁ ∘ π₁
+
+      -- An event column, looked up by name.
+      events : ∀ {σ} (e : Ref (scalars Γ) (val σ))
+             → asVal σ (sem (loadCol one σ (refName e)) i) ≡ lookupRow (scalarRow Γ evs) e
+      events {num} e =
+        sym (trans (cong (λ ρ → lookupRow ρ e)
+                         (scalarRow-from Γ evs (eventRow-agrees numAt′ boolAt′ Γ)))
+                   (lookup-innerNum (λ _ → 0ℚ) (λ _ → false) numAt′ boolAt′ [] Γ e))
+      events {bool} e =
+        sym (trans (cong (λ ρ → lookupRow ρ e)
+                         (scalarRow-from Γ evs (eventRow-agrees numAt′ boolAt′ Γ)))
+                   (lookup-innerBool (λ _ → 0ℚ) (λ _ → false) numAt′ boolAt′ [] Γ e))
+
+      col-ok : ∀ σ x → asVal σ (sem (evColAt σ x) at)
+                       ≡ asVal σ (sem (loadCol one σ x) i)
+      col-ok num  x = refl
+      col-ok bool x = refl
+
+      -- Past the object's fields: the bound values, then the event columns.
+      values
+        : ∀ us (bs : ⟦ TupObj us ⟧ₒ) (e : Ref (scalars (vars us ++ Γ)) (val τ))
+            (get : Ref (vars us) (val τ) → BodyDom vs ⇒ ValObj one τ)
+        → (∀ q → asVal τ (sem (get q) at) ≡ lookupRow (asRow (tupVal us bs)) q)
+        → asVal τ (sem (innerCase [] us e objCol get evCol) at)
+          ≡ lookupRow (scalarRow (vars us ++ Γ) (bindRow (tupVal us bs) evs)) e
+      values []       bs e         get get-ok = trans (col-ok τ (refName e)) (events e)
+      values (_ ∷ us) (b₀ , bs) here      get get-ok = get-ok here
+      values (_ ∷ us) (b₀ , bs) (there e) get get-ok =
+        values us bs e (λ q → get (there q)) (λ q → get-ok (there q))
+
+      -- The object's fields come first.
+      objects
+        : ∀ gs (e : Ref (inner gs (vars vs ++ Γ)) (val τ))
+        → asVal τ (sem (innerCase gs vs e objCol (λ q → proj q ∘ π₂) evCol) at)
+          ≡ lookupRow (innerRow (objectAt gs (Env.objNum env c) (Env.objBool env c) j)
+                                (bindRow (tupVal vs b) evs)) e
+      objects []                 e         =
+        values vs b e (λ q → proj q ∘ π₂) (λ q → proj-correct q b)
+      objects ((n , num)  ∷ gs) here      = refl
+      objects ((n , bool) ∷ gs) here      = refl
+      objects ((n , num)  ∷ gs) (there e) = objects gs e
+      objects ((n , bool) ∷ gs) (there e) = objects gs e
 
   -- The body of an `each`, for object `j` of event `i`.
   lowerBody-correct
-    : ∀ p n needed u c fs Γ (body : Program (inner fs Γ)) i j m x
-        (o : ⟦ OutObj p n ⟧ₒ) cell
-    → read (sem (lowerBody p n needed u c fs Γ body) (((i , j) , (m , x)) , o)) cell
+    : ∀ p n needed u c fs Γ vs (body : Program (inner fs (vars vs ++ Γ))) i j m x
+        (b : ⟦ TupObj vs ⟧ₒ) (o : ⟦ OutObj p n ⟧ₒ) cell
+    → read (sem (lowerBody p n needed u c fs Γ vs body) ((((i , j) , (m , x)) , b) , o)) cell
       ≡ read o cell
-        + (if m then total needed u cell (run u (bodyRow env c fs Γ i j) x body) else 0ℚ)
-  lowerBody-correct p n needed u c fs Γ body i j m x o cell =
-    trans (lowerIn-correct one p n needed ((i , j) , (m , x)) (λ _ → bodyRow env c fs Γ i j)
-             _ _ reads (λ r _ _ _ _ → ⊥-elim (noColls fs r))
-             body (mkKCtx u (π₁ ∘ π₂) (π₂ ∘ π₂)) o cell)
+        + (if m then total needed u cell
+                      (run u (eachRow env c fs Γ (tupVal vs b) i j) x body)
+           else 0ℚ)
+  lowerBody-correct p n needed u c fs Γ vs body i j m x b o cell =
+    trans (lowerIn-correct one p n needed a₀ (λ _ → ρ₀)
+             _ _ reads (λ r _ _ _ _ _ → ⊥-elim (noColls fs r))
+             body (mkKCtx u (π₁ ∘ π₂ ∘ π₁) (π₂ ∘ π₂ ∘ π₁)) o cell)
           (cong (read o cell +_) (ℚP.+-identityʳ _))
     where
-      ρ₀ = bodyRow env c fs Γ i j
+      a₀ = (((i , j) , (m , x)) , b)
+      ρ₀ = eachRow env c fs Γ (tupVal vs b) i j
 
-      reads : ∀ u′ {τ} (e : Expr (inner fs Γ) τ) l
-            → lane one τ (sem (Lower.lowerOne (itemLoad fs Γ c) (noColls fs) (resolve u′ e))
-                              (i , j)) l
+      reads : ∀ u′ {τ} (e : Expr (inner fs (vars vs ++ Γ)) τ) l
+            → lane one τ (sem (Lower.lowerOne (eachLoad fs Γ vs c) (noColls fs) (resolve u′ e))
+                              a₀) l
               ≡ evalExpr u′ ρ₀ e
       reads u′ {τ} e l =
         trans (lane-val τ _ l)
-          (trans (lowerOne-correct (itemLoad fs Γ c) (noColls fs) (i , j) ρ₀
-                    (itemLoad-correct fs Γ c i j) (resolve u′ e))
+          (trans (lowerOne-correct (eachLoad fs Γ vs c) (noColls fs) a₀ ρ₀
+                    (eachLoad-correct fs Γ vs c i j (m , x) b) (resolve u′ e))
                  (resolve-correct u′ ρ₀ e))
 
   -- The printed loops run the body over the objects of one lane after another.
   -- That computes what the model takes `eachObj` to mean.
   each-loops-correct
-    : ∀ w p n needed u c fs Γ (body : Program (inner fs Γ)) i m x
-        (o : ⟦ OutObj p n ⟧ₒ) cell
+    : ∀ w p n needed u c fs Γ vs (body : Program (inner fs (vars vs ++ Γ))) i m x
+        (b : ⟦ TupObjAt w vs ⟧ₒ) (o : ⟦ OutObj p n ⟧ₒ) cell
     → read (foldl
               (λ o′ l →
-                 foldl (λ o″ j → sem (lowerBody p n needed u c fs Γ body)
-                                   (((eventAt w i l , j) , (maskAt w m l , numAt w x l)) , o″))
+                 foldl (λ o″ j → sem (lowerBody p n needed u c fs Γ vs body)
+                                   ((((eventAt w i l , j) , (maskAt w m l , numAt w x l))
+                                     , extractTup w vs b l) , o″))
                        o′ (objectsOf env c (eventAt w i l)))
               o (allFin (lanes w)))
            cell
-      ≡ read (sem (gen (eachObj w p n needed u c fs Γ body)) (o , i , m , x)) cell
-  each-loops-correct w p n needed u c fs Γ body i m x o cell =
+      ≡ read (sem (gen (eachObj w p n needed u c fs Γ vs body)) (o , i , m , x , b)) cell
+  each-loops-correct w p n needed u c fs Γ vs body i m x b o cell =
     trans (Sum.reduce-foldl _ (λ o′ → read o′ cell) _ one-lane (allFin (lanes w)) o)
-          (sym (read-each w p n needed u c fs Γ body i m x o cell))
+          (sym (read-each w p n needed u c fs Γ vs body i m x b o cell))
     where
+      bs : Fin (lanes w) → ⟦ TupObj vs ⟧ₒ
+      bs = extractTup w vs b
+
       emits : Fin (lanes w) → ℕ → ℚ
       emits l j = total needed u cell
-                    (run u (bodyRow env c fs Γ (eventAt w i l) j) (numAt w x l) body)
+                    (run u (eachRow env c fs Γ (tupVal vs (bs l)) (eventAt w i l) j)
+                         (numAt w x l) body)
 
-      gate : ∀ b l js
-           → Sum.reduce (λ j → if b then emits l j else 0ℚ) js
-             ≡ (if b then Sum.reduce (emits l) js else 0ℚ)
+      gate : ∀ g l js
+           → Sum.reduce (λ j → if g then emits l j else 0ℚ) js
+             ≡ (if g then Sum.reduce (emits l) js else 0ℚ)
       gate true  l js = refl
       gate false l js = Sum.reduce-zero (λ _ → refl) js
 
       one-lane
         : ∀ o′ l
-        → read (foldl (λ o″ j → sem (lowerBody p n needed u c fs Γ body)
-                                  (((eventAt w i l , j) , (maskAt w m l , numAt w x l)) , o″))
+        → read (foldl (λ o″ j → sem (lowerBody p n needed u c fs Γ vs body)
+                                  ((((eventAt w i l , j) , (maskAt w m l , numAt w x l))
+                                    , bs l) , o″))
                       o′ (objectsOf env c (eventAt w i l)))
                cell
           ≡ read o′ cell + (if maskAt w m l
@@ -706,8 +777,8 @@ module _ (env : Env) where
       one-lane o′ l =
         trans (Sum.reduce-foldl _ (λ o″ → read o″ cell)
                  (λ j → if maskAt w m l then emits l j else 0ℚ)
-                 (λ o″ j → lowerBody-correct p n needed u c fs Γ body (eventAt w i l) j
-                             (maskAt w m l) (numAt w x l) o″ cell)
+                 (λ o″ j → lowerBody-correct p n needed u c fs Γ vs body (eventAt w i l) j
+                             (maskAt w m l) (numAt w x l) (bs l) o″ cell)
                  (objectsOf env c (eventAt w i l)) o′)
               (cong (read o′ cell +_)
                     (gate (maskAt w m l) l (objectsOf env c (eventAt w i l))))
@@ -724,6 +795,16 @@ module _ (env : Env) where
       rowAt′ : ℕ → Fin (lanes w) → Row Γ
       rowAt′ i l = row (event (eventAt w i l))
 
+      -- The values computed for the body are the evaluator's, lane by lane.
+      lowerExprs-correct
+        : ∀ u {vs} (es : Exprs Γ vs) i l
+        → tupVal vs (extractTup w vs (sem (lowerExprs w u es) i) l)
+          ≡ evalExprs u (rowAt′ i l) es
+      lowerExprs-correct u done                 i l = refl
+      lowerExprs-correct u (_≔_⨾_ {τ = τ} _ e es) i l =
+        cong₂ _∷_ (trans (val-extract w τ _ l) (lowerExpr-correct st w u e i l))
+                  (lowerExprs-correct u es i l)
+
     -- What the program emits for the lanes of iteration `i` that the mask keeps.
     added : Program Γ → KernelCtx w IDX → ℕ → Cell p n → Fin (lanes w) → ℚ
     added prog ctx i = addedAt w p n needed i (rowAt′ i) prog ctx
@@ -738,32 +819,39 @@ module _ (env : Env) where
       where
         -- An `eachObj` adds what `each` emits for the events of this iteration.
         each-ok
-          : ∀ {fs} (r : Ref Γ (objs fs)) (body : Program (inner fs Γ))
+          : ∀ {fs vs} (r : Ref Γ (objs fs)) (es : Exprs Γ vs)
+              (body : Program (inner fs (vars vs ++ Γ)))
               (ctx : KernelCtx w IDX) (o : ⟦ OutObj p n ⟧ₒ) c
-          → read (sem (gen (eachObj w p n needed (KernelCtx.kUniverse ctx) (refName r) fs Γ body)
+          → read (sem (gen (eachObj w p n needed (KernelCtx.kUniverse ctx) (refName r)
+                              fs Γ vs body)
                         ∘ ⟨ π₂ , ⟨ π₁ , ⟨ KernelCtx.kMask ctx ∘ π₁
-                                          , KernelCtx.kWeight ctx ∘ π₁ ⟩ ⟩ ⟩)
+                              , ⟨ KernelCtx.kWeight ctx ∘ π₁
+                                , lowerExprs w (KernelCtx.kUniverse ctx) es ∘ π₁ ⟩ ⟩ ⟩ ⟩)
                       (i , o)) c
-            ≡ read o c + Sum.reduce (added (each r body) ctx i c) (allFin (lanes w))
-        each-ok {fs} r body ctx o c =
-          trans (read-each w p n needed u (refName r) fs Γ body i m x o c)
+            ≡ read o c + Sum.reduce (added (each r es body) ctx i c) (allFin (lanes w))
+        each-ok {fs} {vs} r es body ctx o c =
+          trans (read-each w p n needed u (refName r) fs Γ vs body i m x b o c)
                 (cong (read o c +_) (Sum.reduce-cong per-lane (allFin (lanes w))))
           where
             u = KernelCtx.kUniverse ctx
             m = sem (KernelCtx.kMask ctx) i
             x = sem (KernelCtx.kWeight ctx) i
+            b = sem (lowerExprs w u es) i
 
             objectOf : ℕ → ORow fs
             objectOf = objectAt fs (Env.objNum env (refName r)) (Env.objBool env (refName r))
 
+            emits : Fin (lanes w) → ℕ → ℚ
+            emits l j =
+              total needed u c
+                (run u (eachRow env (refName r) fs Γ (tupVal vs (extractTup w vs b l))
+                                (eventAt w i l) j)
+                     (numAt w x l) body)
+
             objects
               : ∀ l
-              → total needed u c (run u (rowAt′ i l) (numAt w x l) (each r body))
-                ≡ Sum.reduce
-                    (λ j → total needed u c
-                             (run u (bodyRow env (refName r) fs Γ (eventAt w i l) j)
-                                  (numAt w x l) body))
-                    (objectsOf env (refName r) (eventAt w i l))
+              → total needed u c (run u (rowAt′ i l) (numAt w x l) (each r es body))
+                ≡ Sum.reduce (emits l) (objectsOf env (refName r) (eventAt w i l))
             objects l =
               trans (Sum.reduce-concatMap (contrib needed u c) perItem
                        (lookupRow (rowAt′ i l) r))
@@ -774,7 +862,9 @@ module _ (env : Env) where
                 k = eventAt w i l
 
                 perItem : ORow fs → List Emission
-                perItem o = run u (innerRow o (rowAt′ i l)) (numAt w x l) body
+                perItem o =
+                  run u (innerRow o (bindRow (evalExprs u (rowAt′ i l) es) (rowAt′ i l)))
+                      (numAt w x l) body
 
                 per-object : ORow fs → ℚ
                 per-object o = total needed u c (perItem o)
@@ -786,22 +876,18 @@ module _ (env : Env) where
                   ; agreeBool = λ y → storesBool st y k
                   }
 
-                same : ∀ j → per-object (objectOf j)
-                             ≡ total needed u c
-                                 (run u (bodyRow env (refName r) fs Γ k j) (numAt w x l) body)
+                same : ∀ j → per-object (objectOf j) ≡ emits l j
                 same j =
                   cong (λ ρ → total needed u c (run u ρ (numAt w x l) body))
-                       (innerRow-from fs (Env.objNum env (refName r))
-                                      (Env.objBool env (refName r)) j (rowAt′ i l) columns)
+                    (trans (cong (λ vals → innerRow (objectOf j) (bindRow vals (rowAt′ i l)))
+                                 (sym (lowerExprs-correct u es i l)))
+                           (innerRow-bound fs (objectOf j)
+                              (tupVal vs (extractTup w vs b l)) (rowAt′ i l) columns))
 
             per-lane
               : ∀ l
               → (if maskAt w m l
-                 then Sum.reduce
-                        (λ j → total needed u c
-                                 (run u (bodyRow env (refName r) fs Γ (eventAt w i l) j)
-                                      (numAt w x l) body))
-                        (objectsOf env (refName r) (eventAt w i l))
+                 then Sum.reduce (emits l) (objectsOf env (refName r) (eventAt w i l))
                  else 0ℚ)
-                ≡ added (each r body) ctx i c l
+                ≡ added (each r es body) ctx i c l
             per-lane l = cong (λ s → if maskAt w m l then s else 0ℚ) (sym (objects l))

@@ -57,7 +57,7 @@ fills h p (when c a)     = fills h p a
 fills h p (branch c t f) = fills h p t ∨ fills h p f
 fills h p (withSF k w a) = fills h p a
 fills h p (hist1D n x e) = sameHist (joinPath p n) h
-fills h p (each c a)     = fills h p a
+fills h p (each c es a)  = fills h p a
 
 -- Does a cut or scale factor anywhere in `a` depend on `v`? These decide which
 -- events are kept and with what weight.
@@ -69,7 +69,8 @@ selects v (when c a)     = uses v c ∨ selects v a
 selects v (branch c t f) = uses v c ∨ selects v t ∨ selects v f
 selects v (withSF k w a) = uses v w ∨ selects v a
 selects v (hist1D n x e) = false
-selects v (each c a)     = selects v a
+-- A cut in the body may read a bound value, so those count as cuts.
+selects v (each c es a)  = usesAll v es ∨ selects v a
 
 -- Does an observable anywhere in `a` depend on `v`?
 observes : ∀ {Γ} → ℕ → Analysis Γ → Bool
@@ -80,7 +81,7 @@ observes v (when c a)     = observes v a
 observes v (branch c t f) = observes v t ∨ observes v f
 observes v (withSF k w a) = observes v a
 observes v (hist1D n x e) = uses v e
-observes v (each c a)     = observes v a
+observes v (each c es a)  = observes v a
 
 -- Does any expression of `a` depend on `v`?
 mentions : ∀ {Γ} → ℕ → Analysis Γ → Bool
@@ -100,7 +101,7 @@ slice h p (branch c t f) =
 slice h p (withSF k w a) = if fills h p a then withSF k w (slice h p a) else empty
 slice h p (hist1D n x e) =
   if sameHist (joinPath p n) h then hist1D n x e else empty
-slice h p (each c a)     = if fills h p a then each c (slice h p a) else empty
+slice h p (each c es a)  = if fills h p a then each c es (slice h p a) else empty
 
 -- Can variation `v` change histogram `h` of `a`?
 reaches : ∀ {Γ} → Analysis Γ → ℕ → String → Bool

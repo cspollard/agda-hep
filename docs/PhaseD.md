@@ -214,7 +214,9 @@ Differences from the sketches in §3 and §4:
 | The `eachObj` operation, its body's lowering, the loop printer | `HEP.MLIR.Sig`, `HEP.MLIR.Body` |
 | Model and proofs | `HEP.MLIR.Model`, `HEP.MLIR.Correct` |
 
-The body of `each` is an `Analysis (inner fs Γ)`, so `when`, `branch`, `withSF`, `channel` and `hist1D` all work per object, reading that object's fields and the event's scalars:
+`each c values body` first computes the named `values` once per event. They are ordinary event expressions, so they can use `fold`; `forEachWith "jets" ("ht" ≔ … ⨾ done) body` makes `# "ht"` readable inside. A field of the object hides a value of the same name, and a value hides an event column. In the kernels the values are computed outside the loop and passed to `eachObj`. A variation that changes a value is treated as one that may change the cuts of the body (`selects`), which is safe but can redo a cutflow that would have stayed nominal.
+
+The body of `each` is an `Analysis` of the object's fields, the values and the event's scalars, so `when`, `branch`, `withSF`, `channel` and `hist1D` all work per object, reading that object's fields and the event's scalars:
 
 - The event's cuts and weight carry into the loop. A scale factor inside multiplies only that object's fills; it does not reweight the event. An event weight that is a product over objects is a `fold`.
 - A cut inside `each` counts objects, not events: its cutflow row adds up over the objects that reached it.
@@ -222,9 +224,12 @@ The body of `each` is an `Analysis (inner fs Γ)`, so `when`, `branch`, `withSF`
 
 In the kernels, `eachObj` takes both output tensors, the event index, the mask and the weight, and returns the tensors. It prints as an `scf.for` that carries both in `iter_args`. The model takes it to mean what the core program emits for the objects; `each-loops-correct` proves that running the lowered body over the objects, lane after lane, computes that, and `kernel-hist` and `kernel-cut` cover analyses with `each` as before. As for folds, the loop text around the body is only tested.
 
+`each` blocks cost more to compile than the rest. With the output tensors carried by the loop over events, one-shot bufferization in LLVM 23 took time exponential in the number of inner loops (2 s for 20, over 30 s for 32), and the batched jet kernel, with one per lane and variation universe, did not finish. The loop body is therefore a private function on the output buffers, called from the loop.
+
 Limits:
 
-- `each` does not nest, and its body cannot fold over a collection, so an event sum such as `HT` cannot appear in a per-object expression. It can still guard the whole block from outside. D5 needs bound objects for more.
+- `each` does not nest, and its body cannot fold over a collection. Event sums come in as values; a sum that depends on the object, such as isolation, needs bound objects (D5).
+- There is no division yet, so a jet's share of `HT` cannot be filled, only compared (`pt ≥ 0.3·HT`). Numbers are D4.
 - Every `each` is one loop per universe: loops are not merged across variations or between blocks, and a loop is printed even where the variation reaches nothing in it.
 - `deadBranchElim` cleans the body of an `each` but does not remove an empty one.
 

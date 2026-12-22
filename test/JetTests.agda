@@ -51,6 +51,10 @@ _ : summary (evalStream jetAnalysis (one 0))
     ∷ ("jet/pt" , nothing , q 60 , q 2)
     ∷ ("jet/hard" , nothing , q 60 , q 4)
     ∷ ("jet/pt" , nothing , q 30 , q 2)
+    ∷ ("rel/big" , nothing , q 60 , q 1)
+    ∷ ("rel/ht" , nothing , q 90 , q 1)
+    ∷ ("rel/big" , nothing , q 30 , q 1)
+    ∷ ("rel/ht" , nothing , q 90 , q 1)
     ∷ ("sel/ht" , just 1 , toℚ (dec 1125 1) , q 1)
     ∷ ("sel/njets" , just 1 , q 2 , q 1)
     ∷ ("sel/hard" , just 1 , q 60 , q 2)
@@ -65,6 +69,10 @@ _ : summary (evalStream jetAnalysis (one 0))
     ∷ ("jet/pt" , just 1 , q 75 , q 2)
     ∷ ("jet/hard" , just 1 , q 60 , q 4)
     ∷ ("jet/pt" , just 1 , toℚ (dec 375 1) , q 2)
+    -- With `ht` up at 112.5 the second jet, at 30, drops below 0.3 of it.
+    ∷ ("rel/big" , just 1 , q 60 , q 1)
+    ∷ ("rel/ht" , just 1 , toℚ (dec 1125 1) , q 1)
+    ∷ ("rel/ht" , just 1 , toℚ (dec 1125 1) , q 1)
     ∷ []
 _ = refl
 

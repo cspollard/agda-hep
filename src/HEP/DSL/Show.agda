@@ -51,9 +51,14 @@ showAlg = record
                  i ++ "hist " ++ s ++ " [" ++ show (nBins x) ++ ", "
                    ++ showDec (axLo x) ++ ", " ++ showDec (axHi x) ++ "] "
                    ++ showExpr e ++ "\n"
-  ; onEach   = λ c a i → block i ("each " ++ refName c) (a (deeper i))
+  ; onEach   = λ c es a i →
+                 block i ("each " ++ refName c ++ bound es) (a (deeper i))
   }
   where
+    bound : ∀ {Γ vs} → Exprs Γ vs → String
+    bound done = ""
+    bound es@(_ ≔ _ ⨾ _) = " with " ++ foldExprs showExprAlg es
+
     deeper : String → String
     deeper i = i ++ "  "
     block : String → String → String → String

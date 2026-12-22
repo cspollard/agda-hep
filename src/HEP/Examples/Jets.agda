@@ -113,6 +113,13 @@ jetAnalysis =
             ∥ when (ge (varied 1 (# "pt") (mul (# "pt") (lit (dec 125 2)))) (# "met"))
                 (withSF 2 (ite (# "btag") (litN 2) (litN 1))
                   (hist1D "hard" htAxis (# "pt")))))))
+  -- Event values inside the loop: `ht` is computed once per event, moves with
+  -- the variation, and each jet is compared with it.
+  ∥ channel "rel"
+      (forEachWith "jets" ("ht" ≔ ht ⨾ "tagged" ≔ anyTag ⨾ done)
+        ( when (andB (# "tagged") (ge (# "pt") (mul (lit (dec 3 1)) (# "ht"))))
+            (hist1D "big" htAxis (# "pt"))
+        ∥ hist1D "ht" htAxis (# "ht")))
 
 jetEvents : List (Event Jets)
 jetEvents =

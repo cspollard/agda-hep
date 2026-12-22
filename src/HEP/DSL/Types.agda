@@ -218,6 +218,24 @@ stepRow : ∀ {st it} → ORow st → ORow it → Row (vars (st ++ˡ it))
 stepRow {[]}    []      o = asRow o
 stepRow {_ ∷ _} (x ∷ s) o = x ∷ stepRow s o
 
+-- Values computed once per event, ahead of the event's columns: what the body
+-- of an `each` reads besides its object.
+bindRow : ∀ {vs Γ} → ORow vs → Row Γ → Row (vars vs ++ˡ Γ)
+bindRow {[]}    []      r = r
+bindRow {_ ∷ _} (x ∷ o) r = x ∷ bindRow o r
+
+-- Where a reference into the schema of such a body reads from: a field of the
+-- object, one of the bound values, or an event column (by name).
+innerCase : ∀ {X : Set} fs vs {Γ τ} → Ref (inner fs (vars vs ++ˡ Γ)) (val τ)
+          → (object : String → X) (bound : Ref (vars vs) (val τ) → X)
+            (event : String → X) → X
+innerCase []       []       r         object bound event = event (refName r)
+innerCase []       (_ ∷ vs) here      object bound event = bound here
+innerCase []       (_ ∷ vs) (there r) object bound event =
+  innerCase [] vs r object (λ b → bound (there b)) event
+innerCase ((n , _) ∷ fs) vs here      object bound event = object n
+innerCase (_ ∷ fs) vs       (there r) object bound event = innerCase fs vs r object bound event
+
 -- Does a reference into `inner fs Γ` read the object rather than the event?
 ofObject : ∀ fs {Γ c} → Ref (inner fs Γ) c → Bool
 ofObject []       _         = false

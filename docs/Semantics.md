@@ -15,7 +15,7 @@ The **reference evaluator is the specification.** `⟦ a ⟧ ctx` is the list of
 | `branch p a b` | `a` if `p` holds, otherwise `b` |
 | `withSF k w a` | `a`, with the weight multiplied by `w` |
 | `hist1D n x e` | one fill of `e` on axis `x` with the current weight, tagged with the active variation |
-| `each c a` | the fills of `a` for each object of `c` in turn, reading that object and the event's scalars |
+| `each c es a` | `es` is evaluated on the event; then the fills of `a` for each object of `c` in turn, reading that object, the values of `es` and the event's scalars |
 
 The one expression form that looks at the active variation is `varied v nominal shifted`: it is `shifted` when `v` is active and `nominal` otherwise. It can appear in any cut, weight or observable, including inside the items, start or step of a `fold` over a collection, where it shifts every object that reads it.
 

@@ -14,7 +14,8 @@ open import Data.String.Base using (String)
 open import Syntax.Ty using (Obj) renaming (_×_ to _×ₒ_)
 
 open import HEP.DSL.Types
-open import HEP.DSL.Analysis using (Expr)
+open import HEP.DSL.Analysis using (Expr; Exprs)
+open import Data.List.Base using () renaming (_++_ to _++ˡ_)
 open import HEP.DSL.Variations using (Universe)
 open import HEP.Backend.Plan
 open import HEP.Core.Program
@@ -82,7 +83,8 @@ putCut w p n k passes ctx =
 module _ {Γ : Schema} (w : Width) (p : Plan) (n : ℕ)
          (needed : (s : Summary) → Site s → Universe → Bool) {I : Obj}
          (lower : Universe → ∀ {τ} → Expr Γ τ → I ⇒ ValObj w τ)
-         (loop : ∀ {fs} → Ref Γ (objs fs) → Program (inner fs Γ)
+         (loop : ∀ {fs vs} → Ref Γ (objs fs) → Exprs Γ vs
+               → Program (inner fs (vars vs ++ˡ Γ))
                → KernelCtx w I → KernelFn p n I) where
 
   lowerIn : Program Γ → KernelCtx w I → KernelFn p n I
@@ -98,4 +100,4 @@ module _ {Γ : Schema} (w : Width) (p : Plan) (n : ℕ)
   lowerIn (put counts k c) ctx =
     if needed counts k (kUniverse ctx)
     then putCut w p n k (lower (kUniverse ctx) c) ctx else π₂
-  lowerIn (each c a) ctx = loop c a ctx
+  lowerIn (each c es a) ctx = loop c es a ctx

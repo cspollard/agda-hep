@@ -25,7 +25,7 @@ open import Data.String.Base using (String)
 
 open import HEP.DSL.Types
   using (Schema; Fields; BTy; num; bool; ⟦_⟧ᵀ; val; objs; inner; vars; Ref; Decimal; Axis;
-         Row; innerRow; zeroObj; lookupRow)
+         Row; innerRow; zeroObj; lookupRow; ORow; bindRow)
 open import HEP.DSL.Analysis
 
 -- Algebra over typed expressions: a carrier `F τ` for every value type.
@@ -85,7 +85,8 @@ record AnalysisAlg (R : Schema → Set) : Set where
     onBranch : ∀ {Γ} → Expr Γ bool → R Γ → R Γ → R Γ
     onSF     : ∀ {Γ} → ℕ → Expr Γ num → R Γ → R Γ
     onHist1D : ∀ {Γ} → String → Axis → Expr Γ num → R Γ
-    onEach   : ∀ {Γ fs} → Ref Γ (objs fs) → R (inner fs Γ) → R Γ
+    onEach   : ∀ {Γ fs vs} → Ref Γ (objs fs) → Exprs Γ vs
+             → R (inner fs (vars vs ++ˡ Γ)) → R Γ
 
 -- Catamorphism (fold) over `Analysis`.
 module _ {R : Schema → Set} (alg : AnalysisAlg R) where
@@ -99,7 +100,7 @@ module _ {R : Schema → Set} (alg : AnalysisAlg R) where
   foldAnalysis (branch c t f) = onBranch c (foldAnalysis t) (foldAnalysis f)
   foldAnalysis (withSF k w a) = onSF k w (foldAnalysis a)
   foldAnalysis (hist1D s x e) = onHist1D s x e
-  foldAnalysis (each c a)     = onEach c (foldAnalysis a)
+  foldAnalysis (each c es a)  = onEach c es (foldAnalysis a)
 
 -- A fold over an analysis that is told what each expression evaluated to. It
 -- also gets the expression itself, for labels: the syntax is the same under
@@ -116,13 +117,14 @@ record ValueAlg (S : Set) : Set where
     vBranch : ∀ {Γ} → Expr Γ bool → Bool → S → S → S
     vSF     : ∀ {Γ} → ℕ → Expr Γ num → ℚ → S → S
     vHist1D : ∀ {Γ} → String → Axis → Expr Γ num → ℚ → S
-    vEach   : ∀ {Γ fs} → Ref Γ (objs fs) → S → List S → S
+    vEach   : ∀ {Γ fs vs} → Ref Γ (objs fs) → Exprs Γ vs → S → List S → S
 
 -- The `AnalysisAlg` it becomes once we know how to evaluate expressions on a
 -- row. The row changes under `each`, so it is an argument.
 reading : ∀ {S} → ValueAlg S → (∀ {Γ τ} → Row Γ → Expr Γ τ → ⟦ τ ⟧ᵀ)
+        → (∀ {Γ vs} → Row Γ → Exprs Γ vs → ORow vs)
         → AnalysisAlg (λ Γ → Row Γ → S)
-reading φ value = record
+reading φ value values = record
   { onEmpty  = λ _ → vEmpty
   ; onPar    = λ a b r → vPar (a r) (b r)
   ; onChan   = λ s a r → vChan s (a r)
@@ -130,8 +132,9 @@ reading φ value = record
   ; onBranch = λ c t f r → vBranch c (value r c) (t r) (f r)
   ; onSF     = λ k w body r → vSF k w (value r w) (body r)
   ; onHist1D = λ n x e r → vHist1D n x e (value r e)
-  ; onEach   = λ {_} {fs} c body r →
-                 vEach c (body (innerRow {fs} zeroObj r))
-                         (map (λ o → body (innerRow {fs} o r)) (lookupRow r c))
+  ; onEach   = λ {_} {fs} c es body r →
+                 let r′ = bindRow (values r es) r
+                 in vEach c es (body (innerRow {fs} zeroObj r′))
+                          (map (λ o → body (innerRow {fs} o r′)) (lookupRow r c))
   }
   where open ValueAlg φ

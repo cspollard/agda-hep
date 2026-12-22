@@ -119,9 +119,11 @@ evalAlg = record
                    (evalIn ctx obs)
                    (ctxWeight ctx)
                  ∷ []
-  ; onEach   = λ {_} {fs} c body ctx →
-                 concatMap (λ o → body (mkCtx (innerRow {fs} o (ctxRow ctx)) (ctxPath ctx)
-                                              (ctxWeight ctx) (ctxVar ctx)))
+  ; onEach   = λ {_} {fs} c es body ctx →
+                 concatMap (λ o → body (mkCtx
+                              (innerRow {fs} o (bindRow (evalExprs (ctxVar ctx) (ctxRow ctx) es)
+                                                        (ctxRow ctx)))
+                              (ctxPath ctx) (ctxWeight ctx) (ctxVar ctx)))
                            (lookupRow (ctxRow ctx) c)
   }
 

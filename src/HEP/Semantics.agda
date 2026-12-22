@@ -29,6 +29,7 @@ open import Relation.Binary.PropositionalEquality
 
 open import HEP.Core.Algebra using (Algebra; algebra; cata)
 open import HEP.DSL.Types
+open import Data.List.Base using () renaming (_++_ to _++ˡ_)
 open import HEP.DSL.Analysis
 open import HEP.DSL.Algebra using (foldAnalysis)
 open import HEP.DSL.Variations using (Universe; universes; variations)
@@ -97,12 +98,15 @@ branch-cong {Γ} {a} {a′} {b} {b′} q p r =
 withSF-cong : ∀ k (w : Expr Γ num) → a ≋ b → withSF k w a ≋ withSF k w b
 withSF-cong k w p = mk≋ λ ctx → at p _
 
-each-cong : ∀ {fs} (c : Ref Γ (objs fs)) {a b : Analysis (inner fs Γ)}
-          → a ≋ b → each c a ≋ each c b
-each-cong {fs = fs} c {a} {b} p = mk≋ λ ctx → go ctx (lookupRow (ctxRow ctx) c)
+each-cong : ∀ {fs vs} (c : Ref Γ (objs fs)) (es : Exprs Γ vs)
+              {a b : Analysis (inner fs (vars vs ++ˡ Γ))}
+          → a ≋ b → each c es a ≋ each c es b
+each-cong {fs = fs} c es {a} {b} p = mk≋ λ ctx → go ctx (lookupRow (ctxRow ctx) c)
   where
     body : EvalCtx _ → ORow fs → EvalCtx (inner fs _)
-    body ctx o = mkCtx (innerRow {fs} o (ctxRow ctx)) (ctxPath ctx) (ctxWeight ctx) (ctxVar ctx)
+    body ctx o =
+      mkCtx (innerRow {fs} o (bindRow (evalExprs (ctxVar ctx) (ctxRow ctx) es) (ctxRow ctx)))
+            (ctxPath ctx) (ctxWeight ctx) (ctxVar ctx)
 
     go : ∀ ctx os → concatMap (λ o → ⟦ a ⟧ (body ctx o)) os
                       ↭ concatMap (λ o → ⟦ b ⟧ (body ctx o)) os

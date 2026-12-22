@@ -20,10 +20,11 @@ open import Relation.Binary.PropositionalEquality
   using (_≡_; refl; sym; trans; cong; cong₂)
 
 open import HEP.DSL.Types
-open import HEP.DSL.Analysis using (Expr)
+open import Data.List.Base using () renaming (_++_ to _++ˡ_)
+open import HEP.DSL.Analysis using (Expr; Exprs)
 open import HEP.DSL.Dependence using (sameHist)
 open import HEP.DSL.Variations using (Universe)
-open import HEP.Backend.Eval using (evalExpr; binOf)
+open import HEP.Backend.Eval using (evalExpr; evalExprs; binOf)
 open import HEP.Category.Fold using (BinMoments; mkMoments)
 open import HEP.Core.Reducer
 
@@ -65,7 +66,8 @@ data Program (Γ : Schema) : Set where
   guard : Expr Γ bool → Program Γ → Program Γ
   scale : Expr Γ num → Program Γ → Program Γ
   put   : (s : Summary) → Site s → Expr Γ (Arg s) → Program Γ
-  each  : ∀ {fs} → Ref Γ (objs fs) → Program (inner fs Γ) → Program Γ
+  each  : ∀ {fs vs} → Ref Γ (objs fs) → Exprs Γ vs
+        → Program (inner fs (vars vs ++ˡ Γ)) → Program Γ
 
 infixr 4 _&_
 
@@ -92,7 +94,8 @@ run u r w (scale v a) = run u r (w * evalExpr u r v) a
 run u r w (put s k e) =
   let x = evalExpr u r e
   in emission s k (index s k x) (Reducer.act (reducer s) w (entry s x)) ∷ []
-run u r w (each {fs} c a) = concatMap (λ o → run u (innerRow {fs} o r) w a) (lookupRow r c)
+run u r w (each {fs} c es a) =
+  concatMap (λ o → run u (innerRow {fs} o (bindRow (evalExprs u r es) r)) w a) (lookupRow r c)
 
 runStream : Universe → Program Γ → List (Event Γ) → List Emission
 runStream u p = concatMap (λ e → run u (row e) (weight e) p)
@@ -105,7 +108,7 @@ histSites (guard c a)           = histSites a
 histSites (scale v a)           = histSites a
 histSites (put moments site e)  = site ∷ []
 histSites (put counts k e)      = []
-histSites (each c a)            = histSites a
+histSites (each c es a)         = histSites a
 
 ------------------------------------------------------------------------
 -- Weights act on the output
@@ -130,14 +133,17 @@ run-scale u r v w (scale x a) =
 run-scale u r v w (put s k e) =
   cong (λ z → emission s k _ z ∷ [])
        (sym (Reducer.act-act (reducer s) v w _))
-run-scale u r v w (each {fs} c a) = over (lookupRow r c)
+run-scale u r v w (each {fs} c es a) = over (lookupRow r c)
   where
-    over : ∀ os → concatMap (λ o → run u (innerRow {fs} o r) (v * w) a) os
-                  ≡ map (scaleEmission v) (concatMap (λ o → run u (innerRow {fs} o r) w a) os)
+    at : ORow fs → Row (inner fs _)
+    at o = innerRow {fs} o (bindRow (evalExprs u r es) r)
+
+    over : ∀ os → concatMap (λ o → run u (at o) (v * w) a) os
+                  ≡ map (scaleEmission v) (concatMap (λ o → run u (at o) w a) os)
     over []       = refl
     over (o ∷ os) =
-      trans (cong₂ _++_ (run-scale u (innerRow {fs} o r) v w a) (over os))
-            (sym (map-++ (scaleEmission v) (run u (innerRow {fs} o r) w a) _))
+      trans (cong₂ _++_ (run-scale u (at o) v w a) (over os))
+            (sym (map-++ (scaleEmission v) (run u (at o) w a) _))
 
 ------------------------------------------------------------------------
 -- Reading outputs: each is a reduction over the emissions

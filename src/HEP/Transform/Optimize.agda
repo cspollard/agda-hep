@@ -197,7 +197,7 @@ deadBranchElim (when c a)     = mkWhen c (deadBranchElim a)
 deadBranchElim (branch c t f) = mkBranch c (deadBranchElim t) (deadBranchElim f)
 deadBranchElim (withSF k w a) = mkSF k w (deadBranchElim a)
 deadBranchElim (hist1D s x e) = hist1D s x (simp e)
-deadBranchElim (each c a)     = each c (deadBranchElim a)
+deadBranchElim (each c es a)  = each c es (deadBranchElim a)
 
 ------------------------------------------------------------------------
 -- 5. Machine-checked soundness of `deadBranchElim`
@@ -274,7 +274,7 @@ deadBranchElim-sound-ctx (withSF k w a) ctx =
 deadBranchElim-sound-ctx (hist1D s x e) ctx =
   cong (λ v → mkFill _ (ctxVar ctx) x v (ctxWeight ctx) ∷ [])
        (simp-sound e (ctxVar ctx) (ctxRow ctx))
-deadBranchElim-sound-ctx (each c a) ctx =
+deadBranchElim-sound-ctx (each c es a) ctx =
   concatMap-cong (λ o → deadBranchElim-sound-ctx a _) (lookupRow (ctxRow ctx) c)
 
 -- Top-level theorem: `deadBranchElim` preserves every event's fills, under any

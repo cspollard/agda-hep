@@ -124,6 +124,49 @@ lookup-innerBool ons obools nums bools ((n , num)  ∷ fs) Γ (there c) =
   lookup-innerBool ons obools nums bools fs Γ c
 
 ------------------------------------------------------------------------
+-- The body of an `each`
+------------------------------------------------------------------------
+
+-- The event row the columns hold. Collections are left empty: the body does
+-- not read them.
+eventRow : (nums : String → ℚ) (bools : String → Bool) → ∀ Γ → Row Γ
+eventRow nums bools []                        = []
+eventRow nums bools (column n (val num)  ∷ Γ) = nums n ∷ eventRow nums bools Γ
+eventRow nums bools (column n (val bool) ∷ Γ) = bools n ∷ eventRow nums bools Γ
+eventRow nums bools (column _ (objs _)   ∷ Γ) = [] ∷ eventRow nums bools Γ
+
+private
+  eventRow-num : ∀ nums bools Γ (c : Ref Γ (val num))
+               → nums (refName c) ≡ lookupRow (eventRow nums bools Γ) c
+  eventRow-num nums bools (column n (val num)  ∷ Γ) here      = refl
+  eventRow-num nums bools (column n (val num)  ∷ Γ) (there c) = eventRow-num nums bools Γ c
+  eventRow-num nums bools (column n (val bool) ∷ Γ) (there c) = eventRow-num nums bools Γ c
+  eventRow-num nums bools (column _ (objs _)   ∷ Γ) (there c) = eventRow-num nums bools Γ c
+
+  eventRow-bool : ∀ nums bools Γ (c : Ref Γ (val bool))
+                → bools (refName c) ≡ lookupRow (eventRow nums bools Γ) c
+  eventRow-bool nums bools (column n (val bool) ∷ Γ) here      = refl
+  eventRow-bool nums bools (column n (val bool) ∷ Γ) (there c) = eventRow-bool nums bools Γ c
+  eventRow-bool nums bools (column n (val num)  ∷ Γ) (there c) = eventRow-bool nums bools Γ c
+  eventRow-bool nums bools (column _ (objs _)   ∷ Γ) (there c) = eventRow-bool nums bools Γ c
+
+eventRow-agrees : ∀ nums bools Γ → Agrees nums bools (eventRow nums bools Γ)
+eventRow-agrees nums bools Γ = record
+  { agreeNum  = eventRow-num nums bools Γ
+  ; agreeBool = eventRow-bool nums bools Γ
+  }
+
+-- Only the scalar columns of the event matter to the body.
+innerRow-bound : ∀ {nums bools Γ vs} fs (o : ORow fs) (b : ORow vs) (r : Row Γ)
+               → Agrees nums bools r
+               → innerRow o (bindRow b r) ≡ innerRow o (bindRow b (eventRow nums bools Γ))
+innerRow-bound {nums} {bools} {Γ} []       [] []      r a =
+  trans (scalarRow-from Γ r a)
+        (sym (scalarRow-from Γ (eventRow nums bools Γ) (eventRow-agrees nums bools Γ)))
+innerRow-bound []       [] (x ∷ b) r a = cong (x ∷_) (innerRow-bound [] [] b r a)
+innerRow-bound (_ ∷ fs) (x ∷ o) b   r a = cong (x ∷_) (innerRow-bound fs o b r a)
+
+------------------------------------------------------------------------
 -- Flattening, and getting the lists back
 ------------------------------------------------------------------------
 

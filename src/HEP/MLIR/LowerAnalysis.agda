@@ -26,7 +26,7 @@ open import Syntax.Ty using (Obj; ‵_; _,_) renaming (_×_ to _×ₒ_)
 open import Codegen.Emit using (Names; module Emit)
 
 open import HEP.DSL.Types
-open import HEP.DSL.Analysis using (Expr; Analysis)
+open import HEP.DSL.Analysis using (Expr; Exprs; done; _≔_⨾_; Analysis)
 open import HEP.DSL.Variations using (Universe; universes)
 open import HEP.DSL.Dependence using (reaches; selects)
 open import HEP.Backend.Cutflow using (cutSites)
@@ -72,6 +72,11 @@ lowerExpr {Γ} w u = go
       gen (foldOver w (refName c) fs Γ (resolves u items) (resolves u start) (resolves u step)
              (resolve u result))
 
+-- A tuple of event values.
+lowerExprs : ∀ {Γ vs} (w : Width) → Universe → Exprs Γ vs → IDX ⇒ TupObjAt w vs
+lowerExprs w u done         = !
+lowerExprs w u (_ ≔ e ⨾ es) = ⟨ lowerExpr w u e , lowerExprs w u es ⟩
+
 -- A scalar expression as a function of the event index.
 emitExprMLIR : ∀ {Γ} → String → Expr Γ num → String
 emitExprMLIR name e = render (func name IDX F64 (lowerExpr one nothing e) ∷ [])
@@ -86,9 +91,10 @@ lowerProgram : ∀ {Γ} (w : Width) (p : Plan) (n : ℕ)
              → ((s : Summary) → Site s → Universe → Bool)
              → Program Γ → KernelCtx w IDX → KernelFn p n IDX
 lowerProgram {Γ} w p n needed =
-  lowerIn w p n needed (λ u → lowerExpr w u) λ {fs} c body ctx →
-    gen (eachObj w p n needed (KernelCtx.kUniverse ctx) (refName c) fs Γ body)
-      ∘ ⟨ π₂ , ⟨ π₁ , ⟨ KernelCtx.kMask ctx ∘ π₁ , KernelCtx.kWeight ctx ∘ π₁ ⟩ ⟩ ⟩
+  lowerIn w p n needed (λ u → lowerExpr w u) λ {fs} {vs} c es body ctx →
+    gen (eachObj w p n needed (KernelCtx.kUniverse ctx) (refName c) fs Γ vs body)
+      ∘ ⟨ π₂ , ⟨ π₁ , ⟨ KernelCtx.kMask ctx ∘ π₁ , ⟨ KernelCtx.kWeight ctx ∘ π₁
+          , lowerExprs w (KernelCtx.kUniverse ctx) es ∘ π₁ ⟩ ⟩ ⟩ ⟩
 
 ------------------------------------------------------------------------
 -- The kernel function
@@ -149,11 +155,35 @@ private
   columnArgs ((c ∶* fs) ∷ Γ) =
     "%off_" ++ c ++ ": memref<?xi64>, " ++ fieldArgs c fs ++ columnArgs Γ
 
+  -- The same arguments, by name only.
+  fieldNames : String → Fields → String
+  fieldNames c []             = ""
+  fieldNames c ((n , _) ∷ fs) = "%obj_" ++ c ++ "." ++ n ++ ", " ++ fieldNames c fs
+
+  columnNames : Schema → String
+  columnNames []              = ""
+  columnNames ((n ∶ _) ∷ Γ)   = "%col_" ++ n ++ ", " ++ columnNames Γ
+  columnNames ((c ∶* fs) ∷ Γ) = "%off_" ++ c ++ ", " ++ fieldNames c fs ++ columnNames Γ
+
+  columnTypes : Schema → String
+  columnTypes []              = ""
+  columnTypes ((_ ∶ τ) ∷ Γ)   = memrefTy τ ++ ", " ++ columnTypes Γ
+  columnTypes ((_ ∶* fs) ∷ Γ) = "memref<?xi64>, " ++ fieldTypes fs ++ columnTypes Γ
+    where
+      fieldTypes : Fields → String
+      fieldTypes []             = ""
+      fieldTypes ((_ , τ) ∷ gs) = memrefTy τ ++ ", " ++ fieldTypes gs
+
 -- `@name(columns…, %weight, %begin, %end, %hist, %cutflow)`: a single fused
 -- `scf.for` over indices `[begin, end)` that ADDS its fills into `%hist` and its
 -- counts into `%cutflow` (so results from different calls merge, and the caller
 -- zeroes both first; the two must not overlap). An index is an event for
 -- `w = one` and a chunk of `B` events for `w = batch B`.
+--
+-- The update is a private function, `@name_body`, that the loop calls and that
+-- writes the buffers in place. With the tensors carried by the loop instead,
+-- the inner loops of `each` make MLIR's one-shot bufferization take time
+-- exponential in their number.
 -- Column names must be valid MLIR identifiers.
 emitKernel : ∀ {Γ} → Width → String → Analysis Γ → String
 emitKernel {Γ} w name a =
@@ -166,21 +196,27 @@ emitKernel {Γ} w name a =
       input = ‵ "%i" , (‵ "%h" , ‵ "%cf")
   in case printBlockWith "%v" (cseC (emit (updateOf w a))) (ext ε input) 0 of λ where
        (body , (‵ hres , ‵ cres)) → unlines
-         ( ("func.func @" ++ name ++ "(" ++ columnArgs Γ
-              ++ "%weight: memref<?xf64>, %begin: index, %end: index, %hist: " ++ mr
-              ++ ", %cutflow: " ++ cmr ++ ") attributes {llvm.emit_c_interface} {")
-         ∷ "  %step = arith.constant 1 : index"
-         ∷ ("  %init = bufferization.to_tensor %hist restrict writable : " ++ mr ++ " to " ++ ty)
-         ∷ ("  %cinit = bufferization.to_tensor %cutflow restrict writable : " ++ cmr ++ " to " ++ cty)
-         ∷ ("  %out:2 = scf.for %i = %begin to %end step %step iter_args(%h = %init, %cf = %cinit) -> ("
-              ++ ty ++ ", " ++ cty ++ ") {")
-         ∷ mapˡ (λ l → "    " ++ l) body
-           ++ˡ ("    scf.yield " ++ hres ++ ", " ++ cres ++ " : " ++ ty ++ ", " ++ cty)
+         ( ("func.func private @" ++ name ++ "_body(" ++ columnArgs Γ
+              ++ "%weight: memref<?xf64>, %i: index, %hist: " ++ mr
+              ++ ", %cutflow: " ++ cmr ++ ") {")
+         ∷ ("  %h = bufferization.to_tensor %hist restrict writable : " ++ mr ++ " to " ++ ty)
+         ∷ ("  %cf = bufferization.to_tensor %cutflow restrict writable : " ++ cmr ++ " to " ++ cty)
+         ∷ mapˡ (λ l → "  " ++ l) body
+           ++ˡ ("  bufferization.materialize_in_destination " ++ hres
+                  ++ " in restrict writable %hist : (" ++ ty ++ ", " ++ mr ++ ") -> ()")
+             ∷ ("  bufferization.materialize_in_destination " ++ cres
+                  ++ " in restrict writable %cutflow : (" ++ cty ++ ", " ++ cmr ++ ") -> ()")
+             ∷ "  return"
+             ∷ "}"
+             ∷ ("func.func @" ++ name ++ "(" ++ columnArgs Γ
+                  ++ "%weight: memref<?xf64>, %begin: index, %end: index, %hist: " ++ mr
+                  ++ ", %cutflow: " ++ cmr ++ ") attributes {llvm.emit_c_interface} {")
+             ∷ "  %step = arith.constant 1 : index"
+             ∷ "  scf.for %i = %begin to %end step %step {"
+             ∷ ("    func.call @" ++ name ++ "_body(" ++ columnNames Γ
+                  ++ "%weight, %i, %hist, %cutflow) : (" ++ columnTypes Γ
+                  ++ "memref<?xf64>, index, " ++ mr ++ ", " ++ cmr ++ ") -> ()")
              ∷ "  }"
-             ∷ ("  bufferization.materialize_in_destination %out#0 in restrict writable %hist : ("
-                  ++ ty ++ ", " ++ mr ++ ") -> ()")
-             ∷ ("  bufferization.materialize_in_destination %out#1 in restrict writable %cutflow : ("
-                  ++ cty ++ ", " ++ cmr ++ ") -> ()")
              ∷ "  return"
              ∷ "}"
              ∷ [] )

@@ -34,6 +34,7 @@ make rt-test             # compile kernels with LLVM/MLIR 23 and compare with Ev
 - MLIR text: a scalar boolean constant is `arith.constant true` with no type. Batched values print as `vector<Bxt>` although their `agda-mlir` object type says `tensor`.
 - Kernels are printed by `emitKernel` using `agda-mlir`'s block printer and CSE, not `Codegen.Prog`, which cannot take function arguments.
 - `runtime/test_kernel.c` and `exe/Emit.agda` hard-code the columns of `HEP.Examples.Toy` and `HEP.Examples.Jets`; a new column or schema needs both (in C, a wrapper macro per schema).
+- Do not carry the output tensors through the loop over events: with `each` loops inside, one-shot bufferization takes exponential time. `emitKernel` puts the body in a private function on the buffers.
 - Type-checking does not validate emitted MLIR. Run `make rt-test` after any change under `HEP/MLIR`.
 - A new `ΣHEP` operation needs a case in `HEP.MLIR.Model`, and a change to the lowering a matching change to `HEP.MLIR.Correct`.
 - Proofs about `sem (lowerProgram …)` or rationals can exhaust the heap when an implicit argument is left to unification: give summands and predicates explicitly, and use helper lemmas instead of `with` or `rewrite` on large goals. Evaluating the model on concrete events inside Agda does not fit in 6 GB.

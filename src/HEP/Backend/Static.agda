@@ -120,7 +120,7 @@ staticAlg = record
   ; onBranch = λ _ t f → mergeBranch t f
   ; onSF     = λ k _ r → addSF k r
   ; onHist1D = λ name x _ → mkReport ((name , x) ∷ []) [] [] false false
-  ; onEach   = λ _ r → r
+  ; onEach   = λ _ _ r → r
   }
 
 -- The histograms of a program, one per path.
@@ -131,7 +131,7 @@ programHists (guard c a)          = programHists a
 programHists (scale v a)          = programHists a
 programHists (put moments site e) = site ∷ []
 programHists (put counts k e)     = []
-programHists (each c a)           = programHists a
+programHists (each c es a)        = programHists a
 
 -- `staticAlg` leaves `varIds` empty; they come from `variations`, the same
 -- function that decides which universes the reference evaluator runs.

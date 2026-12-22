@@ -30,7 +30,7 @@ elaborateAt p n (branch c t f) =
   & guard (notB c) (elaborateAt p (suc n + length (cutSites p t)) f)
 elaborateAt p n (withSF k w a) = scale w (elaborateAt p n a)
 elaborateAt p n (hist1D h x e) = put moments (joinPath p h , x) e
-elaborateAt p n (each c a)     = each c (elaborateAt p n a)
+elaborateAt p n (each c es a)  = each c es (elaborateAt p n a)
 
 elaborate : ∀ {Γ} → Analysis Γ → Program Γ
 elaborate = elaborateAt "" 0

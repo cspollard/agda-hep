@@ -88,16 +88,26 @@ data Analysis (Γ : Schema) : Set where
   -- Leaf reduction: 1D histogram fill (name, axis, observable).
   hist1D   : String → Axis → Expr Γ num → Analysis Γ
   -- Run the body once per object of a collection. It is an ordinary analysis,
-  -- reading the object's fields and the event's scalars, so cuts, scale
-  -- factors and histograms work per object. It cannot nest.
-  each     : ∀ {fs} → Ref Γ (objs fs) → Analysis (inner fs Γ) → Analysis Γ
+  -- so cuts, scale factors and histograms work per object. It reads the
+  -- object's fields, the event's scalars, and the named values, which are
+  -- computed once per event (and so can use folds). It cannot nest.
+  each     : ∀ {fs vs} → Ref Γ (objs fs) → Exprs Γ vs
+           → Analysis (inner fs (vars vs ++ˡ Γ)) → Analysis Γ
 
 infixr 4 _∥_
 
--- `each` by name: `forEach "jets" (hist1D "pt" axis (# "pt"))`.
+-- `each` by name: `forEach "jets" (hist1D "pt" axis (# "pt"))`, or, to read
+-- event values inside, `forEachWith "jets" ("ht" ≔ … ⨾ done) (…)`.
+forEachWith : ∀ {Γ vs} (name : String) {p : T (is-just (findColl name Γ))}
+              (values : Exprs Γ vs)
+            → Analysis (inner (proj₁ (fromIsJust (findColl name Γ) p)) (vars vs ++ˡ Γ))
+            → Analysis Γ
+forEachWith {Γ} name {p} values body =
+  each (proj₂ (fromIsJust (findColl name Γ) p)) values body
+
 forEach : ∀ {Γ} (name : String) {p : T (is-just (findColl name Γ))}
         → Analysis (inner (proj₁ (fromIsJust (findColl name Γ) p)) Γ) → Analysis Γ
-forEach {Γ} name {p} body = each (proj₂ (fromIsJust (findColl name Γ) p)) body
+forEach name {p} body = forEachWith name {p} done body
 
 -- Convenience combinator matching `channelsWithLabels` in haskell-atlas.
 channelWithCut : ∀ {Γ} → String → Expr Γ bool → Analysis Γ → Analysis Γ

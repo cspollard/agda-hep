@@ -28,11 +28,12 @@ open import Relation.Nullary.Decidable.Core using (does)
 open import Syntax.Ty using (Scalar; i1; f64; index; Ty; scalar; tensor; Obj)
 open import HEP.DSL.Types
   using (toℚ; num; bool; val; Schema; Row; inner; vars; ⟦_⟧ᵀ; asRow; stepRow; [];
-         Axis; mkAxis; Fields)
+         Axis; mkAxis; Fields; ORow; _∷_; innerRow; bindRow)
 open import HEP.DSL.Analysis using (Expr; Exprs)
 open import HEP.Core.Algebra using (algebra; cata)
 open import HEP.Backend.Eval using (binOf; evalExpr; evalExprs)
-open import HEP.Core.Ragged using (range; innerFrom)
+open import HEP.Core.Ragged using (range; innerFrom; objectAt; eventRow)
+open import Level using (lift)
 open import HEP.Category.Fold using (BinMoments; mkMoments; sumw; sumw2; sumwx)
 open import HEP.Core.Reducer
   using (Counts; nPass; nFail; wPass; wFail; module Reduce; sumℚ)
@@ -223,17 +224,43 @@ module _ {p : Plan} {n : ℕ} (needed : (s : Summary) → Site s → Universe �
 -- Per-object programs
 ------------------------------------------------------------------------
 
+-- Lane `l` of a value, as the value of one lane, and lanes of a tuple.
+extract : ∀ w τ → ⟦ ValObj w τ ⟧ₒ → Fin (lanes w) → ⟦ ValObj one τ ⟧ₒ
+extract w num  x l = numAt w x l
+extract w bool x l = maskAt w x l
+
+extractTup : ∀ w vs → ⟦ TupObjAt w vs ⟧ₒ → Fin (lanes w) → ⟦ TupObj vs ⟧ₒ
+extractTup w []             x        l = lift tt
+extractTup w ((_ , τ) ∷ vs) (x , xs) l = extract w τ x l , extractTup w vs xs l
+
+asVal : ∀ τ → ⟦ ValObj one τ ⟧ₒ → ⟦ τ ⟧ᵀ
+asVal num  x = x
+asVal bool x = x
+
+tupVal : ∀ fs → ⟦ TupObj fs ⟧ₒ → ORow fs
+tupVal []             _        = []
+tupVal ((_ , τ) ∷ fs) (x , xs) = asVal τ x ∷ tupVal fs xs
+
+-- What the body of an `each` reads for object `j` of event `i`, given the
+-- values computed for the event.
+eachRow : Env → String → ∀ fs Γ {vs} → ORow vs → ℕ → ℕ → Row (inner fs (vars vs ++ˡ Γ))
+eachRow env c fs Γ b i j =
+  innerRow (objectAt fs (Env.objNum env c) (Env.objBool env c) j)
+    (bindRow b (eventRow (λ x → Env.numCol env x i) (λ x → Env.boolCol env x i) Γ))
+
 -- What an `eachObj` adds at one cell: what its body emits for every object of
 -- every lane whose event got this far.
 eachAdds : Env → ∀ w (p : Plan) (n : ℕ) → ((s : Summary) → Site s → Universe → Bool)
-         → Universe → String → ∀ fs Γ → Program (inner fs Γ)
-         → ℕ → V (maskTy w) → V (numTy w) → Cell p n → ℚ
-eachAdds env w p n needed u c fs Γ body i m x cell =
+         → Universe → String → ∀ fs Γ vs → Program (inner fs (vars vs ++ˡ Γ))
+         → ℕ → V (maskTy w) → V (numTy w) → ⟦ TupObjAt w vs ⟧ₒ → Cell p n → ℚ
+eachAdds env w p n needed u c fs Γ vs body i m x b cell =
   Sum.reduce
     (λ l → if maskAt w m l
            then Sum.reduce
                   (λ j → total needed u cell
-                           (run u (bodyRow env c fs Γ (eventAt w i l) j) (numAt w x l) body))
+                           (run u (eachRow env c fs Γ (tupVal vs (extractTup w vs b l))
+                                       (eventAt w i l) j)
+                                (numAt w x l) body))
                   (objectsOf env c (eventAt w i l))
            else 0ℚ)
     (allFin (lanes w))
@@ -265,9 +292,9 @@ gens env (loadObjNum c f)  j         = Env.objNum env c f j
 gens env (loadObjMask c f) j         = Env.objBool env c f j
 gens env (foldOver w c fs Γ {τ = τ} items start step result) i =
   vals w τ (λ l → foldAt env c fs Γ items start step result (eventAt w i l))
-gens env (eachObj w p n needed u c fs Γ body) ((h , ct) , i , m , x) =
-    (λ ix → h ix + eachAdds env w p n needed u c fs Γ body i m x (histCell ix))
-  , (λ ix → ct ix + eachAdds env w p n needed u c fs Γ body i m x (cutCell ix))
+gens env (eachObj w p n needed u c fs Γ vs body) ((h , ct) , i , m , x , b) =
+    (λ ix → h ix + eachAdds env w p n needed u c fs Γ vs body i m x b (histCell ix))
+  , (λ ix → ct ix + eachAdds env w p n needed u c fs Γ vs body i m x b (cutCell ix))
 gens env (binIndex x)    v           = binOf x v
 gens env (histAccum nv nh nb) (t , v , h , b , m , w , x) =
   addTensor t (fillDelta v h b m w x)
