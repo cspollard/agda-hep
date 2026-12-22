@@ -354,7 +354,7 @@ These are in `HEP.Semantics.Counters`, with `fillsOnceAt-once` in `PerEvent` and
 5. **Readings.** State what a reading of `N` must satisfy, and show that `via`, `each` and the map from simulation to data respect it. Only the case of weights is proved (`split-bag`).
 6. **Counted `select`.** Cuts on objects are counted too. Give the counted form of `select` and show that it fuses.
 7. **The grade.** Define "slot used once" for `⨾`, `∥`, `select` and `each`, and prove what it guarantees, as `HEP.Backend.CheckProofs` does today. If effects appear in types (item 3), it is the same mechanism.
-8. **Syntax.** `𝔼` with lists, records and options, and a meaning that takes syntactic composition to composition. Composition must bind, never substitute into a fold body.
+8. **Syntax.** `𝔼` with lists, records and options, and a meaning that takes syntactic composition to composition. Composition must bind, never substitute into a fold body. §9 does this for scalar columns.
 9. **When law 10 applies.** Done (§7), and the kernels use it. `HEP.Backend.FillsOnce` asks, per histogram, that no `each` fills it and that any two leaves that do are under syntactically complementary cuts, `c` and `notB c`. It is sound and not complete: it refuses cuts that exclude each other in other ways, and two fills that can never share a bin.
 
 **To find out**, by experiment:
@@ -365,4 +365,90 @@ These are in `HEP.Semantics.Counters`, with `fillsOnceAt-once` in `PerEvent` and
 
 11. **What identifies a cutflow row?** Today its position, since names can repeat. Recommended: the channel path and a name, with repeats refused or numbered. Then `∥` is commutative for cutflows too, and results can be merged by key.
 
-The specification of `Σw²`, its proofs and the kernels are changed, and `Step` holds only plain steps. Next: arrows between schemas and `let`; then collections as values and `select`. These are steps 3 and 4 of [`roadmap.md`](roadmap.md), and merging bins and keeping covariances are in its step 5.
+The specification of `Σw²`, its proofs and the kernels are changed, and `Step` holds only plain steps. Next: arrows between schemas and `let` (§9); then collections as values and `select`. These are steps 3 and 4 of [`roadmap.md`](roadmap.md), and merging bins and keeping covariances are in its step 5.
+
+## 9. Arrows between schemas
+
+The design of step 3 of the [roadmap](roadmap.md). Nothing in this section is built yet.
+
+### 9.1 What an arrow is
+
+A schema is a list of typed columns, and `Row Γ` is their product. So a pure arrow `Γ ⇒ Δ` says, for each column of `Δ`, how to get it from `Γ`:
+
+```
+data _⇒_ (Γ : Schema) : Schema → Set
+  []                                                    : Γ ⇒ []
+  a scalar  n : τ      from  Expr Γ τ         and Γ ⇒ Δ : Γ ⇒ (n ∶ τ ∷ Δ)
+  a collection n : fs  from  Ref Γ (objs fs)  and Γ ⇒ Δ : Γ ⇒ (n ∶* fs ∷ Δ)
+
+⟦ f ⟧ : Universe → Row Γ → Row Δ
+```
+
+It means a function on rows, one per universe because an expression may contain `varied`. Projection, renaming, calibration and `let` are all arrows:
+
+| | The arrow |
+|---|---|
+| identity, projection | each column is itself; leave out the others |
+| renaming | each column is a reference to another |
+| calibration | `"pt"` is `mul (# "pt") (# "scale")`, the rest are themselves |
+| `let x = e` | one more column, `x` from `e` |
+
+A collection is only passed on, whole. No expression has a collection as its value, so calibrating every jet is step 4.
+
+**Being generic in the schema adds nothing.** An analysis for every `Γ` with an arrow to `Δ`, natural in `Γ`, is an analysis on `Δ` (Yoneda). So write an analysis on the smallest schema it needs and move it with `via`. It stays syntax that can be inspected, which an Agda function of `Γ` is not. This is argued, not proved.
+
+### 9.2 Arrows compose as steps, not as arrows
+
+`g : Δ ⇒ Θ` after `f : Γ ⇒ Δ` is a function on rows, but it need not be one arrow `Γ ⇒ Θ`. If `f` computes `HT` by a fold over jets, and `g` counts the jets above `HT / 2`, then `g` reads `HT` inside a fold. Expressions have no `let`, and there are no collections inside a fold, so `HT` cannot be substituted there.
+
+So an arrow is one **generator** of `Step`, `arr f`, beside `keep` and `weigh`. The composite is the sequence `arr f ⨾ arr g`, whose meaning is `⟦ g ⟧ u ∘ ⟦ f ⟧ u`. Law 1 still holds of the syntax. Two sequences of arrows are the same arrow when they have the same meaning.
+
+### 9.3 Every arrow is a binding and a renaming
+
+A **renaming** `ρ` from `Δ` to `Γ` gives a reference into `Γ` for each column of `Δ`, scalar or collection. It acts on expressions and analyses by replacing references, including inside `fold` and `each`, and copies nothing. It needs no new constructor.
+
+A **binding** is a new constructor of `Analysis` and of the core:
+
+```
+bind : Exprs Γ vs → Analysis (vars vs ++ Γ) → Analysis Γ
+```
+
+It computes the values `vs` once and puts them in front of the columns. The action of an arrow is then derived. With `vs` the scalar columns of `Δ`, and `ρ` sending those to the bound values and each collection to its source in `Γ`:
+
+```
+via (arr f ∙ k) a  =  bind (scalars of f) (rename ρ (via k a))
+```
+
+`each r es a` already binds: it is `bind es` around an `each` with no values, since the schemas of the two bodies are the same. Removing the values from `each` is a later clean-up.
+
+**Why not substitute.** §9.2 shows that substitution is not always possible. Where it is, it copies the expression to every use. Binding always works, and keeps a computed value computed once.
+
+### 9.4 What must be proved
+
+1. **Renaming.** If `ρ` relates two rows, meaning that it reads from one what the other holds, then an expression and its renaming have the same value on them. So do the fills of an analysis and its renaming, and its cutflow counts, row by row. Relating rows column by column avoids function extensionality.
+2. **Transport**, the main theorem. The fills of `via (arr f) a` on a row are those of `a` on `⟦ f ⟧ u` of the row, in the same order; and the same for the cutflow counts and `binState`.
+3. **Laws 1, 2 and 5** of §4, extended to `arr`.
+4. **Law 3, restated.** `via-comm` says that any two steps `Γ → Γ` commute. That is false once `arr` is a step: scaling `pt` and cutting on `pt` do not commute. It keeps its proof for steps made of cuts and weights. For arrows: `arr f ⨾ where c` and `where c′ ⨾ arr f` have the same fills if `c′` on a row has the value of `c` on the row after `f`. The hypothesis is on values, so no substitution is needed to state it. The same holds for weights.
+5. **The kernel.** `kernel-bin` and its companions, for every analysis with `bind`.
+
+**Names.** The cutflow prints each cut (`showExpr`), so the printed name of a cut changes if a column it mentions is renamed. The counts and the order of the rows do not. State the cutflow theorems on counts (`rows`), and on whole entries only when names are kept. Under `via (arr f)` scalars keep their names in `Δ`, so only collections are affected. §8 item 11 will settle what identifies a row.
+
+### 9.5 The kernel
+
+The proposal, to be tried on a small case before the proofs are changed.
+
+- **Plain expressions.** The lowering carries, for each scalar in scope, a term: a load for an input column, and the lowered expression for a bound one. `bind` then emits nothing itself, and CSE shares the value. Record what is in scope as a chain of `bind`s starting at the input schema, not as one concatenated schema, so that nested bindings need no associativity of `++`.
+- **Loops.** `foldOver` and `eachObj` print loops that read event columns by name. A bound value has no input buffer, and may have the same name as one: a calibrated `pt` hides the input `pt`. So bound values must be passed in as operands and told apart by position. `eachObj` does this for its own values (`innerCase`). `foldOver` has no such operand yet.
+- **Checks.** Column names are checked for the input schema only. A bound name never becomes an MLIR name.
+- **Variations.** Whether a variation reaches a histogram is decided from the syntax. The simple rule, that every bound value counts as used, is sound. But with a calibrated column bound at the root it says that its variation reaches everything, and the kernel fills slots it could have copied. A better rule follows which bound values are read. Measure before choosing.
+
+### 9.6 Order of work
+
+| Stage | Deliverable | Touches |
+|---|---|---|
+| 3a | Renamings with their action and theorems (§9.4, item 1); `Γ ⇒ Δ` and its meaning | new modules only |
+| 3b | `bind` in `Analysis` and the core, with its meaning in every evaluator; `arr` in `Step`; items 2 to 4 | the DSL, `HEP.Core`, `HEP.Semantics`, the bridge |
+| 3c | The lowering of `bind`, its proof (item 5), and an analysis with a calibrated column in `rt-test` | `HEP.MLIR`, `runtime`, `exe` |
+| 3d | The better rule for variations, if it is worth it; `each` without values; renaming or dropping the fields of a collection | as needed |
+
+3a can be merged alone. An analysis can then be moved to another schema by renaming, and compiled, with no change to the core. `make check` needs 3b and 3c together, because the lowering is a function of every core program: a new constructor without a case does not type-check.
