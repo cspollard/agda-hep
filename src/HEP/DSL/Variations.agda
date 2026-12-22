@@ -51,7 +51,7 @@ exprVars = foldExpr exprVarsAlg
 exprsVars : ∀ {Γ fs} → Exprs Γ fs → List ℕ
 exprsVars = foldExprs exprVarsAlg
 
-variationsAlg : ∀ {Γ} → AnalysisAlg Γ (List ℕ)
+variationsAlg : AnalysisAlg (λ _ → List ℕ)
 variationsAlg = record
   { onEmpty  = []
   ; onPar    = unionℕ
@@ -60,6 +60,7 @@ variationsAlg = record
   ; onBranch = λ c t f → unionℕ (exprVars c) (unionℕ t f)
   ; onSF     = λ _ w vs → unionℕ (exprVars w) vs
   ; onHist1D = λ _ _ e → exprVars e
+  ; onEach   = λ _ vs → vs
   }
 
 variations : ∀ {Γ} → Analysis Γ → List ℕ

@@ -20,7 +20,7 @@ import Data.Nat.Base as ℕ
 open ℕ using (ℕ)
 open import Data.Nat.Properties as ℕP using (m^n≢0)
 open import Data.Nat.Show using (show)
-open import Data.Rational.Base using (ℚ; _/_; -_)
+open import Data.Rational.Base using (ℚ; 0ℚ; _/_; -_)
 import Data.Rational.Properties as ℚP
 open import Data.String.Base using (String; _++_; fromList; toList) renaming (length to lengthₛ)
 import Data.String.Properties as StrP
@@ -188,6 +188,12 @@ scalarRow : ∀ Γ → Row Γ → Row (scalars Γ)
 scalarRow []                      []       = []
 scalarRow (column n (val τ) ∷ Γ)  (x ∷ r)  = x ∷ scalarRow Γ r
 scalarRow (column _ (objs _) ∷ Γ) (_ ∷ r)  = scalarRow Γ r
+
+-- An object to stand in where only the shape of a result matters.
+zeroObj : ∀ {fs} → ORow fs
+zeroObj {[]}             = []
+zeroObj {(_ , num)  ∷ _} = 0ℚ ∷ zeroObj
+zeroObj {(_ , bool) ∷ _} = false ∷ zeroObj
 
 innerRow : ∀ {fs Γ} → ORow fs → Row Γ → Row (inner fs Γ)
 innerRow {[]}           {Γ} []      r = scalarRow Γ r

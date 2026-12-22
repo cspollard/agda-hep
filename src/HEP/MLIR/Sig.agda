@@ -43,6 +43,9 @@ open import HEP.DSL.Types
   using (Decimal; mkDec; natD; showDec; toℚ; Axis; mkAxis; Schema; Fields; inner; vars;
          BTy; num; bool; val; _≟ˢ_; _≟ᶠˢ_; _≟ᵇᵗ_)
 open import HEP.DSL.Analysis using (Expr; Exprs)
+open import HEP.DSL.Variations using (Universe)
+open import HEP.Backend.Plan using (Plan; nVarSlots; nHistSlots; nBinSlots)
+open import HEP.Core.Program using (Summary; Site; Program)
 open import HEP.DSL.Equality using (_≟ᴱ_; _≟ᴱˢ_; _≟ᵗ_)
 
 
@@ -119,6 +122,17 @@ cutShapeStr : ℕ → ℕ → String
 cutShapeStr nVars nCuts =
   "tensor<" ++ show nVars ++ "x" ++ show nCuts ++ "x4xf64>"
 
+-- The histogram tensor of a plan, and the cutflow tensor with `n` rows.
+HistObj : Plan → Obj
+HistObj p = HistTensor (nVarSlots p) (nHistSlots p) (nBinSlots p)
+
+CutObj : Plan → ℕ → Obj
+CutObj p n = CutTensor (nVarSlots p) n
+
+-- Everything a kernel accumulates: the product of its outputs.
+OutObj : Plan → ℕ → Obj
+OutObj p n = HistObj p × CutObj p n
+
 -- Open signature of HEP primitive operations in `agda-mlir`.
 data ΣHEP : Sig where
   -- Constants (splatted across a batch)
@@ -147,6 +161,14 @@ data ΣHEP : Sig where
               → Exprs (inner fs Γ) it → Exprs [] st
               → Exprs (vars (st ++ˡ it)) st → Expr (vars st) τ
               → ΣHEP IDX (ValObj w τ)
+  -- A program run once per object of a collection, by a loop, adding into
+  -- both outputs. It gets the event (or chunk) index and, per lane, whether
+  -- the event reached this point and its weight there. The body is lowered
+  -- when it is printed, for one universe.
+  eachObj     : (w : Width) (p : Plan) (n : ℕ)
+                (needed : (s : Summary) → Site s → Universe → Bool) (u : Universe)
+              → String → (fs : Fields) (Γ : Schema) → Program (inner fs Γ)
+              → ΣHEP (OutObj p n × (IDX × (MaskObj w × NumObj w))) (OutObj p n)
   -- Binning and histogram accumulation
   binIndex    : Axis → ΣHEP F64 IDX                      -- observable
   histAccum   : (nVars nHists nBins : ℕ)
@@ -349,48 +371,58 @@ LoopPrinter = (w : Width) → String → (fs : Fields) (Γ : Schema)
             → Exprs (vars (st ++ˡ it)) st → Expr (vars st) τ
             → (r i : String) → List String
 
+-- Prints the loop of one `eachObj`, given the names of its inputs and results.
+EachPrinter : Set
+EachPrinter = (w : Width) (p : Plan) (n : ℕ)
+              (needed : (s : Summary) → Site s → Universe → Bool) (u : Universe)
+            → String → (fs : Fields) (Γ : Schema) → Program (inner fs Γ)
+            → (h cf i mask wgt hr cr : String) → List String
+
 -- Real MLIR dialect printer plugged into `agda-mlir`'s `Codegen.Emit`.
-printWith : LoopPrinter → PrintGen ΣHEP
-printWith loop (constF w d)    _ (‵ r) =
+printWith : LoopPrinter → EachPrinter → PrintGen ΣHEP
+printWith loop each (constF w d)    _ (‵ r) =
   (r ++ " = arith.constant " ++ splat w (showDec d) ++ " : " ++ numStr w) ∷ []
-printWith loop (constB w b)    _ (‵ r) = (r ++ " = " ++ boolConst w b) ∷ []
-printWith loop (constIdx n)    _ (‵ r) =
+printWith loop each (constB w b)    _ (‵ r) = (r ++ " = " ++ boolConst w b) ∷ []
+printWith loop each (constIdx n)    _ (‵ r) =
   (r ++ " = arith.constant " ++ show n ++ " : index") ∷ []
-printWith loop (addF w)   (‵ a , ‵ b) (‵ r) = binary r "arith.addf" a b (numStr w) ∷ []
-printWith loop (subF w)   (‵ a , ‵ b) (‵ r) = binary r "arith.subf" a b (numStr w) ∷ []
-printWith loop (mulF w)   (‵ a , ‵ b) (‵ r) = binary r "arith.mulf" a b (numStr w) ∷ []
-printWith loop (cmpGeF w) (‵ a , ‵ b) (‵ r) = binary r "arith.cmpf oge," a b (numStr w) ∷ []
-printWith loop (cmpEqF w) (‵ a , ‵ b) (‵ r) = binary r "arith.cmpf oeq," a b (numStr w) ∷ []
-printWith loop (andI w)   (‵ a , ‵ b) (‵ r) = binary r "arith.andi" a b (maskStr w) ∷ []
-printWith loop (orI w)    (‵ a , ‵ b) (‵ r) = binary r "arith.ori" a b (maskStr w) ∷ []
-printWith loop (notI w)   (‵ a) (‵ r) =
+printWith loop each (addF w)   (‵ a , ‵ b) (‵ r) = binary r "arith.addf" a b (numStr w) ∷ []
+printWith loop each (subF w)   (‵ a , ‵ b) (‵ r) = binary r "arith.subf" a b (numStr w) ∷ []
+printWith loop each (mulF w)   (‵ a , ‵ b) (‵ r) = binary r "arith.mulf" a b (numStr w) ∷ []
+printWith loop each (cmpGeF w) (‵ a , ‵ b) (‵ r) = binary r "arith.cmpf oge," a b (numStr w) ∷ []
+printWith loop each (cmpEqF w) (‵ a , ‵ b) (‵ r) = binary r "arith.cmpf oeq," a b (numStr w) ∷ []
+printWith loop each (andI w)   (‵ a , ‵ b) (‵ r) = binary r "arith.andi" a b (maskStr w) ∷ []
+printWith loop each (orI w)    (‵ a , ‵ b) (‵ r) = binary r "arith.ori" a b (maskStr w) ∷ []
+printWith loop each (notI w)   (‵ a) (‵ r) =
   -- `xor` with an all-true constant, declared next to its only use.
   (r ++ "_t = " ++ boolConst w true)
   ∷ binary r "arith.xori" a (r ++ "_t") (maskStr w) ∷ []
-printWith loop (selectF w) (‵ c , ‵ t , ‵ f) (‵ r) =
+printWith loop each (selectF w) (‵ c , ‵ t , ‵ f) (‵ r) =
   (r ++ " = arith.select " ++ c ++ ", " ++ t ++ ", " ++ f ++ " : " ++ selectTy w (numStr w)) ∷ []
-printWith loop (selectI w) (‵ c , ‵ t , ‵ f) (‵ r) =
+printWith loop each (selectI w) (‵ c , ‵ t , ‵ f) (‵ r) =
   (r ++ " = arith.select " ++ c ++ ", " ++ t ++ ", " ++ f ++ " : " ++ selectTy w (maskStr w)) ∷ []
-printWith loop (loadNum w name)  (‵ i) (‵ r) = loadF64 w r (column name) i
-printWith loop (loadMask w name) (‵ i) (‵ r) = loadBool w r (column name) i
-printWith loop (loadWeight w)    (‵ i) (‵ r) = loadF64 w r "%weight" i
-printWith loop (loadObjNum c f)  (‵ j) (‵ r) = loadF64 one r (objColumn c f) j
-printWith loop (loadObjMask c f) (‵ j) (‵ r) = loadBool one r (objColumn c f) j
-printWith loop (foldOver w c fs Γ items start step out) (‵ i) (‵ r) =
+printWith loop each (loadNum w name)  (‵ i) (‵ r) = loadF64 w r (column name) i
+printWith loop each (loadMask w name) (‵ i) (‵ r) = loadBool w r (column name) i
+printWith loop each (loadWeight w)    (‵ i) (‵ r) = loadF64 w r "%weight" i
+printWith loop each (loadObjNum c f)  (‵ j) (‵ r) = loadF64 one r (objColumn c f) j
+printWith loop each (loadObjMask c f) (‵ j) (‵ r) = loadBool one r (objColumn c f) j
+printWith loop each (foldOver w c fs Γ items start step out) (‵ i) (‵ r) =
   loop w c fs Γ items start step out r i
-printWith loop (binIndex ax) (‵ obs) (‵ r) =
+printWith loop each (eachObj w p n needed u c fs Γ body)
+                    ((‵ h , ‵ cf) , ‵ i , ‵ m , ‵ x) (‵ hr , ‵ cr) =
+  each w p n needed u c fs Γ body h cf i m x hr cr
+printWith loop each (binIndex ax) (‵ obs) (‵ r) =
   binConsts r ax ++ˡ binLines r obs (r ++ "_n") (r ++ "_lo") (r ++ "_hi")
-printWith loop (histAccum nv nh nb) (‵ h , ‵ v , ‵ hi , ‵ b , ‵ m , ‵ w , ‵ x) (‵ r) =
+printWith loop each (histAccum nv nh nb) (‵ h , ‵ v , ‵ hi , ‵ b , ‵ m , ‵ w , ‵ x) (‵ r) =
   accumLines r (histShapeStr nv nh nb) h v hi b m w x
-printWith loop (histAccumBatch B nv nh nb ax) (‵ h , ‵ v , ‵ hi′ , ‵ m , ‵ w , ‵ x) (‵ r) =
+printWith loop each (histAccumBatch B nv nh nb ax) (‵ h , ‵ v , ‵ hi′ , ‵ m , ‵ w , ‵ x) (‵ r) =
   binConsts r ax
     ++ˡ laneLines r (histShapeStr nv nh nb) B B h v hi′ m w x
                   (r ++ "_n") (r ++ "_lo") (r ++ "_hi")
-printWith loop (cutAccum w nv nc) (‵ h , ‵ v , ‵ k , ‵ m , ‵ c , ‵ x) (‵ r) =
+printWith loop each (cutAccum w nv nc) (‵ h , ‵ v , ‵ k , ‵ m , ‵ c , ‵ x) (‵ r) =
   cutLines w r (cutShapeStr nv nc) h v k m c x
-printWith loop negLogPois      (‵ obs , ‵ exp)         (‵ r) =
+printWith loop each negLogPois      (‵ obs , ‵ exp)         (‵ r) =
   (r ++ " = func.call @hep_neg_log_pois(" ++ obs ++ ", " ++ exp ++ ") : (f64, f64) -> f64") ∷ []
-printWith loop negLogGauss     (‵ θ)                   (‵ r) =
+printWith loop each negLogGauss     (‵ θ)                   (‵ r) =
   (r ++ " = func.call @hep_neg_log_gauss(" ++ θ ++ ") : (f64) -> f64") ∷ []
 
 private

@@ -1,6 +1,6 @@
 # Phase D design: one fold, over events and over objects
 
-Steps D0 to D2 are built, and the fold over objects is general (§5 says what differs from the sketches). The rest is a proposal, and its code sketches are not checked by Agda.
+Steps D0 to D3 are built (§5 says what differs from the sketches). The rest is a proposal, and its code sketches are not checked by Agda.
 
 ## 1. The idea
 
@@ -139,7 +139,7 @@ The cutflow does fall out: one `put counts` beside each cut, and `core-rows` pro
 Differences from the sketch in §3:
 
 - `Analysis` stays as the language users write, and is elaborated into the core. `Eval` and `Cutflow` stay as the specification. So `Static`, the rewrites and the printer are unchanged.
-- There is no `label`: elaboration puts the channel path into the output's site. There is no `Δ` or `for` yet; D3 adds them.
+- There is no `label`: elaboration puts the channel path into the output's site. There is no `Δ`; D3 adds `for` as `each`.
 - A `branch` records one cut, so it becomes one `put counts` and two guards, not two `when`s.
 - The kinds of output are a closed type, `Summary`. A new one needs a constructor, a reducer with its proofs and a lowering case. User-defined reducers, and a lowering that needs no new case, are still to do.
 - Kernels skip variations using `reaches` and `selects` on the `Analysis`, as before.
@@ -201,6 +201,32 @@ Differences from the sketches in §3 and §4:
 - There are no scans, so folds do not compose end to end.
 - A batched kernel runs one loop per lane.
 - The kernels do not check offsets: they must be non-decreasing and within the field arrays.
+
+### D3 as built
+
+| Piece | Where |
+|---|---|
+| `each c body` (and `forEach` by name): an ordinary analysis, run once per object | `HEP.DSL.Analysis` |
+| Its meaning in `Eval` and `Cutflow` | `HEP.Backend.Eval`, `HEP.Backend.Cutflow` |
+| `each` in the core program, and elaboration correct for it | `HEP.Core.Program`, `HEP.Semantics.Core` |
+| The variation theorems, for analyses with `each` | `HEP.Semantics.Dependence` |
+| The program lowering, generic in where it reads from | `HEP.MLIR.Update` |
+| The `eachObj` operation, its body's lowering, the loop printer | `HEP.MLIR.Sig`, `HEP.MLIR.Body` |
+| Model and proofs | `HEP.MLIR.Model`, `HEP.MLIR.Correct` |
+
+The body of `each` is an `Analysis (inner fs Γ)`, so `when`, `branch`, `withSF`, `channel` and `hist1D` all work per object, reading that object's fields and the event's scalars:
+
+- The event's cuts and weight carry into the loop. A scale factor inside multiplies only that object's fills; it does not reweight the event. An event weight that is a product over objects is a `fold`.
+- A cut inside `each` counts objects, not events: its cutflow row adds up over the objects that reached it.
+- Since the body lives in another schema, `AnalysisAlg` now has a carrier for each schema.
+
+In the kernels, `eachObj` takes both output tensors, the event index, the mask and the weight, and returns the tensors. It prints as an `scf.for` that carries both in `iter_args`. The model takes it to mean what the core program emits for the objects; `each-loops-correct` proves that running the lowered body over the objects, lane after lane, computes that, and `kernel-hist` and `kernel-cut` cover analyses with `each` as before. As for folds, the loop text around the body is only tested.
+
+Limits:
+
+- `each` does not nest, and its body cannot fold over a collection, so an event sum such as `HT` cannot appear in a per-object expression. It can still guard the whole block from outside. D5 needs bound objects for more.
+- Every `each` is one loop per universe: loops are not merged across variations or between blocks, and a loop is printed even where the variation reaches nothing in it.
+- `deadBranchElim` cleans the body of an `each` but does not remove an empty one.
 
 ## 6. Open questions
 

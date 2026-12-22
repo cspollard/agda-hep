@@ -22,7 +22,9 @@ open import Data.Product.Base using (_×_; _,_)
 open import Data.Rational.Base using (ℚ; 0ℚ; _+_; _*_)
 open import Data.String.Base using (String)
 
-open import HEP.DSL.Types using (Schema; Event; Row; row; weight; joinPath)
+open import HEP.DSL.Types
+  using (Schema; Event; Row; row; weight; joinPath; inner; ORow; innerRow; zeroObj;
+         lookupRow; _∷_; [])
 open import HEP.DSL.Analysis
 open import HEP.DSL.Algebra using (AnalysisAlg; foldAnalysis)
 open import HEP.DSL.Show using (showExpr)
@@ -66,6 +68,18 @@ cutEntry u path name w reached p =
   then (if p then mkCutEntry u path name 1 0 w 0ℚ else mkCutEntry u path name 0 1 0ℚ w)
   else mkCutEntry u path name 0 0 0ℚ 0ℚ
 
+-- Merge two entries for the same cut (same associative-commutative monoid
+-- pattern as `mergeHist` / `hadd`).
+mergeCutEntry : CutEntry → CutEntry → CutEntry
+mergeCutEntry a b = mkCutEntry
+  (cutVar a)
+  (cutPath a)
+  (cutName a)
+  (passN a ℕ.+ passN b)
+  (failN a ℕ.+ failN b)
+  (passW a + passW b)
+  (failW a + failW b)
+
 private
   entryAt : ∀ {Γ} → CutCtx Γ → String → Bool → CutEntry
   entryAt ctx name =
@@ -80,7 +94,7 @@ private
 --   * `onBranch` records its condition likewise (pass = the then-arm) and
 --     visits both arms.
 --   * `onSF` updates the running weight before descending into children.
-cutflowAlg : ∀ {Γ} → AnalysisAlg Γ (CutflowM Γ)
+cutflowAlg : AnalysisAlg CutflowM
 cutflowAlg = record
   { onEmpty  = λ _ → []
   ; onPar    = λ a b ctx → a ctx ++ b ctx
@@ -97,6 +111,15 @@ cutflowAlg = record
                  body (record ctx
                    { cWeight = cWeight ctx * evalExpr (cVar ctx) (cRow ctx) wExpr })
   ; onHist1D = λ _ _ _ _ → []
+  -- A cut inside `each` counts objects. The blank object gives the body's
+  -- lines with nothing counted, which is the result when there are none.
+  ; onEach   = λ {_} {fs} c body ctx →
+                 let at : ORow fs → Bool → CutCtx (inner fs _)
+                     at o reached = mkCutCtx (innerRow {fs} o (cRow ctx)) (cPath ctx)
+                                             (cWeight ctx) (cVar ctx) reached
+                 in foldl (λ t o → zipWith mergeCutEntry t (body (at o (cReached ctx))))
+                          (body (at zeroObj false))
+                          (lookupRow (cRow ctx) c)
   }
 
 -- The cuts of `a`, placed at channel path `p`, as (path, condition), in the
@@ -110,6 +133,7 @@ cutSites p (when c a)     = (p , showExpr c) ∷ cutSites p a
 cutSites p (branch c t f) = (p , showExpr c) ∷ (cutSites p t ++ cutSites p f)
 cutSites p (withSF k w a) = cutSites p a
 cutSites p (hist1D n x e) = []
+cutSites p (each c a)     = cutSites p a
 
 -- One event, under each universe in `universes vs`.
 cutflowUnder : ∀ {Γ} → List ℕ → Analysis Γ → Event Γ → List CutEntry
@@ -119,18 +143,6 @@ cutflowUnder vs a e =
 
 evalCutflow : ∀ {Γ} → Analysis Γ → Event Γ → List CutEntry
 evalCutflow a = cutflowUnder (variations a) a
-
--- Merge two entries for the same cut (same associative-commutative monoid
--- pattern as `mergeHist` / `hadd`).
-mergeCutEntry : CutEntry → CutEntry → CutEntry
-mergeCutEntry a b = mkCutEntry
-  (cutVar a)
-  (cutPath a)
-  (cutName a)
-  (passN a ℕ.+ passN b)
-  (failN a ℕ.+ failN b)
-  (passW a + passW b)
-  (failW a + failW b)
 
 -- The cutflow of a stream of events (no events: no entries).
 cutflowStream : ∀ {Γ} → Analysis Γ → List (Event Γ) → List CutEntry

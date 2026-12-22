@@ -97,6 +97,18 @@ branch-cong {Γ} {a} {a′} {b} {b′} q p r =
 withSF-cong : ∀ k (w : Expr Γ num) → a ≋ b → withSF k w a ≋ withSF k w b
 withSF-cong k w p = mk≋ λ ctx → at p _
 
+each-cong : ∀ {fs} (c : Ref Γ (objs fs)) {a b : Analysis (inner fs Γ)}
+          → a ≋ b → each c a ≋ each c b
+each-cong {fs = fs} c {a} {b} p = mk≋ λ ctx → go ctx (lookupRow (ctxRow ctx) c)
+  where
+    body : EvalCtx _ → ORow fs → EvalCtx (inner fs _)
+    body ctx o = mkCtx (innerRow {fs} o (ctxRow ctx)) (ctxPath ctx) (ctxWeight ctx) (ctxVar ctx)
+
+    go : ∀ ctx os → concatMap (λ o → ⟦ a ⟧ (body ctx o)) os
+                      ↭ concatMap (λ o → ⟦ b ⟧ (body ctx o)) os
+    go ctx []       = refl
+    go ctx (o ∷ os) = ++⁺ (at p (body ctx o)) (go ctx os)
+
 ------------------------------------------------------------------------
 -- Streams
 ------------------------------------------------------------------------

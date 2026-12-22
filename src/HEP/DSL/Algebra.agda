@@ -17,14 +17,15 @@
 module HEP.DSL.Algebra where
 
 open import Data.Bool.Base using (Bool)
-open import Data.List.Base using ([]; _∷_) renaming (_++_ to _++ˡ_)
+open import Data.List.Base using (List; []; _∷_; map) renaming (_++_ to _++ˡ_)
 open import Data.Nat.Base using (ℕ)
 open import Data.Product.Base using (_,_)
 open import Data.Rational.Base using (ℚ)
 open import Data.String.Base using (String)
 
 open import HEP.DSL.Types
-  using (Schema; Fields; BTy; num; bool; ⟦_⟧ᵀ; val; objs; inner; vars; Ref; Decimal; Axis)
+  using (Schema; Fields; BTy; num; bool; ⟦_⟧ᵀ; val; objs; inner; vars; Ref; Decimal; Axis;
+         Row; innerRow; zeroObj; lookupRow)
 open import HEP.DSL.Analysis
 
 -- Algebra over typed expressions: a carrier `F τ` for every value type.
@@ -73,53 +74,64 @@ module _ {F G} (alg : ExprAlg F G) where
   foldExprs done          = onDone
   foldExprs (n ≔ e ⨾ es)  = onBind n (foldExpr e) (foldExprs es)
 
-record AnalysisAlg (Γ : Schema) (R : Set) : Set where
+-- The body of an `each` is an analysis in another schema, so an algebra over
+-- analyses has a carrier for each schema.
+record AnalysisAlg (R : Schema → Set) : Set where
   field
-    onEmpty  : R
-    onPar    : R → R → R
-    onChan   : String → R → R
-    onWhen   : Expr Γ bool → R → R
-    onBranch : Expr Γ bool → R → R → R
-    onSF     : ℕ → Expr Γ num → R → R
-    onHist1D : String → Axis → Expr Γ num → R
+    onEmpty  : ∀ {Γ} → R Γ
+    onPar    : ∀ {Γ} → R Γ → R Γ → R Γ
+    onChan   : ∀ {Γ} → String → R Γ → R Γ
+    onWhen   : ∀ {Γ} → Expr Γ bool → R Γ → R Γ
+    onBranch : ∀ {Γ} → Expr Γ bool → R Γ → R Γ → R Γ
+    onSF     : ∀ {Γ} → ℕ → Expr Γ num → R Γ → R Γ
+    onHist1D : ∀ {Γ} → String → Axis → Expr Γ num → R Γ
+    onEach   : ∀ {Γ fs} → Ref Γ (objs fs) → R (inner fs Γ) → R Γ
 
 -- Catamorphism (fold) over `Analysis`.
-foldAnalysis : ∀ {Γ R} → AnalysisAlg Γ R → Analysis Γ → R
-foldAnalysis {Γ} {R} alg = go
-  where
-    open AnalysisAlg alg
-    go : Analysis Γ → R
-    go empty          = onEmpty
-    go (a ∥ b)        = onPar (go a) (go b)
-    go (channel s a)  = onChan s (go a)
-    go (when c a)     = onWhen c (go a)
-    go (branch c t f) = onBranch c (go t) (go f)
-    go (withSF k w a) = onSF k w (go a)
-    go (hist1D s x e) = onHist1D s x e
+module _ {R : Schema → Set} (alg : AnalysisAlg R) where
+  open AnalysisAlg alg
+
+  foldAnalysis : ∀ {Γ} → Analysis Γ → R Γ
+  foldAnalysis empty          = onEmpty
+  foldAnalysis (a ∥ b)        = onPar (foldAnalysis a) (foldAnalysis b)
+  foldAnalysis (channel s a)  = onChan s (foldAnalysis a)
+  foldAnalysis (when c a)     = onWhen c (foldAnalysis a)
+  foldAnalysis (branch c t f) = onBranch c (foldAnalysis t) (foldAnalysis f)
+  foldAnalysis (withSF k w a) = onSF k w (foldAnalysis a)
+  foldAnalysis (hist1D s x e) = onHist1D s x e
+  foldAnalysis (each c a)     = onEach c (foldAnalysis a)
 
 -- A fold over an analysis that is told what each expression evaluated to. It
 -- also gets the expression itself, for labels: the syntax is the same under
 -- every variation, so only the value can carry a variation into the result.
 -- State threaded from the root (path, weight, ...) goes in the carrier `S`.
-record ValueAlg (Γ : Schema) (S : Set) : Set where
+-- `vEach` gets the body's result for every object, and first the body's result
+-- on a blank object, for folds that need a zero shaped like the body.
+record ValueAlg (S : Set) : Set where
   field
     vEmpty  : S
     vPar    : S → S → S
     vChan   : String → S → S
-    vWhen   : Expr Γ bool → Bool → S → S
-    vBranch : Expr Γ bool → Bool → S → S → S
-    vSF     : ℕ → Expr Γ num → ℚ → S → S
-    vHist1D : String → Axis → Expr Γ num → ℚ → S
+    vWhen   : ∀ {Γ} → Expr Γ bool → Bool → S → S
+    vBranch : ∀ {Γ} → Expr Γ bool → Bool → S → S → S
+    vSF     : ∀ {Γ} → ℕ → Expr Γ num → ℚ → S → S
+    vHist1D : ∀ {Γ} → String → Axis → Expr Γ num → ℚ → S
+    vEach   : ∀ {Γ fs} → Ref Γ (objs fs) → S → List S → S
 
--- The `AnalysisAlg` it becomes once we know how to evaluate expressions.
-reading : ∀ {Γ S} → ValueAlg Γ S → (∀ {τ} → Expr Γ τ → ⟦ τ ⟧ᵀ) → AnalysisAlg Γ S
+-- The `AnalysisAlg` it becomes once we know how to evaluate expressions on a
+-- row. The row changes under `each`, so it is an argument.
+reading : ∀ {S} → ValueAlg S → (∀ {Γ τ} → Row Γ → Expr Γ τ → ⟦ τ ⟧ᵀ)
+        → AnalysisAlg (λ Γ → Row Γ → S)
 reading φ value = record
-  { onEmpty  = vEmpty
-  ; onPar    = vPar
-  ; onChan   = vChan
-  ; onWhen   = λ c body → vWhen c (value c) body
-  ; onBranch = λ c t f → vBranch c (value c) t f
-  ; onSF     = λ k w body → vSF k w (value w) body
-  ; onHist1D = λ n x e → vHist1D n x e (value e)
+  { onEmpty  = λ _ → vEmpty
+  ; onPar    = λ a b r → vPar (a r) (b r)
+  ; onChan   = λ s a r → vChan s (a r)
+  ; onWhen   = λ c body r → vWhen c (value r c) (body r)
+  ; onBranch = λ c t f r → vBranch c (value r c) (t r) (f r)
+  ; onSF     = λ k w body r → vSF k w (value r w) (body r)
+  ; onHist1D = λ n x e r → vHist1D n x e (value r e)
+  ; onEach   = λ {_} {fs} c body r →
+                 vEach c (body (innerRow {fs} zeroObj r))
+                         (map (λ o → body (innerRow {fs} o r)) (lookupRow r c))
   }
   where open ValueAlg φ

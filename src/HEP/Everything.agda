@@ -40,6 +40,7 @@ import HEP.MLIR.LowerStats
 import HEP.MLIR.Model
 import HEP.MLIR.Sig
 import HEP.MLIR.StatsAD
+import HEP.MLIR.Update
 import HEP.Physics.IRCSafety
 import HEP.Physics.Kinematics
 import HEP.QBS.Adapter

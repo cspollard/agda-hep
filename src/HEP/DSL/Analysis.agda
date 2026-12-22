@@ -18,7 +18,7 @@ open import Data.Bool.Base using (Bool; T)
 open import Data.List.Base using ([]; _∷_) renaming (_++_ to _++ˡ_)
 open import Data.Maybe.Base using (is-just)
 open import Data.Nat.Base using (ℕ)
-open import Data.Product.Base using (_,_)
+open import Data.Product.Base using (_,_; proj₁; proj₂)
 open import Data.String.Base using (String)
 
 open import HEP.DSL.Types
@@ -87,8 +87,17 @@ data Analysis (Γ : Schema) : Set where
   withSF   : ℕ → Expr Γ num → Analysis Γ → Analysis Γ
   -- Leaf reduction: 1D histogram fill (name, axis, observable).
   hist1D   : String → Axis → Expr Γ num → Analysis Γ
+  -- Run the body once per object of a collection. It is an ordinary analysis,
+  -- reading the object's fields and the event's scalars, so cuts, scale
+  -- factors and histograms work per object. It cannot nest.
+  each     : ∀ {fs} → Ref Γ (objs fs) → Analysis (inner fs Γ) → Analysis Γ
 
 infixr 4 _∥_
+
+-- `each` by name: `forEach "jets" (hist1D "pt" axis (# "pt"))`.
+forEach : ∀ {Γ} (name : String) {p : T (is-just (findColl name Γ))}
+        → Analysis (inner (proj₁ (fromIsJust (findColl name Γ) p)) Γ) → Analysis Γ
+forEach {Γ} name {p} body = each (proj₂ (fromIsJust (findColl name Γ) p)) body
 
 -- Convenience combinator matching `channelsWithLabels` in haskell-atlas.
 channelWithCut : ∀ {Γ} → String → Expr Γ bool → Analysis Γ → Analysis Γ

@@ -4,7 +4,7 @@ An Agda DSL for HEP analyses with proofs, compiled through MLIR. Read [`README.m
 
 ## State
 
-Phases A–C, systematic variations (`varied`) and cutflows (Agda and kernels) are done, as are steps D0 to D2 of Phase D (D2: collection columns with a general `fold`, ragged arrays in kernels): `Analysis` elaborates into a reducer core (`HEP.Core`), which the kernels are lowered from, and `HEP.MLIR.Kernel` proves the lowering against a model of the operations. Next is D3; see [`docs/PhaseD.md`](docs/PhaseD.md). A fresh checkout needs `git submodule update --init`.
+Phases A–C, systematic variations (`varied`) and cutflows (Agda and kernels) are done, as are steps D0 to D3 of Phase D (collection columns with a general `fold`, per-object programs with `forEach`, ragged arrays in kernels): `Analysis` elaborates into a reducer core (`HEP.Core`), which the kernels are lowered from, and `HEP.MLIR.Kernel` proves the lowering against a model of the operations. Next is D4; see [`docs/PhaseD.md`](docs/PhaseD.md). A fresh checkout needs `git submodule update --init`.
 
 ## Commands
 

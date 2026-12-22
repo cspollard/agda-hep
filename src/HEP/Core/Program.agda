@@ -65,6 +65,7 @@ data Program (Γ : Schema) : Set where
   guard : Expr Γ bool → Program Γ → Program Γ
   scale : Expr Γ num → Program Γ → Program Γ
   put   : (s : Summary) → Site s → Expr Γ (Arg s) → Program Γ
+  each  : ∀ {fs} → Ref Γ (objs fs) → Program (inner fs Γ) → Program Γ
 
 infixr 4 _&_
 
@@ -91,6 +92,7 @@ run u r w (scale v a) = run u r (w * evalExpr u r v) a
 run u r w (put s k e) =
   let x = evalExpr u r e
   in emission s k (index s k x) (Reducer.act (reducer s) w (entry s x)) ∷ []
+run u r w (each {fs} c a) = concatMap (λ o → run u (innerRow {fs} o r) w a) (lookupRow r c)
 
 runStream : Universe → Program Γ → List (Event Γ) → List Emission
 runStream u p = concatMap (λ e → run u (row e) (weight e) p)
@@ -103,6 +105,7 @@ histSites (guard c a)           = histSites a
 histSites (scale v a)           = histSites a
 histSites (put moments site e)  = site ∷ []
 histSites (put counts k e)      = []
+histSites (each c a)            = histSites a
 
 ------------------------------------------------------------------------
 -- Weights act on the output
@@ -127,6 +130,14 @@ run-scale u r v w (scale x a) =
 run-scale u r v w (put s k e) =
   cong (λ z → emission s k _ z ∷ [])
        (sym (Reducer.act-act (reducer s) v w _))
+run-scale u r v w (each {fs} c a) = over (lookupRow r c)
+  where
+    over : ∀ os → concatMap (λ o → run u (innerRow {fs} o r) (v * w) a) os
+                  ≡ map (scaleEmission v) (concatMap (λ o → run u (innerRow {fs} o r) w a) os)
+    over []       = refl
+    over (o ∷ os) =
+      trans (cong₂ _++_ (run-scale u (innerRow {fs} o r) v w a) (over os))
+            (sym (map-++ (scaleEmission v) (run u (innerRow {fs} o r) w a) _))
 
 ------------------------------------------------------------------------
 -- Reading outputs: each is a reduction over the emissions

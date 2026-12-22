@@ -32,11 +32,12 @@ open import HEP.DSL.Dependence using (reaches; selects)
 open import HEP.Backend.Cutflow using (cutSites)
 open import HEP.Backend.Eval using (active)
 open import HEP.Backend.Plan
-open import HEP.Core.Program using (Summary; moments; counts; Site; Program; skip; _&_; guard; scale; put)
+open import HEP.Core.Program using (Summary; moments; counts; Site; Program)
 open import HEP.Core.Elaborate using (elaborate)
 open import HEP.Core.Resolve using (resolve; resolves)
 open import HEP.MLIR.Sig
 open import HEP.MLIR.Body using (loadCol; select; printHEP)
+open import HEP.MLIR.Update
 open import Syntax.Free ΣHEP using (_⇒_; _∘_; gen; !; π₁; π₂; ⟨_,_⟩)
 open import Codegen.Block ΣHEP using (ext; ε)
 open import Codegen.Functor ΣHEP using (emit)
@@ -79,95 +80,15 @@ emitExprMLIR name e = render (func name IDX F64 (lowerExpr one nothing e) ∷ []
 -- Programs: masked, branchless updates of the output tensors
 ------------------------------------------------------------------------
 
-record KernelCtx (w : Width) : Set where
-  constructor mkKCtx
-  field
-    kUniverse : Universe
-    kMask     : IDX ⇒ MaskObj w
-    kWeight   : IDX ⇒ NumObj w
-
-open KernelCtx
-
--- The histogram tensor of a plan, and the cutflow tensor with `n` rows.
-HistObj : Plan → Obj
-HistObj p = HistTensor (nVarSlots p) (nHistSlots p) (nBinSlots p)
-
-CutObj : Plan → ℕ → Obj
-CutObj p n = CutTensor (nVarSlots p) n
-
--- Everything a kernel accumulates: the product of its outputs.
-OutObj : Plan → ℕ → Obj
-OutObj p n = HistObj p ×ₒ CutObj p n
-
--- A lowered fragment transforms the outputs given the current index.
-KernelFn : Plan → ℕ → Set
-KernelFn p n = (IDX ×ₒ OutObj p n) ⇒ OutObj p n
-
-HistFn : Plan → Set
-HistFn p = (IDX ×ₒ HistObj p) ⇒ HistObj p
-
-private
-  idxC : ∀ {A} → ℕ → A ⇒ IDX
-  idxC n = gen (constIdx n) ∘ !
-
--- Accumulate one fill (or one batch of fills) into slot `(v, h)`.
--- An axis with no bins has no cells.
-accum : (w : Width) (p : Plan) (v h : ℕ) → Axis
-      → IDX ⇒ MaskObj w → IDX ⇒ NumObj w → IDX ⇒ NumObj w → HistFn p
-accum w p v h (mkAxis zero    _  _)  _    _   _   = π₂
-accum w p v h x@(mkAxis (suc _) _ _) mask wgt obs = go w mask wgt obs
-  where
-    go : (w : Width)
-       → IDX ⇒ MaskObj w → IDX ⇒ NumObj w → IDX ⇒ NumObj w → HistFn p
-    go one mask wgt obs =
-      gen (histAccum (nVarSlots p) (nHistSlots p) (nBinSlots p))
-        ∘ ⟨ π₂ , ⟨ idxC v , ⟨ idxC h , ⟨ gen (binIndex x) ∘ (obs ∘ π₁)
-            , ⟨ mask ∘ π₁ , ⟨ wgt ∘ π₁ , obs ∘ π₁ ⟩ ⟩ ⟩ ⟩ ⟩ ⟩
-    go (batch B) mask wgt obs =
-      gen (histAccumBatch B (nVarSlots p) (nHistSlots p) (nBinSlots p) x)
-        ∘ ⟨ π₂ , ⟨ idxC v , ⟨ idxC h , ⟨ mask ∘ π₁ , ⟨ wgt ∘ π₁ , obs ∘ π₁ ⟩ ⟩ ⟩ ⟩ ⟩
-
--- Accumulate into one of the two outputs, leaving the other alone.
-putHist : ∀ {Γ} (w : Width) (p : Plan) (n : ℕ) → String → Axis → Expr Γ num
-        → KernelCtx w → KernelFn p n
-putHist w p n path x e ctx =
-  ⟨ accum w p (findVarIdx (kUniverse ctx) (planVars p)) (findHistIdx path (planHists p))
-          x (kMask ctx) (kWeight ctx) (lowerExpr w (kUniverse ctx) e)
-      ∘ ⟨ π₁ , π₁ ∘ π₂ ⟩
-  , π₂ ∘ π₂ ⟩
-
-putCut : ∀ {Γ} (w : Width) (p : Plan) (n row : ℕ) → Expr Γ bool
-       → KernelCtx w → KernelFn p n
-putCut w p n k c ctx =
-  ⟨ π₁ ∘ π₂
-  , gen (cutAccum w (nVarSlots p) n)
-      ∘ ⟨ π₂ ∘ π₂ , ⟨ idxC (findVarIdx (kUniverse ctx) (planVars p)) , ⟨ idxC k
-          , ⟨ kMask ctx ∘ π₁ , ⟨ lowerExpr w (kUniverse ctx) c ∘ π₁ , kWeight ctx ∘ π₁ ⟩ ⟩ ⟩ ⟩ ⟩ ⟩
-
--- `needed s site`: must this output be filled in the current universe?
--- Each summary has its own accumulation primitive; everything else about a
--- program is masks and weights.
+-- A program as a term on the event (or chunk) index. `each` becomes one
+-- `eachObj`, which carries its body.
 lowerProgram : ∀ {Γ} (w : Width) (p : Plan) (n : ℕ)
              → ((s : Summary) → Site s → Universe → Bool)
-             → Program Γ → KernelCtx w → KernelFn p n
-lowerProgram {Γ} w p n needed = go
-  where
-    lower : ∀ {τ} → KernelCtx w → Expr Γ τ → IDX ⇒ ValObj w τ
-    lower ctx = lowerExpr w (kUniverse ctx)
-
-    go : Program Γ → KernelCtx w → KernelFn p n
-    go skip        ctx = π₂
-    go (a & b)     ctx = go b ctx ∘ ⟨ π₁ , go a ctx ⟩
-    go (guard c a) ctx =
-      go a (record ctx { kMask = gen (andI w) ∘ ⟨ kMask ctx , lower ctx c ⟩ })
-    go (scale v a) ctx =
-      go a (record ctx { kWeight = gen (mulF w) ∘ ⟨ kWeight ctx , lower ctx v ⟩ })
-    go (put moments (path , x) e) ctx =
-      if needed moments (path , x) (kUniverse ctx)
-      then putHist w p n path x e ctx else π₂
-    go (put counts k c) ctx =
-      if needed counts k (kUniverse ctx)
-      then putCut w p n k c ctx else π₂
+             → Program Γ → KernelCtx w IDX → KernelFn p n IDX
+lowerProgram {Γ} w p n needed =
+  lowerIn w p n needed (λ u → lowerExpr w u) λ {fs} c body ctx →
+    gen (eachObj w p n needed (KernelCtx.kUniverse ctx) (refName c) fs Γ body)
+      ∘ ⟨ π₂ , ⟨ π₁ , ⟨ KernelCtx.kMask ctx ∘ π₁ , KernelCtx.kWeight ctx ∘ π₁ ⟩ ⟩ ⟩
 
 ------------------------------------------------------------------------
 -- The kernel function
@@ -185,21 +106,21 @@ neededBy a _       _          nothing  = true
 neededBy a moments (path , _) (just v) = reaches a v path
 neededBy a counts  _          (just v) = selects v a
 
-rootCtx : (w : Width) → Universe → KernelCtx w
+rootCtx : (w : Width) → Universe → KernelCtx w IDX
 rootCtx w u = mkKCtx u (gen (constB w true) ∘ !) (gen (loadWeight w))
 
 -- One update per universe, threading the outputs through them. CSE shares the
 -- column loads, cuts and weights that do not vary.
 lowerUniverses : ∀ {Γ} (w : Width) (p : Plan) (n : ℕ)
                → ((s : Summary) → Site s → Universe → Bool)
-               → Program Γ → List Universe → KernelFn p n
+               → Program Γ → List Universe → KernelFn p n IDX
 lowerUniverses w p n needed prog []       = π₂
 lowerUniverses w p n needed prog (u ∷ us) =
   lowerUniverses w p n needed prog us
     ∘ ⟨ π₁ , lowerProgram w p n needed prog (rootCtx w u) ⟩
 
 -- The per-event (or per-chunk) update of both outputs for analysis `a`.
-updateOf : ∀ {Γ} (w : Width) (a : Analysis Γ) → KernelFn (planOf a) (nCuts a)
+updateOf : ∀ {Γ} (w : Width) (a : Analysis Γ) → KernelFn (planOf a) (nCuts a) IDX
 updateOf w a =
   lowerUniverses w (planOf a) (nCuts a) (neededBy a) (elaborate a)
                  (universes (planVars (planOf a)))

@@ -27,13 +27,18 @@ open import Relation.Nullary.Decidable.Core using (does)
 
 open import Syntax.Ty using (Scalar; i1; f64; index; Ty; scalar; tensor; Obj)
 open import HEP.DSL.Types
-  using (toℚ; num; bool; val; Schema; Row; inner; vars; ⟦_⟧ᵀ; asRow; stepRow; [])
+  using (toℚ; num; bool; val; Schema; Row; inner; vars; ⟦_⟧ᵀ; asRow; stepRow; [];
+         Axis; mkAxis; Fields)
 open import HEP.DSL.Analysis using (Expr; Exprs)
 open import HEP.Core.Algebra using (algebra; cata)
 open import HEP.Backend.Eval using (binOf; evalExpr; evalExprs)
 open import HEP.Core.Ragged using (range; innerFrom)
 open import HEP.Category.Fold using (BinMoments; mkMoments; sumw; sumw2; sumwx)
-open import HEP.Core.Reducer using (Counts; nPass; nFail; wPass; wFail)
+open import HEP.Core.Reducer
+  using (Counts; nPass; nFail; wPass; wFail; module Reduce; sumℚ)
+open import HEP.Core.Program using (Summary; moments; counts; Site; Program; Emission; emission; run)
+open import HEP.DSL.Variations using (Universe)
+open import HEP.Backend.Plan
 open import HEP.MLIR.Sig
 
 -- What the kernel's arguments hold.
@@ -175,6 +180,64 @@ foldAt env c fs Γ items start step result i =
                  (objectsOf env c i)))
     result
 
+module Sum = Reduce sumℚ
+
+------------------------------------------------------------------------
+-- Cells of the two output tensors, and what an emission contributes
+------------------------------------------------------------------------
+
+data Cell (p : Plan) (n : ℕ) : Set where
+  histCell : HistIx (nVarSlots p) (nHistSlots p) (nBinSlots p) → Cell p n
+  cutCell  : CutIx (nVarSlots p) n → Cell p n
+
+read : ∀ {p n} → ⟦ OutObj p n ⟧ₒ → Cell p n → ℚ
+read (h , c) (histCell i) = h i
+read (h , c) (cutCell i)  = c i
+
+nonEmpty : Axis → Bool
+nonEmpty (mkAxis zero    _ _) = false
+nonEmpty (mkAxis (suc _) _ _) = true
+
+module _ {p : Plan} {n : ℕ} (needed : (s : Summary) → Site s → Universe → Bool)
+         (u : Universe) where
+
+  contrib : Cell p n → Emission → ℚ
+  contrib (histCell ((v , h) , (b , k))) (emission moments (path , ax) i x) =
+    if needed moments (path , ax) u ∧ nonEmpty ax
+         ∧ (toℕ v ≡ᵇ findVarIdx u (planVars p))
+         ∧ (toℕ h ≡ᵇ findHistIdx path (planHists p))
+         ∧ (toℕ b ≡ᵇ i)
+    then momentAt k x else 0ℚ
+  contrib (cutCell ((v , j) , f)) (emission counts r i x) =
+    if needed counts r u
+         ∧ (toℕ v ≡ᵇ findVarIdx u (planVars p))
+         ∧ (toℕ j ≡ᵇ r)
+    then fieldAt f x else 0ℚ
+  contrib (histCell _) (emission counts _ _ _)  = 0ℚ
+  contrib (cutCell _) (emission moments _ _ _) = 0ℚ
+
+  total : Cell p n → List Emission → ℚ
+  total c = Sum.reduce (contrib c)
+
+------------------------------------------------------------------------
+-- Per-object programs
+------------------------------------------------------------------------
+
+-- What an `eachObj` adds at one cell: what its body emits for every object of
+-- every lane whose event got this far.
+eachAdds : Env → ∀ w (p : Plan) (n : ℕ) → ((s : Summary) → Site s → Universe → Bool)
+         → Universe → String → ∀ fs Γ → Program (inner fs Γ)
+         → ℕ → V (maskTy w) → V (numTy w) → Cell p n → ℚ
+eachAdds env w p n needed u c fs Γ body i m x cell =
+  Sum.reduce
+    (λ l → if maskAt w m l
+           then Sum.reduce
+                  (λ j → total needed u cell
+                           (run u (bodyRow env c fs Γ (eventAt w i l) j) (numAt w x l) body))
+                  (objectsOf env c (eventAt w i l))
+           else 0ℚ)
+    (allFin (lanes w))
+
 ------------------------------------------------------------------------
 -- The primitives
 ------------------------------------------------------------------------
@@ -202,6 +265,9 @@ gens env (loadObjNum c f)  j         = Env.objNum env c f j
 gens env (loadObjMask c f) j         = Env.objBool env c f j
 gens env (foldOver w c fs Γ {τ = τ} items start step result) i =
   vals w τ (λ l → foldAt env c fs Γ items start step result (eventAt w i l))
+gens env (eachObj w p n needed u c fs Γ body) ((h , ct) , i , m , x) =
+    (λ ix → h ix + eachAdds env w p n needed u c fs Γ body i m x (histCell ix))
+  , (λ ix → ct ix + eachAdds env w p n needed u c fs Γ body i m x (cutCell ix))
 gens env (binIndex x)    v           = binOf x v
 gens env (histAccum nv nh nb) (t , v , h , b , m , w , x) =
   addTensor t (fillDelta v h b m w x)

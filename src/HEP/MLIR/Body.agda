@@ -9,7 +9,7 @@ module HEP.MLIR.Body where
 open import Data.Bool.Base using (Bool; true; false; if_then_else_)
 open import Data.Empty using (⊥; ⊥-elim)
 open import Data.List.Base using (List; []; _∷_; upTo; foldr; zipWith) renaming (map to mapˡ; _++_ to _++ˡ_)
-open import Data.Nat.Base using (ℕ; zero; suc; _≡ᵇ_)
+open import Data.Nat.Base using (ℕ; zero; suc; _∸_; _≡ᵇ_)
 open import Data.Nat.Show using (show)
 open import Data.Product.Base using (_,_)
 open import Data.String.Base using (String; _++_; intersperse)
@@ -20,6 +20,11 @@ open import Codegen.Emit using (PrintGen; Names; names; module Emit)
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.MLIR.Sig
+open import HEP.MLIR.Update
+open import HEP.DSL.Variations using (Universe)
+open import HEP.Backend.Plan using (Plan; nVarSlots; nHistSlots; nBinSlots)
+open import HEP.Core.Program using (Summary; Site; Program)
+open import HEP.Core.Resolve using (resolve)
 open import Syntax.Free ΣHEP using (_⇒_; id; _∘_; gen; !; π₁; π₂; ⟨_,_⟩)
 open import Codegen.Block ΣHEP using (ext; ε)
 open import Codegen.Functor ΣHEP using (emit)
@@ -114,13 +119,29 @@ lowerTurn fs Γ coll {it} {st} items step =
   lowerStep st it step ∘ ⟨ π₂ , lowerItems fs Γ coll items ∘ π₁ ⟩
 
 ------------------------------------------------------------------------
--- The loop
+-- The body of an `each`
+------------------------------------------------------------------------
+
+-- The update for object `j` of event `i`, in universe `u`: the indices, the
+-- mask and weight the event arrived with, and the outputs.
+lowerBody : (p : Plan) (n : ℕ) → ((s : Summary) → Site s → Universe → Bool)
+          → Universe → (coll : String) → ∀ fs Γ → Program (inner fs Γ)
+          → KernelFn p n ((IDX ×ₒ IDX) ×ₒ (MaskObj one ×ₒ NumObj one))
+lowerBody p n needed u coll fs Γ body =
+  lowerIn one p n needed
+    (λ u′ e → Lower.lowerOne (itemLoad fs Γ coll) (noColls fs) (resolve u′ e) ∘ π₁)
+    (λ c _ _ → ⊥-elim (noColls fs c))
+    body (mkKCtx u (π₁ ∘ π₂) (π₂ ∘ π₂))
+
+------------------------------------------------------------------------
+-- The loops
 ------------------------------------------------------------------------
 
 private
-  -- Bodies hold no `foldOver`.
+  -- Bodies hold no loops of their own.
   printBody : PrintGen ΣHEP
   printBody = printWith (λ _ _ _ _ _ _ _ _ _ _ → [])
+                        (λ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ → [])
 
   open Emit printBody using (printBlockWith)
 
@@ -159,6 +180,17 @@ private
   loopYield next []          = []
   loopYield next tys@(_ ∷ _) = ("  scf.yield " ++ commas next ++ " : " ++ commas tys) ∷ []
 
+  -- The bounds of the objects of the event at `i`, as `r_lo` and `r_hi`.
+  bounds : (coll r i : String) → List String
+  bounds coll r i =
+      (r ++ "_one = arith.constant 1 : index")
+    ∷ (r ++ "_i1 = arith.addi " ++ i ++ ", " ++ r ++ "_one : index")
+    ∷ (r ++ "_o0 = memref.load %off_" ++ coll ++ "[" ++ i ++ "] : memref<?xi64>")
+    ∷ (r ++ "_o1 = memref.load %off_" ++ coll ++ "[" ++ r ++ "_i1] : memref<?xi64>")
+    ∷ (r ++ "_lo = arith.index_cast " ++ r ++ "_o0 : i64 to index")
+    ∷ (r ++ "_hi = arith.index_cast " ++ r ++ "_o1 : i64 to index")
+    ∷ []
+
   -- `r` = `result` of the fold over the objects of the event at `i`. The loop's
   -- results are read by the result's block; `r` then copies its value.
   laneLoop : String → (fs : Fields) (Γ : Schema) {it st : Fields} {τ : BTy}
@@ -173,13 +205,8 @@ private
                         (ext ε (stateNames (r ++ "_s") st 0)) 0
   ... | startLines , z | lines , next | resultLines , ‵ x =
       startLines
-      ++ˡ (r ++ "_one = arith.constant 1 : index")
-    ∷ (r ++ "_i1 = arith.addi " ++ i ++ ", " ++ r ++ "_one : index")
-    ∷ (r ++ "_o0 = memref.load %off_" ++ coll ++ "[" ++ i ++ "] : memref<?xi64>")
-    ∷ (r ++ "_o1 = memref.load %off_" ++ coll ++ "[" ++ r ++ "_i1] : memref<?xi64>")
-    ∷ (r ++ "_lo = arith.index_cast " ++ r ++ "_o0 : i64 to index")
-    ∷ (r ++ "_hi = arith.index_cast " ++ r ++ "_o1 : i64 to index")
-    ∷ loopHead (r ++ "_j") (r ++ "_lo") (r ++ "_hi") (r ++ "_one")
+      ++ˡ bounds coll r i
+      ++ˡ loopHead (r ++ "_j") (r ++ "_lo") (r ++ "_hi") (r ++ "_one")
         (names (stateNames (r ++ "_s") st 0)) (names (stateNames (r ++ "_acc") st 0))
         (names z) (types st)
     ∷ mapˡ (λ l → "  " ++ l) lines
@@ -219,6 +246,51 @@ private
                   ++ " [" ++ n ++ "] : " ++ typeStr τ ++ " into " ++ vecStr τ)
              ∷ []
 
+private
+  -- One `scf.for` over the objects of the event at `i`, threading the outputs
+  -- from `h`, `cf` to `hr`, `cr`.
+  eachLane : (p : Plan) (n : ℕ) → ((s : Summary) → Site s → Universe → Bool)
+           → Universe → (coll : String) → ∀ fs Γ → Program (inner fs Γ)
+           → (r h cf i mask wgt hr cr : String) → List String
+  eachLane p n needed u coll fs Γ body r h cf i mask wgt hr cr
+    with printBlockWith (r ++ "_b") (cseC (emit (lowerBody p n needed u coll fs Γ body)))
+           (ext ε (((‵ i , ‵ (r ++ "_j")) , (‵ mask , ‵ wgt)) , (‵ (r ++ "_ha") , ‵ (r ++ "_ca")))) 0
+  ... | lines , (‵ h′ , ‵ c′) =
+      let hty = histShapeStr (nVarSlots p) (nHistSlots p) (nBinSlots p)
+          cty = cutShapeStr (nVarSlots p) n
+      in bounds coll r i
+      ++ˡ (hr ++ ", " ++ cr ++ " = scf.for " ++ r ++ "_j = " ++ r ++ "_lo to " ++ r ++ "_hi step "
+             ++ r ++ "_one iter_args(" ++ r ++ "_ha = " ++ h ++ ", " ++ r ++ "_ca = " ++ cf
+             ++ ") -> (" ++ hty ++ ", " ++ cty ++ ") {")
+        ∷ mapˡ (λ l → "  " ++ l) lines
+      ++ˡ ("  scf.yield " ++ h′ ++ ", " ++ c′ ++ " : " ++ hty ++ ", " ++ cty)
+        ∷ "}"
+        ∷ []
+
+  -- A batch runs one loop per lane, one after another.
+  eachLines : EachPrinter
+  eachLines one p n needed u coll fs Γ body h cf i mask wgt hr cr =
+    eachLane p n needed u coll fs Γ body hr h cf i mask wgt hr cr
+  eachLines (batch B) p n needed u coll fs Γ body h cf i mask wgt hr cr =
+      (hr ++ "_B = arith.constant " ++ show B ++ " : index")
+    ∷ (hr ++ "_base = arith.muli " ++ i ++ ", " ++ hr ++ "_B : index")
+    ∷ lanes B h cf
+    where
+      lanes : ℕ → String → String → List String
+      lanes zero       _ _  = []
+      lanes (suc todo) h cf =
+        let l   = B ∸ suc todo
+            k   = show l
+            r   = hr ++ "_v" ++ k
+            h′  = if todo ≡ᵇ 0 then hr else r ++ "_h"
+            cf′ = if todo ≡ᵇ 0 then cr else r ++ "_c"
+        in (r ++ "_l = arith.constant " ++ k ++ " : index")
+         ∷ (r ++ "_i = arith.addi " ++ hr ++ "_base, " ++ r ++ "_l : index")
+         ∷ (r ++ "_m = vector.extract " ++ mask ++ "[" ++ k ++ "] : i1 from " ++ maskStr (batch B))
+         ∷ (r ++ "_w = vector.extract " ++ wgt ++ "[" ++ k ++ "] : f64 from " ++ numStr (batch B))
+         ∷ eachLane p n needed u coll fs Γ body r h cf (r ++ "_i") (r ++ "_m") (r ++ "_w") h′ cf′
+         ++ˡ lanes todo h′ cf′
+
 -- The printer of every kernel.
 printHEP : PrintGen ΣHEP
-printHEP = printWith loopLines
+printHEP = printWith loopLines eachLines

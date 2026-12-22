@@ -9,6 +9,8 @@ open import Data.Nat.Base using (ℕ)
 open import Data.Product.Base using (_×_; _,_; proj₁)
 open import Data.Rational.Base using (ℚ)
 open import Data.String.Base using (String)
+import Data.String.Properties as StrP
+open import Relation.Nullary.Decidable.Core using (does)
 open import Relation.Binary.PropositionalEquality using (_≡_; refl)
 
 open import HEP.DSL.Types
@@ -16,6 +18,7 @@ open import HEP.DSL.Analysis
 open import HEP.DSL.Show using (showExpr)
 open import HEP.DSL.Variations using (variations)
 open import HEP.Backend.Eval
+open import HEP.Backend.Cutflow
 open import HEP.Examples.Jets
 
 private
@@ -45,6 +48,9 @@ _ : summary (evalStream jetAnalysis (one 0))
     ∷ ("combo/taght" , nothing , q 60 , q 1)
     ∷ ("combo/gap" , nothing , q 30 , q 1)
     ∷ ("combo/three" , nothing , q 3 , q 1)
+    ∷ ("jet/pt" , nothing , q 60 , q 2)
+    ∷ ("jet/hard" , nothing , q 60 , q 4)
+    ∷ ("jet/pt" , nothing , q 30 , q 2)
     ∷ ("sel/ht" , just 1 , toℚ (dec 1125 1) , q 1)
     ∷ ("sel/njets" , just 1 , q 2 , q 1)
     ∷ ("sel/hard" , just 1 , q 60 , q 2)
@@ -56,6 +62,9 @@ _ : summary (evalStream jetAnalysis (one 0))
     ∷ ("combo/taght" , just 1 , q 60 , q 1)
     ∷ ("combo/gap" , just 1 , toℚ (dec 375 1) , q 1)
     ∷ ("combo/three" , just 1 , q 3 , q 1)
+    ∷ ("jet/pt" , just 1 , q 75 , q 2)
+    ∷ ("jet/hard" , just 1 , q 60 , q 4)
+    ∷ ("jet/pt" , just 1 , toℚ (dec 375 1) , q 2)
     ∷ []
 _ = refl
 
@@ -68,3 +77,13 @@ _ : summary (evalStream jetAnalysis (one 1))
     ∷ ("combo/taght" , just 1 , q 0 , q 1) ∷ ("combo/gap" , just 1 , q 0 , q 1)
     ∷ ("combo/three" , just 1 , q 3 , q 1) ∷ []
 _ = refl
+
+-- A cut inside `forEach` counts jets: of the two, one is at least as hard as
+-- `met`, both nominally and with their `pt` scaled up.
+_ : map (λ c → cutVar c , passN c , failN c)
+        (filterᵇ (λ c → does (cutPath c StrP.≟ "jet"))
+                 (cutflowStream jetAnalysis (one 0)))
+    ≡ (nothing , 1 , 0) ∷ (nothing , 1 , 1)
+    ∷ (just 1 , 1 , 0) ∷ (just 1 , 1 , 1) ∷ []
+_ = refl
+

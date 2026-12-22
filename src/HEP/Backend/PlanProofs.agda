@@ -34,7 +34,7 @@ open import Relation.Binary.PropositionalEquality
   using (_≡_; _≢_; refl; sym; trans; cong; subst)
 open import Relation.Nullary.Decidable.Core using (yes; no; T?)
 
-open import HEP.DSL.Types using (Schema; Axis; Row)
+open import HEP.DSL.Types using (Schema; Axis; Row; innerRow; lookupRow)
 open import HEP.DSL.Analysis
 open import HEP.DSL.Variations using (Universe; universes; unionℕ; exprVars; exprsVars; variations)
 open import HEP.DSL.Dependence using (reaches; selects)
@@ -101,6 +101,7 @@ variations-unique (branch c t f) =
   unionℕ-unique (exprVars c) (unionℕ-unique (variations t) (variations-unique f))
 variations-unique (withSF k w a) = unionℕ-unique (exprVars w) (variations-unique a)
 variations-unique (hist1D n x e) = exprVars-unique e
+variations-unique (each c a)     = variations-unique a
 
 universes-unique : ∀ {vs} → Unique vs → Unique (universes vs)
 universes-unique {vs} u = fresh vs ∷ UniqueP.map⁺ just-injective u
@@ -172,6 +173,9 @@ run-sites (guard c a) u r w with evalExpr u r c
 run-sites (scale v a) u r w = run-sites a u r _
 run-sites (put moments s e) u r w = here refl ∷ []
 run-sites (put counts k e)  u r w = tt ∷ []
+run-sites (each {fs} c a) u r w =
+  AllP.concat⁺ (AllP.map⁺
+    (All.universal (λ o → run-sites a u (innerRow {fs} o r) w) (lookupRow r c)))
 
 sites-planned : ∀ (prog : Program Γ) {s} → s ∈ histSites prog
               → MemHist (proj₁ s) (programHists prog)
@@ -181,6 +185,7 @@ sites-planned (a & b) m with ∈-++⁻ (histSites a) m
 sites-planned (guard c a) m = sites-planned a m
 sites-planned (scale v a) m = sites-planned a m
 sites-planned (put moments site e) (here refl) = here refl
+sites-planned (each c a) m = sites-planned a m
 
 ------------------------------------------------------------------------
 -- The slots copied from nominal

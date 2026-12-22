@@ -49,6 +49,7 @@ open import HEP.Semantics.Core using (core-unreached; core-unselected)
 open import HEP.MLIR.Sig
 open import HEP.MLIR.Model
 open import HEP.MLIR.LowerAnalysis
+open import HEP.MLIR.Update using (module KernelCtx)
 open import HEP.MLIR.Correct
 
 open import Codegen.Correct ΣHEP V using (SetsCC; toS)

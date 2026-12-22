@@ -37,7 +37,7 @@ showExpr : ∀ {Γ τ} → Expr Γ τ → String
 showExpr = foldExpr showExprAlg
 
 -- Each node renders itself at a given indentation.
-showAlg : ∀ {Γ} → AnalysisAlg Γ (String → String)
+showAlg : AnalysisAlg (λ _ → String → String)
 showAlg = record
   { onEmpty  = λ _ → ""
   ; onPar    = λ a b i → a i ++ b i
@@ -51,6 +51,7 @@ showAlg = record
                  i ++ "hist " ++ s ++ " [" ++ show (nBins x) ++ ", "
                    ++ showDec (axLo x) ++ ", " ++ showDec (axHi x) ++ "] "
                    ++ showExpr e ++ "\n"
+  ; onEach   = λ c a i → block i ("each " ++ refName c) (a (deeper i))
   }
   where
     deeper : String → String

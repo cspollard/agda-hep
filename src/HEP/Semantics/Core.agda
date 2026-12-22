@@ -12,7 +12,7 @@
 module HEP.Semantics.Core where
 
 open import Data.Bool.Base using (Bool; true; false; _∧_; not; if_then_else_; T)
-open import Data.List.Base using (List; []; _∷_; _++_; map; filterᵇ; length)
+open import Data.List.Base using (List; []; _∷_; _++_; map; concatMap; zipWith; foldl; filterᵇ; length)
 open import Data.List.Properties
   using (map-++; filter-++; length-map; ++-identityʳ; map-∘)
 open import Data.List.Relation.Binary.Permutation.Propositional using (_↭_)
@@ -28,7 +28,7 @@ open import Data.Rational.Base using (ℚ; 1ℚ; 0ℚ; _*_)
 import Data.Rational.Properties as ℚP
 open import Data.String.Base using (String)
 open import Relation.Binary.PropositionalEquality
-  using (_≡_; refl; sym; trans; cong; cong₂)
+  using (_≡_; refl; sym; trans; cong; cong₂; subst)
 open import Relation.Nullary.Decidable.Core using (T?)
 
 open import HEP.DSL.Types
@@ -94,6 +94,17 @@ core-fills (branch c t f) p n r w u with evalExpr u r c
 ... | false = core-fills f p _ r w u
 core-fills (withSF k v a) p n r w u = core-fills a p n r (w * evalExpr u r v) u
 core-fills (hist1D h x e) p n r w u = refl
+core-fills (each {fs} c a) p n r w u = over (lookupRow r c)
+  where
+    over : ∀ os
+         → filterᵇ isFill
+             (concatMap (λ o → run u (innerRow {fs} o r) w (elaborateAt p n a)) os)
+           ≡ map fillEmission
+               (concatMap (λ o → ⟦ a ⟧ (mkCtx (innerRow {fs} o r) p w u)) os)
+    over []       = refl
+    over (o ∷ os) =
+      merge (run u (innerRow {fs} o r) w (elaborateAt p n a)) _
+            (core-fills a p n (innerRow {fs} o r) w u) (over os)
 
 ------------------------------------------------------------------------
 -- Cutflows
@@ -163,6 +174,32 @@ private
   cutflow : Analysis Γ → CutCtx Γ → List CutEntry
   cutflow = foldAnalysis cutflowAlg
 
+  -- Cutflows of the objects of an `each` are added line by line.
+  rows-merge : ∀ t s → rows (zipWith mergeCutEntry t s) ≡ zipWith _∙_ (rows t) (rows s)
+  rows-merge []      s       = refl
+  rows-merge (_ ∷ t) []      = refl
+  rows-merge (_ ∷ t) (_ ∷ s) = cong (_ ∷_) (rows-merge t s)
+
+  zip-zeros : ∀ {xs ys} → All (_≡ 0#) xs → All (_≡ 0#) ys
+            → All (_≡ 0#) (zipWith _∙_ xs ys)
+  zip-zeros []         _          = []
+  zip-zeros (_ ∷ _)    []         = []
+  zip-zeros (refl ∷ a) (refl ∷ b) = Reducer.identityˡ countsR 0# ∷ zip-zeros a b
+
+  zip-length : ∀ (xs ys : List Counts) → length xs ≡ length ys
+             → length (zipWith _∙_ xs ys) ≡ length xs
+  zip-length []       []       _ = refl
+  zip-length (_ ∷ xs) (_ ∷ ys) e = cong suc (zip-length xs ys (ℕP.suc-injective e))
+
+  rowAt-zip : ∀ n xs ys k → length xs ≡ length ys
+            → rowAt n (zipWith _∙_ xs ys) k ≡ rowAt n xs k ∙ rowAt n ys k
+  rowAt-zip zero    []       []       k       _ = sym (Reducer.identityˡ countsR 0#)
+  rowAt-zip zero    (_ ∷ _)  (_ ∷ _)  zero    _ = refl
+  rowAt-zip zero    (_ ∷ xs) (_ ∷ ys) (suc k) e =
+    rowAt-zip zero xs ys k (ℕP.suc-injective e)
+  rowAt-zip (suc n) xs ys zero    _ = sym (Reducer.identityˡ countsR 0#)
+  rowAt-zip (suc n) xs ys (suc k) e = rowAt-zip n xs ys k e
+
   -- Behind a failed cut every line is zero.
   unreached : ∀ (a : Analysis Γ) p r w u
             → All (_≡ 0#) (rows (cutflow a (mkCutCtx r p w u false)))
@@ -180,6 +217,19 @@ private
                 (unreached t p r w u) (unreached f p r w u)
   unreached (withSF k v a) p r w u = unreached a p r (w * evalExpr u r v) u
   unreached (hist1D h x e) p r w u = []
+  unreached (each {fs} c a) p r w u =
+    over (lookupRow r c) _ (unreached a p (innerRow {fs} zeroObj r) w u)
+    where
+      body : ORow fs → List CutEntry
+      body o = cutflow a (mkCutCtx (innerRow {fs} o r) p w u false)
+
+      over : ∀ os t → All (_≡ 0#) (rows t)
+           → All (_≡ 0#) (rows (foldl (λ t o → zipWith mergeCutEntry t (body o)) t os))
+      over []       t z = z
+      over (o ∷ os) t z =
+        over os (zipWith mergeCutEntry t (body o))
+          (subst (All (_≡ 0#)) (sym (rows-merge t (body o)))
+                 (zip-zeros z (unreached a p (innerRow {fs} o r) w u)))
 
   sites-length : ∀ (a : Analysis Γ) p r w u m
                → length (rows (cutflow a (mkCutCtx r p w u m))) ≡ length (cutSites p a)
@@ -276,6 +326,41 @@ core-rows (branch c t f) p n r w u k =
     m = suc n + length (cutSites p t)
 core-rows (withSF x v a) p n r w u k = core-rows a p n r (w * evalExpr u r v) u k
 core-rows (hist1D h x e) p n r w u k = sym (rowAt-[] n k)
+core-rows (each {fs} c a) p n r w u k =
+  sym (trans (over (lookupRow r c) start (sites-length a p r₀ w u false))
+        (trans (cong (_∙ cutState k (concatMap emit (lookupRow r c)))
+                     (rowAt-zeros n (unreached a p r₀ w u) k))
+               (Reducer.identityˡ countsR _)))
+  where
+    r₀    = innerRow {fs} zeroObj r
+    start = cutflow a (mkCutCtx r₀ p w u false)
+
+    body : ORow fs → List CutEntry
+    body o = cutflow a (mkCutCtx (innerRow {fs} o r) p w u true)
+
+    emit : ORow fs → List Emission
+    emit o = run u (innerRow {fs} o r) w (elaborateAt p n a)
+
+    over : ∀ os t → length (rows t) ≡ length (cutSites p a)
+         → rowAt n (rows (foldl (λ t o → zipWith mergeCutEntry t (body o)) t os)) k
+           ≡ rowAt n (rows t) k ∙ cutState k (concatMap emit os)
+    over []       t _ = sym (Cuts.identityʳ _)
+    over (o ∷ os) t e =
+      trans (over os (zipWith mergeCutEntry t (body o))
+                  (trans (cong length (rows-merge t (body o)))
+                         (trans (zip-length (rows t) (rows (body o)) same) e)))
+        (trans (cong (_∙ rest)
+                  (trans (cong (λ l → rowAt n l k) (rows-merge t (body o)))
+                    (trans (rowAt-zip n (rows t) (rows (body o)) k same)
+                      (cong (rowAt n (rows t) k ∙_)
+                            (sym (core-rows a p n (innerRow {fs} o r) w u k))))))
+          (trans (Reducer.assoc countsR (rowAt n (rows t) k) _ _)
+                 (cong (rowAt n (rows t) k ∙_)
+                       (sym (split-cuts k (emit o) (concatMap emit os))))))
+      where
+        rest = cutState k (concatMap emit os)
+        same : length (rows t) ≡ length (rows (body o))
+        same = trans e (sym (sites-length a p (innerRow {fs} o r) w u true))
 
 ------------------------------------------------------------------------
 -- Streams of events: facts about every program and every output

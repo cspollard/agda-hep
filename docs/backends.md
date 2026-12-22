@@ -33,7 +33,7 @@ The lowering emits one update per variation slot inside the same loop, only for 
 
 ## 2. Reference Evaluation Oracle (`HEP.Backend.Eval`)
 
-`evalAlg : AnalysisAlg Γ (EvalM Γ)` executes an `Analysis Γ` over `Event Γ` (a weight and one row of the schema) in exact `ℚ` arithmetic, producing a list of `FillRecord`s (`histPath`, `varId`, `fillAxis`, `value`, `fillWgt`). `binOf : Axis → ℚ → ℕ` is the reference binning: uniform bins on `[lo, hi]`, with under- and overflow clamped into the edge bins.
+`evalAlg : AnalysisAlg EvalM` executes an `Analysis Γ` over `Event Γ` (a weight and one row of the schema) in exact `ℚ` arithmetic, producing a list of `FillRecord`s (`histPath`, `varId`, `fillAxis`, `value`, `fillWgt`). `binOf : Axis → ℚ → ℕ` is the reference binning: uniform bins on `[lo, hi]`, with under- and overflow clamped into the edge bins.
 
 Exact arithmetic lets tests check trigger short-circuiting, fractional scale factors and systematic variations by `refl`. It is the specification the compiled backends should agree with.
 
@@ -41,7 +41,7 @@ Exact arithmetic lets tests check trigger short-circuiting, fractional scale fac
 
 ## 3. Cutflow & Inefficiency SF Backend (`HEP.Backend.Cutflow`)
 
-`cutflowAlg : AnalysisAlg CutflowM` tracks **both** `passN`/`passW` and `failN`/`failW` at every `when` cut and `branch` condition, separately for each variation. Entries (`cutVar`, `cutPath`, `cutName`, counts) come in the order the cuts are written, with zeros where an outer cut failed, so `cutflowStream` can add them up over events. Even when an event fails a cut, its accumulated scale-factor weight is preserved in `failW`—closing the inefficiency-SF `TODO`s from `haskell-atlas` (`physObjH` and `collapsePO`). `mergeCutEntry` provides the pointwise monoid merge matching `mergeHist`. The compiled kernels fill the same cutflow (§5).
+`cutflowAlg : AnalysisAlg CutflowM` (where a cut inside `each` counts objects) tracks **both** `passN`/`passW` and `failN`/`failW` at every `when` cut and `branch` condition, separately for each variation. Entries (`cutVar`, `cutPath`, `cutName`, counts) come in the order the cuts are written, with zeros where an outer cut failed, so `cutflowStream` can add them up over events. Even when an event fails a cut, its accumulated scale-factor weight is preserved in `failW`—closing the inefficiency-SF `TODO`s from `haskell-atlas` (`physObjH` and `collapsePO`). `mergeCutEntry` provides the pointwise monoid merge matching `mergeHist`. The compiled kernels fill the same cutflow (§5).
 
 ---
 
@@ -61,7 +61,7 @@ deadBranchElim-sound : ∀ a vs e → evalUnder vs (deadBranchElim a) e ≡ eval
 `agda-hep` lowers into `deps/agda-mlir`'s `Syntax.Prog ΣHEP` and `Codegen.Prog`:
 
 - [`HEP.MLIR.Sig`](../src/HEP/MLIR/Sig.agda) — `ΣHEP`, its printer and `eqHEP : Dec₂ ΣHEP` (enabling `Codegen.CSE`). Elementwise ops are indexed by a lane `Width` (`one` or `batch B`).
-- [`HEP.MLIR.LowerAnalysis`](../src/HEP/MLIR/LowerAnalysis.agda) — one lowering for both widths, from the core program that `HEP.Core.Elaborate` makes of an analysis: a single fused `scf.for` loop filling histograms and cutflow, with branchless masked cuts, register-level scale factors, typed column loads, and axes and indices fixed at compile time.
+- [`HEP.MLIR.LowerAnalysis`](../src/HEP/MLIR/LowerAnalysis.agda) — one lowering for both widths, from the core program that `HEP.Core.Elaborate` makes of an analysis: a single fused `scf.for` loop filling histograms and cutflow, with branchless masked cuts, register-level scale factors, typed column loads, and axes and indices fixed at compile time. Each `each` is an inner `scf.for` over the event's objects (one per lane when batched).
 - [`HEP.MLIR.Body`](../src/HEP/MLIR/Body.agda) — the parts of a `fold` and its `scf.for`; `printHEP` is here.
 - [`HEP.MLIR.Model`](../src/HEP/MLIR/Model.agda), [`Correct`](../src/HEP/MLIR/Correct.agda), [`Kernel`](../src/HEP/MLIR/Kernel.agda) — a reference model of the operations and the proof that the analysis kernel is right in it.
 - [`runtime/hep_rt.h`](../runtime/hep_rt.h) — the C view of a kernel: one buffer per column, the weights, an index range, and the histogram and cutflow buffers it adds into.

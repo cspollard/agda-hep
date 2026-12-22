@@ -76,6 +76,9 @@ fuseCuts (branch c t f) =
   let rewritten t′ p s = fuseCuts t
       rewritten f′ q u = fuseCuts f
   in rewritten (branch c t′ f′) (branch-cong c p q) (s ++ u)
+fuseCuts (each c a) =
+  let rewritten a′ p s = fuseCuts a
+  in rewritten (each c a′) (each-cong c p) s
 fuseCuts (withSF k w a) =
   let rewritten a′ p s = fuseCuts a
   in rewritten (withSF k w a′) (withSF-cong k w p) s
@@ -157,6 +160,9 @@ share (branch c t f) =
   let rewritten t′ p s = share t
       rewritten f′ q u = share f
   in rewritten (branch c t′ f′) (branch-cong c p q) (s ++ u)
+share (each c a) =
+  let rewritten a′ p s = share a
+  in rewritten (each c a′) (each-cong c p) s
 share (withSF k w a) =
   let rewritten a′ p s = share a
   in rewritten (withSF k w a′) (withSF-cong k w p) s

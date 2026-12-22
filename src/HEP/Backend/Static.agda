@@ -29,7 +29,7 @@ open import HEP.DSL.Types using (Axis; nBins; sameAxis; joinPath)
 open import HEP.DSL.Analysis using (Analysis)
 open import HEP.DSL.Algebra using (AnalysisAlg; foldAnalysis)
 open import HEP.DSL.Variations using (unionℕ; variations)
-open import HEP.Core.Program using (Program; skip; _&_; guard; scale; put; moments; counts)
+open import HEP.Core.Program using (Program; skip; _&_; guard; scale; put; each; moments; counts)
 open import HEP.Core.Elaborate using (elaborate)
 
 private
@@ -111,7 +111,7 @@ addSF k r = record r
   }
 
 -- The Static analysis backend as an `AnalysisAlg`.
-staticAlg : ∀ {Γ} → AnalysisAlg Γ StaticReport
+staticAlg : AnalysisAlg (λ _ → StaticReport)
 staticAlg = record
   { onEmpty  = emptyReport
   ; onPar    = mergePar
@@ -120,6 +120,7 @@ staticAlg = record
   ; onBranch = λ _ t f → mergeBranch t f
   ; onSF     = λ k _ r → addSF k r
   ; onHist1D = λ name x _ → mkReport ((name , x) ∷ []) [] [] false false
+  ; onEach   = λ _ r → r
   }
 
 -- The histograms of a program, one per path.
@@ -130,6 +131,7 @@ programHists (guard c a)          = programHists a
 programHists (scale v a)          = programHists a
 programHists (put moments site e) = site ∷ []
 programHists (put counts k e)     = []
+programHists (each c a)           = programHists a
 
 -- `staticAlg` leaves `varIds` empty; they come from `variations`, the same
 -- function that decides which universes the reference evaluator runs.

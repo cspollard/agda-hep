@@ -103,6 +103,16 @@ jetAnalysis =
       ( hist1D "taght" htAxis taggedHt
       ∥ hist1D "gap" htAxis gap
       ∥ hist1D "three" countAxis three)
+  -- Once per jet: the event's cut and weight carry into the loop, and a cut
+  -- inside it counts jets.
+  ∥ channel "jet"
+      (when (# "pass_trig")
+        (withSF 1 (add (litN 1) nTags)
+          (forEach "jets"
+            ( hist1D "pt" htAxis (varied 1 (# "pt") (mul (# "pt") (lit (dec 125 2))))
+            ∥ when (ge (varied 1 (# "pt") (mul (# "pt") (lit (dec 125 2)))) (# "met"))
+                (withSF 2 (ite (# "btag") (litN 2) (litN 1))
+                  (hist1D "hard" htAxis (# "pt")))))))
 
 jetEvents : List (Event Jets)
 jetEvents =

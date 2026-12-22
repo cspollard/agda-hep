@@ -99,7 +99,7 @@ EvalM : Schema → Set
 EvalM Γ = EvalCtx Γ → List FillRecord
 
 -- Reference evaluation backend.
-evalAlg : ∀ {Γ} → AnalysisAlg Γ (EvalM Γ)
+evalAlg : AnalysisAlg EvalM
 evalAlg = record
   { onEmpty  = λ _ → []
   ; onPar    = λ a b ctx → a ctx ++ b ctx
@@ -119,6 +119,10 @@ evalAlg = record
                    (evalIn ctx obs)
                    (ctxWeight ctx)
                  ∷ []
+  ; onEach   = λ {_} {fs} c body ctx →
+                 concatMap (λ o → body (mkCtx (innerRow {fs} o (ctxRow ctx)) (ctxPath ctx)
+                                              (ctxWeight ctx) (ctxVar ctx)))
+                           (lookupRow (ctxRow ctx) c)
   }
 
 -- Evaluate over a single event, once per universe in `universes vs`. Every

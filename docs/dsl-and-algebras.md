@@ -32,19 +32,21 @@ Both syntax trees are indexed by the schema `Γ`:
    - **`Selective` control flow:** `when`, `branch` (and helper `condSF`).
    - **Scale factors:** `withSF` (slot ID + weight expression). Systematic variations are not a scope but an expression, `varied v nominal shifted`.
    - **Leaf reductions:** `hist1D` (name, axis, observable).
+   - **Per object:** `each` (and `forEach` by name) runs an analysis of the collection's fields and the event's scalars once per object.
 
-Every constructor is plain syntax, with no host functions, so every backend can inspect the analysis before running any event. A schema column may be a collection of objects with scalar fields (`"jets" ∶* fields`); `fold` maps each object to items, then runs a step from a start state over them, the state being a tuple of scalars. Folds are values (`HEP.DSL.Fold`, see [`moore-and-histograms.md`](moore-and-histograms.md)) that combine with `map`, `zipWith`, `premap` and `prefilter` and run with `over`; `sumOver`, `countOf`, `maxOver`, `anyOf`, `allOf` and `leadingOf` are shorthands. Items read one object's fields and the event's scalars, so folds do not nest. There are no per-object histograms or cuts yet.
+Every constructor is plain syntax, with no host functions, so every backend can inspect the analysis before running any event. A schema column may be a collection of objects with scalar fields (`"jets" ∶* fields`); `fold` maps each object to items, then runs a step from a start state over them, the state being a tuple of scalars. Folds are values (`HEP.DSL.Fold`, see [`moore-and-histograms.md`](moore-and-histograms.md)) that combine with `map`, `zipWith`, `premap` and `prefilter` and run with `over`; `sumOver`, `countOf`, `maxOver`, `anyOf`, `allOf` and `leadingOf` are shorthands. Items read one object's fields and the event's scalars, so folds do not nest, and neither does `each`.
 
 ---
 
 ## 3. Backends as Algebras (`HEP.DSL.Algebra`)
 
 - **`ExprAlg F G`** with `foldExpr : ExprAlg F G → Expr Γ τ → F Γ τ` (`G` for tuples); the schema is an argument because the parts of a `fold` have their own.
-- **`AnalysisAlg Γ R`** with `foldAnalysis : AnalysisAlg Γ R → Analysis Γ → R`:
+- **`AnalysisAlg R`** with `foldAnalysis : AnalysisAlg R → Analysis Γ → R Γ` (the body of `each` has another schema, so there is a carrier for each):
   - `onEmpty`, `onPar` — monoidal fan-out
   - `onChan` — channel label scoping
   - `onWhen`, `onBranch` — `Selective` conditionals
   - `onSF` — SF slot scopes
   - `onHist1D` — leaf histogram reduction
+  - `onEach` — a result for the body's schema, made into one for this schema
 
 A new backend is a new algebra; neither the DSL nor user analyses change. `HEP.DSL.Show` (the pretty printer) is the smallest example.
