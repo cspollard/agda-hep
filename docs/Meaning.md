@@ -1,78 +1,110 @@
 # One meaning
 
-The plan for the step after 3c of the [roadmap](roadmap.md), and before collections as values. It makes the categorical meaning of [`Categories.md`](Categories.md) §2 the definition, and everything else a consequence. Nothing here is in the library yet. §3 says what has been checked in a sketch.
+The plan for step 3′ of the [roadmap](roadmap.md), before collections as values. It makes the categorical meaning of [`Categories.md`](Categories.md) §2 the definition, and everything else a consequence. Nothing here is in the library yet. The setting of §2 is a type-checked sketch, [`docs/meaning/`](meaning/) (§3).
 
 ## 1. The problem
 
-An analysis has several meanings today: the fills of `Eval`, the entries of `Cutflow`, the emissions of the core, and the observations of the bridge. Each is defined by its own recursion on syntax, and theorems connect them. So a law is proved once per output. Renaming has one theorem for fills, one for bins, one for cutflow counts and one for whole cutflow entries. `via` has two of each law. Every new construct pays this again, and collections as values will add several.
+An analysis has several meanings today: the fills of `Eval`, the entries of `Cutflow`, the emissions of the core, and the observations of the bridge. Each is its own recursion on syntax, and theorems connect them. So a law is proved once per output: renaming, transport and `via` each have several versions. Every new construct pays this again.
 
-## 2. The idea
+The categories are also implicit. The functor laws are proved one by one, but nothing says that they are functor laws. `agda-categories` is used only for the functor of `HEP.Variation`.
 
-**What an event does is a list of what its leaves record.** A leaf sees values, never expressions:
+## 2. The setting
+
+**Generators.** A step is a chain of generators, and a leaf records something:
 
 ```
-data Leaf : Set where
-  fill : (path : String) → Axis → (value weight : ℚ) → Leaf
-  tick : (row : ℕ) → (passed : Bool) → (weight : ℚ) → Leaf
-
-mean : Analysis Γ → String → ℕ → Universe → Row Γ → ℚ → List Leaf
+Gen Γ Δ :   keep c     weigh w     arr f     within s     over r
+Leaf Γ  :   hist name axis e       tally name c
 ```
 
-`List Leaf` is the free monoid on leaves. So any output is a function `Leaf → M` into a monoid, extended to lists in the only way that respects `++`:
+`within` is a channel. `over r` goes to one object of the collection `r` at a time, so today's `each` is `arr` followed by `over`.
 
-| Output | `M` | Status |
-|---|---|---|
-| fills, in order | lists of `FillRecord` | the reference evaluator |
-| emissions of the core | lists of `Emission` | what kernels are lowered from |
-| the total of an event in a bin | `ℚ` | then `end` gives `Σy` and `Σy²` |
-| cutflow counts | `ℕ → Counts` | the names come from the syntax (`cutSites`) |
-| what a kernel adds to a cell | `ℚ` | `contrib` in `HEP.MLIR.Model` is already of this form |
+**Four pieces**, each a value of an `agda-categories` type:
 
-The end of an event is not a map of this kind, and must not be: squaring is not additive. A sample is a list of events, each a `List Leaf`, and `binState` ends each before adding ([`Categories.md`](Categories.md) §2.5).
+| | What it is |
+|---|---|
+| `𝕊` | the free category on the generators: schemas, and chains of steps |
+| `𝕂` | what steps mean: `Universe → Row Γ → List (W × Row Δ)`, where `W` is a channel path and a weight. Composition multiplies weights and joins paths |
+| `𝕄 : 𝕊 → 𝕂` | the meaning of steps, a functor |
+| `𝕆 X : 𝕂ᵒᵖ → CMon` | the observations of an event with values in a commutative monoid `X`. A step acts by adding up over the rows it gives |
 
-**In categorical terms**, writing `𝕂` for schemas with the meanings of steps, and `O M Γ` for functions from an event of `Γ` to `M`:
+`𝕂` is larger than the steps of [`Categories.md`](Categories.md) §2.2, which give at most one row. The loop `over` gives many. Steps that count or select jointly stay as they are there.
 
-1. Syntactic steps form a category, and their meaning is a functor to `𝕂`.
-2. Analyses are a functor from steps, reversed, to monoids: `via` is its action. The monoid is `∥` up to equivalence.
-3. `O M` is a functor from `𝕂`, reversed, to monoids, and also a functor in `M`.
-4. **The meaning is a natural transformation** from analyses to `O (List Leaf)`. Naturality in the schema is the transport theorem. Every output is this followed by a map of monoids.
+**Analyses are free.** An analysis is a leaf, a sum `∥` of analyses, or a generator applied to an analysis. Up to the laws every meaning must satisfy, this is the *free presheaf of commutative monoids on the leaves*, over `𝕊`:
 
-So a law is proved once, about `mean`, and holds of every output by applying a function to both sides.
+> For any presheaf of commutative monoids `P` on `𝕊`, and any choice of what leaves mean in `P`, there is exactly one natural transformation from analyses to `P` that agrees with it on leaves.
 
-**Two equivalences.** Some laws hold for fills and not for cutflows, such as fusing two counted cuts. So equivalence is relative to an output: `a` and `b` agree after `f`, up to order. Fills and cutflows are two choices of `f`. Agreement of `mean` itself is the strongest, and gives both.
+This does three jobs:
+
+- **It defines the meaning.** Take `P` to be `𝕆 (Bag Record) ∘ 𝕄`, with a leaf giving one record: the path, the name, and the *value* and weight. Call it `mean`.
+- **Naturality is transport.** `mean` of `via k a` is `mean a` after `k`: for renamings, arrows, cuts, weights, channels and loops at once. There is one proof, and it does not look at the generators.
+- **Uniqueness connects the outputs.** Any homomorphism `h` out of bags of records gives an output, and it is the same to apply `h` to `mean` or to compute with `h` on the leaves. Fills, bin totals, cutflow counts and kernel cells are choices of `h`.
+
+**Why commutative.** `over r (a ∥ b)` interleaves the records of `a` and `b`, and `over r a ∥ over r b` does not. They agree only up to order. So order is not part of the meaning, and `Eval`'s lists are one presentation of it.
+
+**The end of an event is not a homomorphism**, and must not be: squaring is not additive. A sample is a list of events, each a bag of records, and `binState` ends each before adding ([`Categories.md`](Categories.md) §2.5).
+
+**What freeness does not give.** Some equations hold of particular outputs and not of all, such as fusing two cuts into one on `andB`, or commuting two cuts. They are facts about `𝕂`, or about an output, and are proved there.
+
+### Names belong to the syntax
+
+Today a cutflow row is named by the *printed* cut. Renaming a column then renames the row, so the meaning is not natural. That is why the cutflow theorems need `KeepsNames` and `keepsAll`, or speak of counts only.
+
+So `tally` takes a name, as `hist1D` does. `cut c` can still supply the printed cut when the analysis is written, so nothing changes for the user. From then on it is data that no step touches. This settles item 11 of [`Categories.md`](Categories.md) §8 as recommended there: a row is a channel path and a name. The cost is that repeated names in one channel must be refused, or numbered.
 
 ## 3. What has been checked
 
-In a sketch against the library at stage 3a, without postulates, about 150 lines in all:
+[`docs/meaning/`](meaning/), `--without-K --safe`, no postulates, about 630 lines. It checks in a few seconds once the library is built. `make check` does not cover it.
 
-| Claim | Consequence |
+| Claim | File |
 |---|---|
-| The core's emissions are `mean`, leaf by leaf, in order | the lowering and its proofs can stay as they are |
-| The fills of `Eval` are `mean`, with ticks dropped, in order | theorems about fills transfer |
-| `mean` of a renamed analysis on a row is `mean` of the original on the row it reads | one theorem in place of the separate ones for fills, bins and counts, with no condition on names |
+| `CMon` and `𝕊` are categories, analyses are a functor `𝕊ᵒᵖ → CMon`, and it is the free one: existence, naturality, uniqueness. For any objects, generators and leaves | `FreeAnalyses` (`𝔸`, `meaning`, `natural`, `unique`) |
+| `𝕂` is a category, `𝕄` and `𝕆 X` are functors, for the real schemas, expressions and arrows | `HEPAnalyses` |
+| Transport along an arrow, as a case of naturality | `HEPAnalyses.transport` |
+| Every homomorphism out of bags of records is determined by the leaves | `HEPAnalyses.Image` |
+| Today's `Analysis` embeds, `bind` and `each` included, and the fills of `Eval` are the image of `mean`, in the same order | `Embeds.embeds` |
 
-The last needs no condition because names are not part of a leaf. Whole cutflow entries still need names to be kept, which is now a fact about `cutSites` and not about events.
+An earlier sketch, at stage 3a, showed that the core's emissions are such an image too, so the lowering can stay as it is.
 
-**Not checked:** `arr`, `bind` and `Counted`, since the constructors were not there; the statement for cutflows as a map from `mean` (today's `Cutflow` is a list with a zero entry for each cut not reached, so it is the counts laid out over `cutSites`); equivalence relative to an output; the packaging with `agda-categories`; and what any of this does to checking time.
+**Not checked:** cutflow rows as an image of `mean`, where a row that no event reaches must come from the syntax; the core with `bind`; `Counted` steps, which should be `leaf ∥ via k`; the cost of checking once the proofs of the library rest on this.
 
-## 4. The plan
+## 4. Do the connectives of agda-reals help?
+
+**What they are.** `Categories.Internal` is the logic of predicates in a category `𝒞` that is regular and extensive: a predicate on `X` is a subobject of `X`, with `∧`, `∨`, `∃`, and `∀`, `⇒` where they exist. Its newest parts are a proof language for the coherent fragment, and theories whose models are carried along functors. We depend on an older commit, from before the logic became its own folder, and use only the real numbers.
+
+**Where they would apply: to values, not to steps.** The logic speaks of predicates on event data. That is the category `𝔼` of [`Categories.md`](Categories.md) §2.1. It says nothing about monoids, presheaves or effects, so it does not help to build §2.
+
+**For exact numbers they add nothing yet.** Comparison of rationals is decidable, so a cut is a map to `Bool`, and the connectives on cuts are `andB`, `orB` and `notB`. For propositions about cuts, `𝒞` is `Setoids`, and there the logic agrees with Agda's own `×`, `⊎`, `Σ` and `Π` (`Internal.Instance.Setoids`). Using Agda directly says the same with less work.
+
+**Three places where they would matter:**
+
+1. **Real-valued data.** On the reals `x ≥ y` is not decidable, so a cut is *not* a map to `Bool`. It is a subobject, and "keep or drop" does not cover the whole space without more assumptions. An analysis of real-valued events needs predicates as subobjects.
+2. **Another category of values.** With `𝔼` a parameter, an analysis could be read in quasi-Borel spaces ([`qbs`](../deps/qbs)), where the expected yield is an integral, and compared with what a sample estimates. `qbs` proves finite limits and colimits, but not that they make the category regular and extensive, so the logic cannot be used there today.
+3. **Side conditions.** Some optimisations rest on entailments between cuts. Two leaves need no scratch if their cuts exclude each other, `c ∧ d ⊢ ⊥`. The check today is syntactic, and refuses `pt < 50` against `pt ≥ 50` unless one is written as the negation of the other. The coherent proof language is the right shape for such proofs, but a small decision procedure for comparisons with constants would serve analysts better.
+
+**Decision.** Do not depend on the logic for this step. Keep the door open: `HEP.Semantics` should reach expressions only through `evalExpr`, so that `𝔼` can become a parameter. Take up item 1 or 2 when expected yields are wanted, and move the `agda-reals` submodule forward then.
+
+What is worth taking from `agda-reals` now is the method: say what a thing is by a universal property, and let constructions be instances of it. §2 does this for analyses.
+
+## 5. The plan
 
 | Stage | Deliverable | Done when |
 |---|---|---|
-| **M1. The meaning** | `Leaf` and `mean`, with `bind`. `Eval`, `Cutflow` and the core proved to be images of it. The image under a function to a monoid, with its laws | the three evaluators are connected to `mean`, and nothing else has changed |
-| **M2. Laws once** | Transport along steps, the laws of `via`, `∥`, `each` and renaming, all about `mean`. Equivalence relative to an output. The old theorems become corollaries, or go | each law has one proof by induction on syntax |
-| **M3. The definition** | `mean` becomes the specification. `Eval` and `Cutflow` become its images by definition. The bridge shrinks to the general effect `N` and the instances it still needs | `CLAUDE.md` and [`Semantics.md`](Semantics.md) name one definition; `rt-test` compares kernels with it |
-| **M4. The structure, by name** | The category of steps, the functor of analyses and the natural transformation, as values of `agda-categories` types, in a module the pipeline does not import | the statement of §2 type-checks |
+| **M0. Names** | `tally` carries a name, `cut` supplies the printed cut, and `compile` refuses repeats in a channel | cutflow theorems hold with no condition on names, and `KeepsNames` is gone from them. Kernels print the same text |
+| **M1. The setting** | The sketch in the library: `CMon`, the free presheaf, `𝕂`, `𝕄`, `𝕆`, `mean`. `Eval`, `Cutflow` and the core proved to be its images | the evaluators are connected to `mean`, and nothing else has changed |
+| **M2. Laws once** | Transport, renaming and `via` from naturality. Fusing and commuting cuts and weights, from `𝕂`. The old theorems become corollaries, or go | no law of steps has more than one proof by induction on syntax |
+| **M3. The definition** | `mean` is the specification. The bridge shrinks to the general effect `N` | [`Semantics.md`](Semantics.md) and `CLAUDE.md` name one definition; `rt-test` compares kernels with it |
 
-M1 only adds modules, so it can be merged alone. M2 and M3 change many proofs and no behaviour: kernels must print the same text before and after. M4 is short once M2 is done. It is also the test of whether the structure is really there.
+M0 and M1 can be merged separately. M2 and M3 change many proofs and no behaviour. The categories come first and not last, because the sketch shows they cost little and the other stages are shorter with them.
 
-**Then the bar for a new construct is one clause of `mean`, and one case in each law.** `select` and collections as values are the first to use it.
+**Then a new construct is a generator or a leaf, with one clause of meaning.** Transport and the laws of `∥` hold for it at once. `select` is the first to use this: it is an `arr` on collections, with weights.
 
-## 5. What to watch
+**The syntax stays.** `Analysis` keeps its constructors and is embedded. Lowering, printing and the checks match on them. When `each` loses its values (stage 3d), its constructors and the generators coincide, and it could become the free one itself. Decide then.
+
+## 6. What to watch
 
 - **The guarantees about variations** (`HEP.Semantics.Dependence`) hold of any `ValueAlg`. `mean` must be one, or be proved equal to one.
-- **`make rt-test` runs the specification.** An image over lists must not make generating the expected values much slower. Measure in M3.
+- **`make rt-test` runs the specification.** Computing images of `mean` must not make the expected values much slower. Measure in M3.
 - **Checks on syntax stay.** `needScratch`, scale-factor slots and which variation reaches what are about programs, not meanings ([`Categories.md`](Categories.md) §5).
 - **Cost is invisible here.** Binding a value and copying its expression have the same meaning. That kernels compute it once is a property of the lowering.
-- **Rows of a cutflow are numbered by position**, so `mean` carries a counter. If rows get names ([`Categories.md`](Categories.md) §8, item 11), the counter goes, and `∥` becomes commutative for cutflows too. Decide this before M2.
-- **The Kleisli category for a general effect `N`** stays in `HEP.Category.Effect`. `mean` fixes simulation: a weight and a universe. Whether to define `mean` for any `N` with a reading is left open. It would make data and simulation two uses of one definition, and is not needed for M1 to M4.
+- **The general effect `N`** stays in `HEP.Category.Effect`. `𝕂` fixes simulation: a weight and a universe. Making `𝕂` a parameter would give data and simulation from one definition. The free presheaf already allows it.
