@@ -25,7 +25,6 @@ open import Relation.Nullary.Decidable.Core using (T?; does)
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.DSL.Algebra using (foldAnalysis; ValueAlg; reading)
-open import HEP.DSL.Show using (showExpr)
 open import HEP.DSL.Dependence
 open import HEP.DSL.Variations using (Universe)
 open import HEP.Backend.Eval
@@ -141,8 +140,8 @@ run-nominal φ v r (guard c a)    p o =
   cong₂ (ValueAlg.vGuard φ c)
     (evalExpr-unused v r c (∨-false (uses v c) p))
     (run-nominal φ v r a (∨-falseʳ (uses v c) p) o)
-run-nominal φ v r (tally c)      p _ =
-  cong (ValueAlg.vTally φ c) (evalExpr-unused v r c p)
+run-nominal φ v r (tally n c)    p _ =
+  cong (ValueAlg.vTally φ n c) (evalExpr-unused v r c p)
 run-nominal φ v r (withSF k w a) p o =
   cong₂ (ValueAlg.vSF φ k w)
     (evalExpr-unused v r w (∨-false (uses v w) p))
@@ -199,7 +198,7 @@ fillValue = record
   ; vPar    = λ a b p w → a p w ++ b p w
   ; vChan   = λ s a p w → a (joinPath p s) w
   ; vGuard  = λ _ q a p w → if q then a p w else []
-  ; vTally  = λ _ _ _ _ → []
+  ; vTally  = λ _ _ _ _ _ → []
   ; vSF     = λ _ _ x a p w → a p (w * x)
   ; vHist1D = λ n x _ q p w → mkFill (joinPath p n) nothing x q w ∷ []
   ; vEach   = λ _ _ _ bodies p w → concatMap (λ s → s p w) bodies
@@ -216,7 +215,7 @@ eval-is-fold (channel s a) r p w u = eval-is-fold a r (joinPath p s) w u
 eval-is-fold (guard c a) r p w u with evalExpr u r c
 ... | true  = eval-is-fold a r p w u
 ... | false = refl
-eval-is-fold (tally c) r p w u = refl
+eval-is-fold (tally n c) r p w u = refl
 eval-is-fold (withSF k x a) r p w u = eval-is-fold a r p (w * evalExpr u r x) u
 eval-is-fold (hist1D n x e) r p w u = refl
 eval-is-fold (bind es a) r p w u =
@@ -266,7 +265,7 @@ unfilled h (channel s a) ctx p = unfilled h a _ p
 unfilled h (guard c a) ctx p with evalIn ctx c
 ... | true  = unfilled h a ctx p
 ... | false = refl
-unfilled h (tally c) ctx p = refl
+unfilled h (tally n c) ctx p = refl
 unfilled h (withSF k w a) ctx p = unfilled h a _ p
 unfilled h (hist1D n x e) ctx p rewrite p = refl
 unfilled h (bind es a) ctx p = unfilled h a _ p
@@ -295,7 +294,7 @@ fills-slice h (guard c a) ctx with fills h (ctxPath ctx) a in eq
 ... | true with evalIn ctx c
 ...   | true  = fills-slice h a ctx
 ...   | false = refl
-fills-slice h (tally c) ctx = refl
+fills-slice h (tally n c) ctx = refl
 fills-slice h (bind es a) ctx with fills h (ctxPath ctx) a in eq
 ... | false = unfilled h (bind es a) ctx eq
 ... | true  = fills-slice h a _
@@ -354,7 +353,7 @@ cutValue = record
   ; vPar    = λ a b p w m → a p w m ++ b p w m
   ; vChan   = λ s a p w m → a (joinPath p s) w m
   ; vGuard  = λ _ q a p w m → a p w (m ∧ q)
-  ; vTally  = λ c q p w m → cutEntry nothing p (showExpr c) w m q ∷ []
+  ; vTally  = λ n _ q p w m → cutEntry nothing p n w m q ∷ []
   ; vSF     = λ _ _ x a p w m → a p (w * x) m
   ; vHist1D = λ _ _ _ _ _ _ _ → []
   ; vEach   = λ _ _ zero bodies p w m →
@@ -394,8 +393,8 @@ cutflow-is-fold (a ∥ b) r p w u m =
 cutflow-is-fold (channel s a) r p w u m = cutflow-is-fold a r (joinPath p s) w u m
 cutflow-is-fold (guard c a) r p w u m =
   cutflow-is-fold a r p w u (m ∧ evalExpr u r c)
-cutflow-is-fold (tally c) r p w u m =
-  cong (_∷ []) (retag-entry u p (showExpr c) w m (evalExpr u r c))
+cutflow-is-fold (tally n c) r p w u m =
+  cong (_∷ []) (retag-entry u p n w m (evalExpr u r c))
 cutflow-is-fold (withSF k x a) r p w u m =
   cutflow-is-fold a r p (w * evalExpr u r x) u m
 cutflow-is-fold (hist1D n x e) r p w u m = refl
@@ -456,7 +455,7 @@ cutflow-sites a r p w u m =
             (cong₂ _++_ (keys a r p w m) (keys b r p w m))
     keys (channel s a) r p w m = keys a r (joinPath p s) w m
     keys (guard c a) r p w m = keys a r p w _
-    keys (tally c) r p w m = cong (_∷ []) (key p _ w m _)
+    keys (tally n c) r p w m = cong (_∷ []) (key p _ w m _)
     keys (withSF k x a) r p w m = keys a r p _ m
     keys (hist1D n x e) r p w m = refl
     keys (bind es a) r p w m = keys a (bindRow (evalExprs u r es) r) p w m

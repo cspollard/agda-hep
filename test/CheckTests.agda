@@ -72,6 +72,23 @@ private
       ≡ badName "p t" ∷ repeatedName "x" ∷ badName "a.b" ∷ repeatedName "c" ∷ []
   _ = refl
 
+  -- Two rows of one channel with one name, printed or given. Other channels, and
+  -- other names, are other rows.
+  _ : check (when (# "pass_trig") ptH ∥ when (# "pass_trig") nJetsH)
+      ≡ repeatedRow "" "pass_trig" ∷ []
+  _ = refl
+
+  _ : check {Toy} (channel "a" (whenAs "sel" (# "pass_trig") ptH
+                               ∥ whenAs "sel" (# "is_barrel") nJetsH))
+      ≡ repeatedRow "a" "sel" ∷ []
+  _ = refl
+
+  _ : check {Toy} (channel "a" (when (# "pass_trig") ptH)
+                   ∥ channel "b" (when (# "pass_trig") ptH)
+                   ∥ channel "c" (when (# "pass_trig") nJetsH
+                                  ∥ whenAs "again" (# "pass_trig") nJetsH)) ≡ []
+  _ = refl
+
   -- A rejected analysis, kernel name or batch size gives no MLIR.
   _ : compile nothing "k" (hist1D {Toy} "none" (axis 0 0 1) (# "pt"))
       ≡ inj₁ (emptyAxis "none" ∷ [])
@@ -79,4 +96,8 @@ private
 
   _ : compile (just 0) "2x" demoAnalysis
       ≡ inj₁ (badKernelName "2x" ∷ emptyBatch ∷ [])
+  _ = refl
+
+  _ : compile nothing "k" (when (# "pass_trig") ptH ∥ when (# "pass_trig") nJetsH)
+      ≡ inj₁ (repeatedRow "" "pass_trig" ∷ [])
   _ = refl

@@ -77,7 +77,7 @@ reapplied s empty          = []
 reapplied s (a ∥ b)        = reapplied s a ++ reapplied s b
 reapplied s (channel _ a)  = reapplied s a
 reapplied s (guard _ a)    = reapplied s a
-reapplied s (tally _)      = []
+reapplied s (tally _ _)    = []
 reapplied s (withSF k _ a) =
   (if elemℕ k s then k ∷ [] else []) ++ reapplied (k ∷ s) a
 reapplied s (hist1D _ _ _) = []
@@ -120,7 +120,7 @@ staticAlg = record
   ; onPar    = merge
   ; onChan   = prefixHists
   ; onGuard  = λ _ r → r
-  ; onTally  = λ _ → emptyReport
+  ; onTally  = λ _ _ → emptyReport
   ; onSF     = λ k _ r → addSF k r
   ; onHist1D = λ name x _ → mkReport ((name , x) ∷ []) [] [] false false
   ; onEach   = λ _ _ r → r

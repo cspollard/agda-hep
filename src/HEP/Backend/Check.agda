@@ -8,16 +8,20 @@ open import Data.Bool.Base using (Bool; true; false; _∧_; _∨_; if_then_else_
 open import Data.Bool.ListAction using (all; any)
 open import Data.Char.Base using (Char; toℕ)
 open import Data.List.Base
-  using (List; []; _∷_; _++_; map; concatMap; filterᵇ; deduplicateᵇ)
+  using (List; []; _∷_; _++_; map; concatMap; filterᵇ; deduplicate; deduplicateᵇ)
 open import Data.Nat.Base using (ℕ; zero; suc; _≤ᵇ_; _≡ᵇ_)
 open import Data.Nat.Show using (show)
-open import Data.Product.Base using (_×_; _,_; proj₁; proj₂)
+open import Data.Product.Base using (_×_; _,_; proj₁; proj₂; uncurry)
+open import Data.Product.Properties using (≡-dec)
 open import Data.String.Base using (String; toList) renaming (_++_ to _++ˢ_)
 import Data.String.Properties as StrP
+open import Relation.Binary.Definitions using (DecidableEquality)
 open import Relation.Nullary.Decidable.Core using (does)
+import Data.List.Membership.DecPropositional as Membership
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
+open import HEP.Backend.Cutflow using (cutSites)
 open import HEP.Backend.Static using (reapplied; clashes)
 open import HEP.Core.Program using (histSites)
 open import HEP.Core.Elaborate using (elaborate)
@@ -31,6 +35,7 @@ data Problem : Set where
   repeatedName  : (name : String) → Problem
   badKernelName : (name : String) → Problem
   emptyBatch    : Problem
+  repeatedRow   : (path name : String) → Problem   -- two cutflow rows
 
 showProblem : Problem → String
 showProblem (duplicateSF k)    = "scale factor " ++ˢ show k ++ˢ " is applied inside itself"
@@ -43,6 +48,8 @@ showProblem (badName n)        =
 showProblem (repeatedName n)   = "name used twice in one schema or collection: " ++ˢ n
 showProblem (badKernelName n)  = "not a valid kernel name: \"" ++ˢ n ++ˢ "\""
 showProblem emptyBatch         = "the batch size is zero"
+showProblem (repeatedRow p n)  =
+  "cutflow row name used twice in channel \"" ++ˢ p ++ˢ "\": " ++ˢ n
 
 ------------------------------------------------------------------------
 -- Names
@@ -70,20 +77,23 @@ validKernelName s with toList s
 ... | []     = false
 ... | c ∷ cs = letter c ∧ all identChar cs
 
-private
-  _∈ˢ_ : String → List String → Bool
-  x ∈ˢ xs = any (λ y → does (x StrP.≟ y)) xs
+-- Elements that occur again later in the list. If there are none, the list is
+-- `Unique` (`HEP.Backend.CheckProofs.unrepeated`).
+repeated : {A : Set} → DecidableEquality A → List A → List A
+repeated _≟_ []       = []
+repeated _≟_ (x ∷ xs) =
+  if does (x ∈? xs) then x ∷ repeated _≟_ xs else repeated _≟_ xs
+  where open Membership _≟_ using (_∈?_)
 
--- Names that occur again later in the list.
-repeated : List String → List String
-repeated []       = []
-repeated (x ∷ xs) = if x ∈ˢ xs then x ∷ repeated xs else repeated xs
+-- A cutflow row is identified by its channel path and name.
+_≟ᵏ_ : DecidableEquality (String × String)
+_≟ᵏ_ = ≡-dec StrP._≟_ StrP._≟_
 
 private
   nameProblems : List String → List Problem
   nameProblems ns =
     map badName (filterᵇ (λ n → if validName n then false else true) ns)
-      ++ map repeatedName (repeated ns)
+      ++ map repeatedName (repeated StrP._≟_ ns)
 
 fieldProblems : Schema → List Problem
 fieldProblems []                        = []
@@ -104,7 +114,7 @@ labels empty          = []
 labels (a ∥ b)        = labels a ++ labels b
 labels (channel s a)  = s ∷ labels a
 labels (guard _ a)    = labels a
-labels (tally _)      = []
+labels (tally _ _)    = []
 labels (withSF _ _ a) = labels a
 labels (hist1D n _ _) = n ∷ []
 labels (each _ _ a)   = labels a
@@ -127,13 +137,16 @@ private
   distinct : List String → List String
   distinct = deduplicateᵇ (λ x y → does (x StrP.≟ y))
 
-labelProblems sfProblems clashProblems axisProblems
+labelProblems sfProblems clashProblems axisProblems rowProblems
   : ∀ {Γ} → Analysis Γ → List Problem
 labelProblems a = map slashInLabel (distinct (filterᵇ hasSlash (labels a)))
 sfProblems a    = map duplicateSF (deduplicateᵇ _≡ᵇ_ (reapplied [] a))
 clashProblems a = map histogramClash (distinct (clashes (histSites (elaborate a))))
 axisProblems a  = map emptyAxis (distinct (noBins (histSites (elaborate a))))
+rowProblems a   =
+  map (uncurry repeatedRow) (deduplicate _≟ᵏ_ (repeated _≟ᵏ_ (cutSites "" a)))
 
 check : ∀ {Γ} → Analysis Γ → List Problem
 check {Γ} a =
-  schemaProblems Γ ++ labelProblems a ++ sfProblems a ++ clashProblems a ++ axisProblems a
+  schemaProblems Γ ++ labelProblems a ++ sfProblems a ++ clashProblems a
+    ++ axisProblems a ++ rowProblems a

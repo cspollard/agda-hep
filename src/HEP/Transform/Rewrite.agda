@@ -57,7 +57,7 @@ private
 private
   -- No fills at all: only counts, under cuts.
   silent : Analysis Γ → Bool
-  silent (tally _)   = true
+  silent (tally _ _) = true
   silent (guard _ a) = silent a
   silent (a ∥ b)     = silent a ∧ silent b
   silent _           = false
@@ -91,7 +91,7 @@ fuseCuts (channel n a) =
 fuseCuts (guard c a) =
   let rewritten a′ p s = fuseCuts a
   in andThen (rewritten (guard c a′) (guard-cong c p) s) (fuse c a′)
-fuseCuts (tally c) = keep (tally c)
+fuseCuts (tally n c) = keep (tally n c)
 fuseCuts (bind es a) =
   let rewritten a′ p s = fuseCuts a
   in rewritten (bind es a′) (bind-cong es p) s
@@ -175,7 +175,7 @@ share (channel n a) =
 share (guard c a) =
   let rewritten a′ p s = share a
   in rewritten (guard c a′) (guard-cong c p) s
-share (tally c) = keep (tally c)
+share (tally n c) = keep (tally n c)
 share (bind es a) =
   let rewritten a′ p s = share a
   in rewritten (bind es a′) (bind-cong es p) s

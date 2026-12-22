@@ -2,7 +2,7 @@
 
 -- Renamings (`HEP.DSL.Rename`): an analysis written on a small schema, with a
 -- collection, folds and an `each` with a bound value, runs on a larger one with
--- another column order and other names. Also the names a renaming changes, what
+-- another column order and other names. Also that cutflow rows keep their names, what
 -- the by-name construction refuses, and why renamed analyses can be equivalent
 -- when the originals are not.
 module RenameTests where
@@ -97,28 +97,18 @@ private
   _ = refl
 
   -- One event cut, one passed, and one of its two jets passes the inner cut.
-  _ : rows (cutflowStream large largeEvents)
-      ≡ rows (cutflowStream small smallEvents)
-  _ = refl
+  _ : cutflowStream large largeEvents ≡ cutflowStream small smallEvents
+  _ = rename-cutflowStream ρ small largeEvents
 
   _ : rows (cutflowStream small smallEvents)
       ≡ mkCounts 1 1 (q 2) (q 1) ∷ mkCounts 1 1 (q 2) (q 2)
       ∷ mkCounts 1 1 (q 2) (q 1) ∷ mkCounts 0 2 (q 0) (q 4) ∷ []
   _ = refl
 
-  -- The printed names of the cuts follow the columns.
-  _ : keepsNames ρ ≡ false
-  _ = refl
-
-  _ : map cutName (cutflowStream small smallEvents)
+  -- A row keeps the name it was given where it was written.
+  _ : map cutName (cutflowStream large largeEvents)
       ≡ "(trig && (pt >= 20.0))" ∷ "(trig && ((pt + pt) >= vary[1](ht -> (ht * 2.0))))"
       ∷ "(trig && (pt >= 20.0))" ∷ "(trig && ((pt + pt) >= vary[1](ht -> (ht * 2.0))))"
-      ∷ []
-  _ = refl
-
-  _ : map cutName (cutflowStream large largeEvents)
-      ≡ "(HLT && (pt >= 20.0))" ∷ "(HLT && ((pt + pt) >= vary[1](ht -> (ht * 2.0))))"
-      ∷ "(HLT && (pt >= 20.0))" ∷ "(HLT && ((pt + pt) >= vary[1](ht -> (ht * 2.0))))"
       ∷ []
   _ = refl
 
@@ -137,7 +127,7 @@ private
   _ = refl
 
 ------------------------------------------------------------------------
--- Projection keeps names, so whole cutflows
+-- Projection
 ------------------------------------------------------------------------
 
   Wider : Schema
@@ -153,7 +143,7 @@ private
 
   _ : cutflowStream (renameᵃ π small) widerEvents
       ≡ cutflowStream small (map (readEvent π) widerEvents)
-  _ = rename-cutflowStream π (keeps π _) small widerEvents
+  _ = rename-cutflowStream π small widerEvents
 
   -- The jets example, moved to a schema with more columns, one of them renamed.
   Recorded : Schema

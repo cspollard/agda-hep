@@ -4,37 +4,16 @@
 -- consumes this text).
 module HEP.DSL.Show where
 
-open import Data.Bool.Base using (true; false)
+open import Data.Bool.Base using (if_then_else_)
 open import Data.Nat.Show using (show)
 open import Data.String.Base using (String; _++_)
+import Data.String.Properties as StrP
+open import Relation.Nullary.Decidable.Core using (does)
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.DSL.Algebra
-
-showExprAlg : ExprAlg (λ _ _ → String) (λ _ _ → String)
-showExprAlg = record
-  { onCol  = refName
-  ; onLit  = showDec
-  ; onLitB = λ { true → "true" ; false → "false" }
-  ; onAdd  = λ a b → "(" ++ a ++ " + " ++ b ++ ")"
-  ; onMul  = λ a b → "(" ++ a ++ " * " ++ b ++ ")"
-  ; onGe   = λ a b → "(" ++ a ++ " >= " ++ b ++ ")"
-  ; onEqN  = λ a b → "(" ++ a ++ " == " ++ b ++ ")"
-  ; onAnd  = λ a b → "(" ++ a ++ " && " ++ b ++ ")"
-  ; onOr   = λ a b → "(" ++ a ++ " || " ++ b ++ ")"
-  ; onNot  = λ a → "!" ++ a
-  ; onIte  = λ c t f → "(" ++ c ++ " ? " ++ t ++ " : " ++ f ++ ")"
-  ; onVaried = λ v a b → "vary[" ++ show v ++ "](" ++ a ++ " -> " ++ b ++ ")"
-  ; onFold = λ c items start step result →
-               "fold(" ++ refName c ++ "; " ++ items ++ "; " ++ start ++ "; " ++ step
-                 ++ "; " ++ result ++ ")"
-  ; onDone = ""
-  ; onBind = λ n a rest → n ++ " = " ++ a ++ ", " ++ rest
-  }
-
-showExpr : ∀ {Γ τ} → Expr Γ τ → String
-showExpr = foldExpr showExprAlg
+open import HEP.DSL.Expr public using (showExprAlg; showExpr)
 
 -- Each node renders itself at a given indentation.
 showAlg : AnalysisAlg (λ _ → String → String)
@@ -43,7 +22,7 @@ showAlg = record
   ; onPar    = λ a b i → a i ++ b i
   ; onChan   = λ s a i → block i ("channel " ++ s) (a (deeper i))
   ; onGuard  = λ c a i → block i ("where " ++ showExpr c) (a (deeper i))
-  ; onTally  = λ c i → i ++ "count " ++ showExpr c ++ "\n"
+  ; onTally  = λ n c i → i ++ "count " ++ showExpr c ++ named n (showExpr c) ++ "\n"
   ; onSF     = λ k w a i → block i ("sf " ++ show k ++ " " ++ showExpr w) (a (deeper i))
   ; onHist1D = λ s x e i →
                  i ++ "hist " ++ s ++ " [" ++ show (nBins x) ++ ", "
@@ -54,6 +33,10 @@ showAlg = record
   ; onLet    = λ es a i → block i ("let " ++ foldExprs showExprAlg es) (a (deeper i))
   }
   where
+    -- The row's name, if it is not the printed cut.
+    named : String → String → String
+    named n c = if does (n StrP.≟ c) then "" else " as " ++ n
+
     bound : ∀ {Γ vs} → Exprs Γ vs → String
     bound done = ""
     bound es@(_ ≔ _ ⨾ _) = " with " ++ foldExprs showExprAlg es

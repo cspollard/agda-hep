@@ -27,7 +27,7 @@ verbose =
 _ : result (share verbose)
   ≡ ( channel "cr" ptH
     ∥ channel "sr"
-        ( tally (# "pass_trig")
+        ( tally "pass_trig" (# "pass_trig")
         ∥ when (# "pass_trig") (withSF 0 (litN 2) (ptH ∥ nJetsH))) )
 _ = refl
 
@@ -54,8 +54,8 @@ nested = when (# "pass_trig") (when (# "is_barrel") ptH)
 
 -- The fill is under one conjunction; the two counts stay where they were.
 _ : result (optimise nested)
-  ≡ ( tally (# "pass_trig")
-    ∥ guard (# "pass_trig") (tally (# "is_barrel"))
+  ≡ ( tally "pass_trig" (# "pass_trig")
+    ∥ guard (# "pass_trig") (tally "is_barrel" (# "is_barrel"))
     ∥ guard (andB (# "pass_trig") (# "is_barrel")) ptH )
 _ = refl
 

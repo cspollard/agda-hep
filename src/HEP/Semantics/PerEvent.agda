@@ -323,7 +323,7 @@ private
           (sym (passing-under (ctxVar ctx) (ctxRow ctx) c eq (leaves h (ctxPath ctx) a)))
           (fills-≤-leaves h a ctx q)
   ... | false = z≤n
-  fills-≤-leaves h (tally c) ctx _ = z≤n
+  fills-≤-leaves h (tally n c) ctx _ = z≤n
   fills-≤-leaves h (withSF k w a) ctx q = fills-≤-leaves h a _ q
   fills-≤-leaves h (bind es a) ctx q =
     fits (leaves h p a)
@@ -398,7 +398,7 @@ private
                (unfilled-leaves h p b (∨-falseʳ (fills h p a) q))
   unfilled-leaves h p (channel s a)  q = unfilled-leaves h (joinPath p s) a q
   unfilled-leaves h p (guard c a)    q = cong (map (c ∷_)) (unfilled-leaves h p a q)
-  unfilled-leaves h p (tally c)      _ = refl
+  unfilled-leaves h p (tally n c)      _ = refl
   unfilled-leaves h p (withSF k w a) q = unfilled-leaves h p a q
   unfilled-leaves h p (hist1D n x e) q rewrite q = refl
   unfilled-leaves h p (each c es a)  _ = refl
@@ -412,7 +412,7 @@ private
               (unfilled-loops h p b (∨-falseʳ (fills h p a) q))
   unfilled-loops h p (channel s a)  q = unfilled-loops h (joinPath p s) a q
   unfilled-loops h p (guard c a)    q = unfilled-loops h p a q
-  unfilled-loops h p (tally c)      _ = refl
+  unfilled-loops h p (tally n c)      _ = refl
   unfilled-loops h p (withSF k w a) q = unfilled-loops h p a q
   unfilled-loops h p (hist1D n x e) _ = refl
   unfilled-loops h p (each c es a)  q = q

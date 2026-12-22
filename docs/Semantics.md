@@ -21,6 +21,10 @@ The **reference evaluator is the specification.** `⟦ a ⟧ ctx` is the list of
 
 The one expression form that looks at the active variation is `varied v nominal shifted`: it is `shifted` when `v` is active and `nominal` otherwise. It can appear in any cut, weight or observable, including inside the items, start or step of a `fold` over a collection, where it shifts every object that reads it.
 
+### The same meaning as a natural transformation
+
+[`HEP.Semantics.Mean`](../src/HEP/Semantics/Mean.agda) gives, for an event and a universe, the bag of records of an analysis: fills and cutflow ticks, holding values. It is the interpretation of the free presheaf of commutative monoids on leaves ([`Meaning.md`](Meaning.md)), so it commutes with steps by construction. It is proved that the fills of `⟦_⟧` are its fills, in the same order; that the cutflow counts its ticks by row; that the core emits its records one for one; and that a histogram bin is a sum of them, ended per event. `⟦_⟧` remains the specification.
+
 ### Variations
 
 An event is evaluated once nominally and once for each variation the analysis mentions (`HEP.DSL.Variations.variations`), with only that variation active:
@@ -66,7 +70,7 @@ A bin holds `(Σy, Σy², Σwx)`, where `y` is the total weight **one event** pu
 
 ### Cutflows
 
-`HEP.Backend.Cutflow` keeps one cutflow per variation. Each event yields the same cuts in the order written, with zero counts where an outer cut failed. `cutflow-sites` proves that the cuts listed are `cutSites`, read off the syntax, so they do not depend on the event, weight or variation: `cutflowStream` may merge entry by entry, and a kernel can use the position of a cut as its row.
+`HEP.Backend.Cutflow` keeps one cutflow per variation. A row is a channel path and a name, carried by `tally`; renaming and arrows keep it, and `compile` refuses a repeat. Each event yields the same cuts in the order written, with zero counts where an outer cut failed. `cutflow-sites` proves that the cuts listed are `cutSites`, read off the syntax, so they do not depend on the event, weight or variation: `cutflowStream` may merge entry by entry, and a kernel can use the position of a cut as its row.
 
 A stream of events is evaluated event by event. `evalStream-++` says splitting the input splits the output, which is why chunked and tail execution are correct, and `evalAlgebra-correct` presents the analysis as a single-pass fold.
 

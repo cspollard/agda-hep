@@ -222,7 +222,7 @@ Applying a counted step to `a ∥ b` records once. Distributing it over `∥` re
 Rewrites and compilation may use these. `=` means equality of effects in `N`: for simulation, at every variation.
 
 1. `⨾` is associative with identities; `via (k ⨾ l) a = via k (via l a)`; `via id a = a`.
-2. For plain steps, `via k` preserves `∅` and `∥`. `∥` is a commutative monoid, if outputs are keyed by name. Cutflow rows are keyed by position today, so swapping the sides of `∥` reorders them (§8, item 11).
+2. For plain steps, `via k` preserves `∅` and `∥`. `∥` is a commutative monoid, if outputs are keyed by name. A cutflow row is a channel path and a name (§8, item 11), but `Cutflow` lists rows in the order written, so swapping the sides of `∥` reorders the list.
 3. Independent steps commute, for folds that ignore failures, if `N` is commutative.
 4. `where p ⨾ where q = where (p ∧ q)`, for folds that ignore failures. Weights multiply.
 5. `via k a ∥ via k b = via k (a ∥ b)` for plain `k`: one loop, not two.
@@ -263,6 +263,7 @@ Rewrites and compilation may use these. `=` means equality of effects in `N`: fo
 | Folds over objects: `map`, `zipWith`, `premap`, `prefilter` | `HEP.Semantics.Fold` |
 | For any `N`: `P` is a monad, `via` and counted steps respect composition; `select` fuses if `N` is commutative; monad maps preserve both; data and simulation are instances | `HEP.Category.Effect` |
 | **The bridge**, below | `HEP.Semantics.Bridge`, `HEP.Semantics.Bridge.Instances` |
+| Analyses up to the monoid laws are the free presheaf of commutative monoids on their leaves; fills, cutflows, core emissions and histogram bins are images of its interpretation `mean` ([`Meaning.md`](Meaning.md)) | `HEP.Category.FreePresheaf`, `HEP.Semantics.Mean` and `HEP.Semantics.Mean.*` |
 
 **The laws of §4 for the DSL.** `Step` is `idˢ`, `keep`, `weigh` and `arr`; `Counted` adds `countᶜ`. `guard`, `withSF` and `when` are steps applied to an analysis, by `refl` (`guard-via`, `withSF-via`, `when-apply`).
 
@@ -270,7 +271,7 @@ Rewrites and compilation may use these. `=` means equality of effects in `N`: fo
 |---|---|---|
 | 1 | `⨾` and `⨾ᶜ` are associative with identities; `via` and `applyᶜ` respect them; a step is a counted step (`plain`). Equalities of syntax | `⨾-assoc`, `via-⨾`, `via-id`, `⨾ᶜ-assoc`, `applyᶜ-⨾`, `applyᶜ-id`, `plain-⨾`, `applyᶜ-plain` |
 | 2 | `via k` preserves equivalence, `∅` and `∥`, for fills | `via-cong`, `via-empty`, `via-∥` |
-| 2 | The same for cutflows: the same rows in the same order in every universe (`≋ᶠ`, `HEP.Semantics.Cutflow`). Where the printed names of cuts matter, for steps whose arrows keep names (`keepsAll`); on counts for any step | `via-congᶠ`, `via-emptyᶠ`, `via-∥ᶠ`, `cutSites-via`; `via-cong-rows`, `length-cutSites-via` |
+| 2 | The same for cutflows: the same rows in the same order in every universe (`≋ᶠ`, `HEP.Semantics.Cutflow`), for any step. `via-cong-rows` needs only equal counts | `via-congᶠ`, `via-emptyᶠ`, `via-∥ᶠ`, `cutSites-via`; `via-cong-rows` |
 | 3 | Any two steps `Γ → Γ` of cuts and weights commute, for fills and for the cutflow rows of what follows. An arrow passes a cut or a weight that reads the same after it | `via-comm`, `via-commᶠ`; `arr-where`, `arr-weigh` |
 | 4 | Two cuts are one cut on `andB`; two weights are their product, in any one slot. For the same | `where-where`, `weigh-weigh`, `where-whereᶠ`, `weigh-weighᶠ` |
 | 5 | `via k a ∥ via k b` is `via k (a ∥ b)`, fills and cutflows | `via-fuse`, `via-fuseᶠ` |
@@ -327,14 +328,13 @@ These are in `HEP.Semantics.Counters`, with `fillsOnceAt-once` in `PerEvent` and
 | Relatedness holds of `r` and `pull ρ r`, which is the only such row, and is kept under an object and under bound values | `pull-reads`, `reads-pull`, `inner-reads`, `under-reads` |
 | Fills are equal, in the same order, for events and streams | `rename-fills`, `rename-evalUnder`, `rename-evalStreamUnder`, `rename-evalStream` |
 | Histogram bins (`binState`) are equal | `rename-binState` |
-| Cutflow counts are equal, row by row, for events and streams | `rename-rows`, `rename-rows-event`, `rename-rows-stream` |
-| Whole entries are equal if every column keeps its name | `rename-cutflow`, `rename-cutflowStream` |
-| Equivalent analyses stay equivalent; for cutflows, if names are kept | `rename-≋`, `rename-≋ᶠ` |
+| Cutflow entries are equal, names included, for events and streams | `rename-cutflow`, `rename-evalCutflow`, `rename-cutflowStream` |
+| Equivalent analyses stay equivalent, for fills and for cutflows | `rename-≋`, `rename-≋ᶠ` |
 | The converse, if every row of `Δ` is read from one of `Γ` | `rename-≋-reflects` |
 | Identity and composite renamings act as such, on syntax; the variations do not change | `renameᵃ-id`, `renameᵃ-∘`, `variations-rename` |
 | An arrow holds, at each column, its expression or collection; the arrow of a renaming is `pull`; the identity arrow is the identity | `lookup-val`, `lookup-coll`, `arrow-fromRen`, `arrow-id` |
 
-A core program and its renaming emit the same (`run-rename`). Moving along an arrow preserves fills, bins and cutflow counts (`transport-fills`, `transport-binState`, `transport-rows`, `HEP.Semantics.Transport`), and `bind` respects `≋`, `∅` and `∥` (`bind-cong`, `bind-empty`, `bind-∥`).
+A core program and its renaming emit the same (`run-rename`). Moving along an arrow preserves fills, bins and cutflow counts (`transport-fills`, `transport-binState`, `transport-cutflow`, `HEP.Semantics.Transport`), and `bind` respects `≋`, `∅` and `∥` (`bind-cong`, `bind-empty`, `bind-∥`).
 
 These are in `HEP.DSL.Rename`, `HEP.Semantics.Rename` and `HEP.Semantics.Arrow`. `test/RenameTests.agda` and `test/TransportTests.agda` have the examples, with one showing that the converse of `rename-≋` fails when two columns are renamed to one. Kernels are covered by what holds of every analysis.
 
@@ -383,7 +383,7 @@ These are in `HEP.DSL.Rename`, `HEP.Semantics.Rename` and `HEP.Semantics.Arrow`.
 
 **Raised by the bridge**, to decide:
 
-11. **What identifies a cutflow row?** Today its position, since names can repeat. Recommended: the channel path and a name, with repeats refused or numbered. Then `∥` is commutative for cutflows too, and results can be merged by key.
+11. **What identifies a cutflow row?** Decided: the channel path and a name, carried by `tally`. `compile` refuses a repeat (`repeatedRow`, `HEP.Backend.Check`), and `checked-rows` proves that what compiles has distinct keys. The cutflow is then a count by key (`HEP.Semantics.Mean.Cutflow`); it is still listed, and laid out in kernels, in the order written.
 
 The specification of `Σw²`, its proofs and the kernels are changed, and `Step` holds only plain steps. Renamings, arrows, `bind` and `let` are built (§9). Next: collections as values and `select`. These are steps 3 and 4 of [`roadmap.md`](roadmap.md), and merging bins and keeping covariances are in its step 5.
 
@@ -450,14 +450,14 @@ via (arr f k) a  =  bind (valuesOf f) (renameᵃ (columnsOf f) (via k a))
 ### 9.4 What is proved
 
 1. **Renaming** (§7). If `ρ` relates two rows, meaning that it reads from one what the other holds (`Reads`), then an expression, an analysis and a core program do on one what their renamings do on the other. Relating rows column by column avoids function extensionality.
-2. **Transport** (`HEP.Semantics.Transport`). The fills of `along f a` on a row are those of `a` on `⟦ f ⟧⇒ u` of the row, in the same order; and the same for `binState` and the cutflow counts (`transport-fills`, `transport-binState`, `transport-rows`). Whole cutflow entries too if the arrow keeps the names of the collections (`transport-cutflow`).
-3. **Laws 1, 2 and 5** of §4 hold with `arr`. For cutflows, `via-congᶠ` and `via-normalᶠ` as whole entries need `keepsAll k`: every arrow of `k` keeps the names it renames. On counts they hold of any step (`via-cong-rows`, `via-normal-rows`). `via-emptyᶠ` and `via-∥ᶠ` are unchanged.
+2. **Transport** (`HEP.Semantics.Transport`). The fills of `along f a` on a row are those of `a` on `⟦ f ⟧⇒ u` of the row, in the same order; and the same for `binState` and the cutflow counts (`transport-fills`, `transport-binState`, `transport-cutflow`, the last on whole entries).
+3. **Laws 1, 2 and 5** of §4 hold with `arr`. For cutflows, `via-congᶠ`, `via-normalᶠ`, `via-emptyᶠ` and `via-∥ᶠ` are on whole entries, for any step.
 4. **Law 3, restated.** Scaling `pt` and cutting on `pt` do not commute (`test/TransportTests.agda`). `via-comm` and `via-commᶠ` are about steps made of cuts and weights (`ArrowFree`). For arrows: `arr f ⨾ where c` and `where c′ ⨾ arr f` have the same fills if `c′` on a row has the value of `c` on the row after `f`, in every universe (`arr-where`), and the same for weights (`arr-weigh`).
 5. **The kernel.** `kernel-bin` and its companions have their former statements, and hold for every analysis, with `bind`.
 
 **The bridge.** `along f a` means precomposition with the arrow (`along-meaning`, `meaning-via`), provided the leaves of the translation do not see a renaming, which `HEP.Semantics.Bridge.Instances` proves for fills, cutflows and weights.
 
-**Names.** The cutflow prints each cut (`showExpr`), so the printed name of a cut changes if a column it mentions is renamed. The counts and the order of the rows do not. So the cutflow theorems are on counts (`rows`), and on whole entries only when names are kept (`KeepsNames`, checked for a given renaming by `keeps`). Under `along f` scalars keep their names in `Δ`, so only collections are affected. §8 item 11 will settle what identifies a row.
+**Names.** A cutflow row is named when the analysis is written: `tally` takes a name, and `cut c` and `when c` supply `showExpr c`. Renaming and arrows leave it alone, so the cutflow theorems are on whole entries with no condition. A row renamed onto other columns still prints the cut as it was first written.
 
 ### 9.5 The kernel
 

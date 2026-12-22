@@ -180,7 +180,7 @@ Accumulating these fills on the two axes gives (variation slot `0` is nominal):
 
 `HEP.MLIR.LowerAnalysis` lowers `demo` to a kernel function with one fused `scf.for` loop. Its arguments are the schema's columns, the event weights, an index range, and the histogram and cutflow buffers it adds into. Tensor shapes and histogram/variation indices come from [`HEP.Backend.Plan`](../src/HEP/Backend/Plan.agda), and CSE (via `eqHEP`) shares repeated column loads and cuts:
 
-A harness gets its MLIR from [`compile`](../src/HEP/MLIR/Compile.agda), which emits the scalar kernel, the batched one and `finalize`, or lists why it will not: a scale factor applied inside itself, one histogram with two axes, an axis with no bins, names that are ambiguous or not valid identifiers. `demo` passes:
+A harness gets its MLIR from [`compile`](../src/HEP/MLIR/Compile.agda), which emits the scalar kernel, the batched one and `finalize`, or lists why it will not: a scale factor applied inside itself, one histogram with two axes, an axis with no bins, names that are ambiguous or not valid identifiers, two cutflow rows with one name in a channel. `demo` passes:
 
 ```agda
 demo-passes : check demo ≡ []

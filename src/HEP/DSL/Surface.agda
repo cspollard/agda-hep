@@ -20,8 +20,8 @@ open import Data.Unit.Base using (⊤; tt)
 
 open import HEP.DSL.Types using (Schema; num; bool; Axis)
 open import HEP.DSL.Analysis
-  using (Expr; Analysis; empty; _∥_; channel; when; withSF; hist1D;
-         channelWithCut; condSF)
+  using (Expr; Analysis; empty; _∥_; channel; when; whenAs; withSF; hist1D;
+         channelWithCut; condSF; condSFAs)
 
 ------------------------------------------------------------------------
 -- Channel & cut combinators (Selective, statically inspectable)
@@ -30,6 +30,9 @@ open import HEP.DSL.Analysis
 -- Apply a cut predicate to a sub-analysis (kernels mask the updates).
 cut : ∀ {Γ} → Expr Γ bool → Analysis Γ → Analysis Γ
 cut = when
+
+cutAs : ∀ {Γ} → String → Expr Γ bool → Analysis Γ → Analysis Γ
+cutAs = whenAs
 
 -- Route a single analysis bundle into multiple labeled channels in one pass,
 -- mirroring `channelsWithLabels` in `src/Atlas/Histogramming.hs`.
@@ -76,6 +79,9 @@ m >> n = m >>= λ _ → n
 require : Expr Γ bool → GStep Γ ⊤
 require pred = mkStep (when pred) tt
 
+requireAs : String → Expr Γ bool → GStep Γ ⊤
+requireAs name pred = mkStep (whenAs name pred) tt
+
 applySFStep : ℕ → Expr Γ num → GStep Γ ⊤
 applySFStep slotId wExpr = mkStep (withSF slotId wExpr) tt
 
@@ -84,6 +90,10 @@ inChannel label = mkStep (channel label) tt
 
 applyCondSF : Expr Γ bool → ℕ → Expr Γ num → Expr Γ num → GStep Γ ⊤
 applyCondSF cond slotId thenSF elseSF = mkStep (condSF cond slotId thenSF elseSF) tt
+
+applyCondSFAs : String → Expr Γ bool → ℕ → Expr Γ num → Expr Γ num → GStep Γ ⊤
+applyCondSFAs name cond slotId thenSF elseSF =
+  mkStep (condSFAs name cond slotId thenSF elseSF) tt
 
 -- Emit a histogram fill alongside the rest of the pipeline (single fused pass).
 fillHist : String → Axis → Expr Γ num → GStep Γ ⊤

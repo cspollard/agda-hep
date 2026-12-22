@@ -28,11 +28,11 @@ Per-module detail lives in the rendered HTML (`make html`); this is only the lay
 
 | Layer | Where | What |
 | --- | --- | --- |
-| Foundations | `HEP/Variation`, `HEP/ScaleFactor`, `HEP/Category/*` | Variation families, SF slot bitmasks, `Selective`, dense histograms. Largely independent of the DSL (see the audit). |
+| Foundations | `HEP/Variation`, `HEP/ScaleFactor`, `HEP/Category/*` | Variation families, SF slot bitmasks, `Selective`, dense histograms; the category of commutative monoids and the free presheaf of them on leaves. |
 | DSL | `HEP/DSL/*` | Column schemas, the typed `Expr` / `Analysis` AST, steps and counted steps, renamings and arrows between schemas, surface combinators, algebras, pretty printer. |
 | Backends | `HEP/Backend/*`, `HEP/Transform/*` | `Static` (+ proofs), `Check` (what must hold before compiling), `Plan` (tensor layout), `Eval` oracle, `Cutflow`, `Optimize` (proved `deadBranchElim`). |
 | Examples | `HEP/Examples/*` | A toy schema of scalar columns and one with jets, each with a demo analysis. |
-| Semantics | `HEP/Semantics*`, `HEP/Transform/Rewrite` | Equivalence of analyses, proven laws, and proof-carrying rewrites (see `docs/Semantics.md`). |
+| Semantics | `HEP/Semantics*`, `HEP/Transform/Rewrite` | Equivalence of analyses, proven laws, and proof-carrying rewrites (see `docs/Semantics.md`). `HEP/Semantics/Mean*`: one meaning of an analysis, a natural transformation, with the evaluators proved to be its images (see `docs/Meaning.md`). |
 | Core | `HEP/Core/*` | Reducers, fold algebras, and the core program an analysis elaborates into (proved against `Eval` and `Cutflow`). |
 | MLIR lowering | `HEP/MLIR/*`, `runtime/` | `Compile` (checked entry point), lowerings through `agda-mlir` (the analysis one proved against a model), stats AD, the kernels' C header and differential test. |
 | Physics / stats | `HEP/Physics/*`, `HEP/Stats/*`, `HEP/Reals/*`, `HEP/Jet/*` | Kinematics, IRC-safety interface, `profileNLL`; adapters to `agda-reals` and `agda-jet`. |
@@ -76,6 +76,7 @@ agda --library-file=libraries -i src -i test -i exe test/Tests.agda
 - [DSL & Backend Algebras](docs/dsl-and-algebras.md)
 - [Categorical design: what an analysis is](docs/Categories.md)
 - [Semantics & Equational Theory](docs/Semantics.md)
+- [One meaning](docs/Meaning.md)
 - [Backends: Static, Eval, Cutflow & MLIR](docs/backends.md)
 - [Tensor lowering: state and follow-ups](docs/TensorPlan.md)
 - [Domain Physics: Kinematics & IRC Safety](docs/physics.md)

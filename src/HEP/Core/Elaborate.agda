@@ -23,7 +23,7 @@ elaborateAt p n (a ∥ b)       =
   elaborateAt p n a & elaborateAt p (n + length (cutSites p a)) b
 elaborateAt p n (channel s a) = elaborateAt (joinPath p s) n a
 elaborateAt p n (guard c a)   = guard c (elaborateAt p n a)
-elaborateAt p n (tally c)     = put counts n c
+elaborateAt p n (tally _ c)   = put counts n c
 elaborateAt p n (withSF k w a) = scale w (elaborateAt p n a)
 elaborateAt p n (hist1D h x e) = put moments (joinPath p h , x) e
 elaborateAt p n (each c es a)  = each c es (elaborateAt p n a)

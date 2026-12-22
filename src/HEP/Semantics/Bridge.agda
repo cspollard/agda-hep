@@ -260,7 +260,7 @@ module Translate
     ; onPar    = _∥ᵒ_
     ; onChan   = channelᵒ
     ; onGuard  = guardᵒ
-    ; onTally  = tallyᵒ
+    ; onTally  = λ _ → tallyᵒ
     ; onSF     = λ _ → withSFᵒ
     ; onHist1D = histᵒ
     ; onEach   = eachᵒ
@@ -286,7 +286,7 @@ module Translate
           (sym (length-++ (cutSites p a)))
   sites-cutSites (channel s a)  p = sites-cutSites a (joinPath p s)
   sites-cutSites (guard c a)    p = sites-cutSites a p
-  sites-cutSites (tally c)      p = refl
+  sites-cutSites (tally _ c)    p = refl
   sites-cutSites (withSF k w a) p = sites-cutSites a p
   sites-cutSites (hist1D s x e) p = refl
   sites-cutSites (each c es a)  p = sites-cutSites a p
@@ -301,7 +301,7 @@ module Translate
   failed (channel s a) p n m u w q = failed a (joinPath p s) n m u w q
   failed (guard c a) p n m u w q =
     failed a p n (bind (where′ c) m) u (w * 1ℚ) (bind-local (where′ c) {m = m} {m′ = point w nothing} u q)
-  failed (tally c) p n m u w q = reflexive (cong (at (tallyL n p c u)) q)
+  failed (tally _ c) p n m u w q = reflexive (cong (at (tallyL n p c u)) q)
   failed (withSF k v a) p n m u w q =
     failed a p n (bind (weigh′ v) m) u (w * 1ℚ) (bind-local (weigh′ v) {m = m} {m′ = point w nothing} u q)
   failed (hist1D s x e) p n m u w q =
@@ -438,7 +438,7 @@ module Translate
   meaning : Counted Γ Δ → CStep Γ Δ
   meaning idᶜ            = emptyᵒ , η
   meaning (keepᶜ c k)    = (emptyᵒ , where′ c) ⊙ meaning k
-  meaning (countᶜ c k)   = (tallyᵒ c , η) ⊙ meaning k
+  meaning (countᶜ _ c k) = (tallyᵒ c , η) ⊙ meaning k
   meaning (weighᶜ _ w k) = (emptyᵒ , weigh′ w) ⊙ meaning k
   meaning (arrᶜ f k)     = (emptyᵒ , arrow′ f) ⊙ meaning k
 
@@ -449,7 +449,7 @@ module Translate
   meaning-⨾ (keepᶜ c k) l =
     ≋ᶜ-trans (⊙-congʳ (emptyᵒ , where′ c) (meaning-⨾ k l))
              (≋ᶜ-sym (⊙-assoc (emptyᵒ , where′ c) (meaning k) (meaning l)))
-  meaning-⨾ (countᶜ c k) l =
+  meaning-⨾ (countᶜ _ c k) l =
     ≋ᶜ-trans (⊙-congʳ (tallyᵒ c , η) (meaning-⨾ k l))
              (≋ᶜ-sym (⊙-assoc (tallyᵒ c , η) (meaning k) (meaning l)))
   meaning-⨾ (weighᶜ _ w k) l =
@@ -468,13 +468,13 @@ module Translate
         (≋ᵒ-trans (≋ᵒ-sym (∥ᵒ-identityˡ _)) (≋ᵒ-sym (apply-⊙ (emptyᵒ , f) t a)))
 
   -- `countᶜ` goes to what is recorded, and leaves the step alone.
-  count-record : (c : Expr Γ bool) (k : Counted Γ Δ)
-               → proj₁ (meaning (countᶜ c k)) ≋ᵒ tallyᵒ c ∥ᵒ proj₁ (meaning k)
-  count-record c k = ∥ᵒ-congʳ (tallyᵒ c) (viaᵒ-η (proj₁ (meaning k)))
+  count-record : ∀ name (c : Expr Γ bool) (k : Counted Γ Δ)
+               → proj₁ (meaning (countᶜ name c k)) ≋ᵒ tallyᵒ c ∥ᵒ proj₁ (meaning k)
+  count-record _ c k = ∥ᵒ-congʳ (tallyᵒ c) (viaᵒ-η (proj₁ (meaning k)))
 
-  count-step : (c : Expr Γ bool) (k : Counted Γ Δ)
-             → ∀ r u → proj₂ (meaning (countᶜ c k)) r u ≡ proj₂ (meaning k) r u
-  count-step c k r u = η-bind (proj₂ (meaning k)) r u
+  count-step : ∀ name (c : Expr Γ bool) (k : Counted Γ Δ)
+             → ∀ r u → proj₂ (meaning (countᶜ name c k)) r u ≡ proj₂ (meaning k) r u
+  count-step _ c k r u = η-bind (proj₂ (meaning k)) r u
 
   -- A plain step records nothing.
   plain-record : (k : Step Γ Δ) → proj₁ (meaning (plain k)) ≋ᵒ emptyᵒ
@@ -500,7 +500,7 @@ module Translate
     sites-rename ρ (a ∥ b)        = cong₂ _+_ (sites-rename ρ a) (sites-rename ρ b)
     sites-rename ρ (channel s a)  = sites-rename ρ a
     sites-rename ρ (guard c a)    = sites-rename ρ a
-    sites-rename ρ (tally c)      = refl
+    sites-rename ρ (tally _ c)    = refl
     sites-rename ρ (withSF k w a) = sites-rename ρ a
     sites-rename ρ (hist1D s x e) = refl
     sites-rename ρ (each {fs} {vs} c es a) = sites-rename (innerʳ fs (underʳ vs ρ)) a
@@ -543,7 +543,7 @@ module Translate
     renamed ρ (guard c a) p n m u =
       through ρ ρ (where′ (rename ρ c)) (where′ c) (where-natural ρ c)
               (translate (renameᵃ ρ a)) (translate a) (renamed ρ a) p n m u
-    renamed ρ (tally c) p n m u =
+    renamed ρ (tally _ c) p n m u =
       at-pulled ρ (λ w r → tallyL n p (rename ρ c) u w r) (λ w r → tallyL n p c u w r)
                 (λ w r → h-tally ρ n p c u w r) m u
     renamed ρ (withSF k v a) p n m u =
@@ -616,7 +616,7 @@ module Translate
     meaning-via idᶜ a =
       ≋ᵒ-sym (≋ᵒ-trans (∥ᵒ-identityˡ _) (viaᵒ-η (translate a)))
     meaning-via (keepᶜ c k) a = precompose (where′ c) (meaning k) (translate a) (meaning-via k a)
-    meaning-via (countᶜ c k) a =
+    meaning-via (countᶜ _ c k) a =
       ≋ᵒ-trans (∥ᵒ-congʳ (tallyᵒ c)
                  (≋ᵒ-trans (meaning-via k a)
                            (≋ᵒ-sym (viaᵒ-η (apply (meaning k) (translate a))))))
@@ -670,7 +670,7 @@ module _
         same = trans (T.sites-cutSites a "") (sym (T′.sites-cutSites a ""))
     translate-hom (channel s a) p n m u = translate-hom a (joinPath p s) n m u
     translate-hom (guard c a) p n m u = translate-hom a p n (bind (where′ c) m) u
-    translate-hom (tally c) p n m u with m u
+    translate-hom (tally _ c) p n m u with m u
     ... | w , just r  = h-tally n p c u w r
     ... | w , nothing = h-ε
     translate-hom (withSF k v a) p n m u = translate-hom a p n (bind (weigh′ v) m) u

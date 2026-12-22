@@ -9,31 +9,26 @@
 --   * identity and composite renamings act as the identity and the composite
 --     (`rename-id`, `rename-∘`, `renameᵃ-id`, `renameᵃ-∘`);
 --   * an analysis and its renaming mention the same variations
---     (`variations-rename`);
---   * a renaming that keeps every column name keeps printed expressions
---     (`show-rename`).
+--     (`variations-rename`).
+--
+-- A renaming keeps the names of the cutflow rows.
 --
 -- What a renaming means is in `HEP.Semantics.Rename`.
 module HEP.DSL.Rename where
 
 open import Data.Bool.Base using (Bool; true; false; _∧_; not; if_then_else_; T)
 open import Data.Bool.ListAction using (any)
-open import Data.Bool.Properties using (T-∧)
-open import Function.Bundles using (Equivalence)
 open import Data.List.Base using (List; []; _∷_) renaming (_++_ to _++ˡ_; map to mapˡ)
 open import Data.Maybe.Base using (Maybe; just; nothing; is-just)
-open import Data.Nat.Show using () renaming (show to showℕ)
 open import Data.Product.Base using (_×_; _,_; proj₁; proj₂)
-open import Data.String.Base using (String; _++_)
+open import Data.String.Base using (String)
 import Data.String.Properties as StrP
 open import Relation.Binary.PropositionalEquality
   using (_≡_; refl; sym; trans; cong; cong₂)
-open import Relation.Nullary.Decidable.Core using (Dec; does; yes)
+open import Relation.Nullary.Decidable.Core using (does)
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
-open import HEP.DSL.Show using (showExpr; showExprAlg)
-open import HEP.DSL.Algebra using (foldExprs)
 open import HEP.DSL.Variations using (unionℕ; exprVars; exprsVars; variations)
 
 private variable
@@ -309,7 +304,7 @@ renameᵃ ρ empty          = empty
 renameᵃ ρ (a ∥ b)        = renameᵃ ρ a ∥ renameᵃ ρ b
 renameᵃ ρ (channel s a)  = channel s (renameᵃ ρ a)
 renameᵃ ρ (guard c a)    = guard (rename ρ c) (renameᵃ ρ a)
-renameᵃ ρ (tally c)      = tally (rename ρ c)
+renameᵃ ρ (tally n c)    = tally n (rename ρ c)
 renameᵃ ρ (withSF k w a) = withSF k (rename ρ w) (renameᵃ ρ a)
 renameᵃ ρ (hist1D n x e) = hist1D n x (rename ρ e)
 renameᵃ ρ (each {fs} {vs} c es a) =
@@ -317,15 +312,16 @@ renameᵃ ρ (each {fs} {vs} c es a) =
 renameᵃ ρ (bind {vs} es a) = bind (renames ρ es) (renameᵃ (underʳ vs ρ) a)
 
 -- The counted combinators commute with renaming on the nose, as `guard` and
--- `withSF` do by definition.
-rename-when : (ρ : Ren Γ Δ) (c : Expr Δ bool) (a : Analysis Δ)
-            → renameᵃ ρ (when c a) ≡ when (rename ρ c) (renameᵃ ρ a)
-rename-when ρ c a = refl
+-- `withSF` do by definition. A row keeps its name, so for `when`, which names
+-- it by the printed cut, the name stays the one printed before renaming.
+rename-whenAs : (ρ : Ren Γ Δ) (n : String) (c : Expr Δ bool) (a : Analysis Δ)
+              → renameᵃ ρ (whenAs n c a) ≡ whenAs n (rename ρ c) (renameᵃ ρ a)
+rename-whenAs ρ n c a = refl
 
-rename-branch : (ρ : Ren Γ Δ) (c : Expr Δ bool) (t f : Analysis Δ)
-              → renameᵃ ρ (branch c t f)
-                ≡ branch (rename ρ c) (renameᵃ ρ t) (renameᵃ ρ f)
-rename-branch ρ c t f = refl
+rename-branchAs : (ρ : Ren Γ Δ) (n : String) (c : Expr Δ bool) (t f : Analysis Δ)
+                → renameᵃ ρ (branchAs n c t f)
+                  ≡ branchAs n (rename ρ c) (renameᵃ ρ t) (renameᵃ ρ f)
+rename-branchAs ρ n c t f = refl
 
 ------------------------------------------------------------------------
 -- Functoriality
@@ -387,7 +383,7 @@ renameᵃ-id empty          = refl
 renameᵃ-id (a ∥ b)        = cong₂ _∥_ (renameᵃ-id a) (renameᵃ-id b)
 renameᵃ-id (channel s a)  = cong (channel s) (renameᵃ-id a)
 renameᵃ-id (guard c a)    = cong₂ guard (rename-id c) (renameᵃ-id a)
-renameᵃ-id (tally c)      = cong tally (rename-id c)
+renameᵃ-id (tally n c)    = cong (tally n) (rename-id c)
 renameᵃ-id (withSF k w a) = cong₂ (withSF k) (rename-id w) (renameᵃ-id a)
 renameᵃ-id (hist1D n x e) = cong (hist1D n x) (rename-id e)
 renameᵃ-id (each {fs} {vs} c es a) =
@@ -404,7 +400,7 @@ renameᵃ-∘ ρ σ empty          = refl
 renameᵃ-∘ ρ σ (a ∥ b)        = cong₂ _∥_ (renameᵃ-∘ ρ σ a) (renameᵃ-∘ ρ σ b)
 renameᵃ-∘ ρ σ (channel s a)  = cong (channel s) (renameᵃ-∘ ρ σ a)
 renameᵃ-∘ ρ σ (guard c a)    = cong₂ guard (rename-∘ ρ σ c) (renameᵃ-∘ ρ σ a)
-renameᵃ-∘ ρ σ (tally c)      = cong tally (rename-∘ ρ σ c)
+renameᵃ-∘ ρ σ (tally n c)    = cong (tally n) (rename-∘ ρ σ c)
 renameᵃ-∘ ρ σ (withSF k w a) =
   cong₂ (withSF k) (rename-∘ ρ σ w) (renameᵃ-∘ ρ σ a)
 renameᵃ-∘ ρ σ (hist1D n x e) = cong (hist1D n x) (rename-∘ ρ σ e)
@@ -463,7 +459,7 @@ variations-rename ρ (a ∥ b)        =
 variations-rename ρ (channel s a)  = variations-rename ρ a
 variations-rename ρ (guard c a)    =
   cong₂ unionℕ (exprVars-rename ρ c) (variations-rename ρ a)
-variations-rename ρ (tally c)      = exprVars-rename ρ c
+variations-rename ρ (tally n c)    = exprVars-rename ρ c
 variations-rename ρ (withSF k w a) =
   cong₂ unionℕ (exprVars-rename ρ w) (variations-rename ρ a)
 variations-rename ρ (hist1D n x e) = exprVars-rename ρ e
@@ -472,107 +468,6 @@ variations-rename ρ (each {fs} {vs} c es a) =
         (variations-rename (innerʳ fs (underʳ vs ρ)) a)
 variations-rename ρ (bind {vs} es a) =
   cong₂ unionℕ (exprsVars-rename ρ es) (variations-rename (underʳ vs ρ) a)
-
-------------------------------------------------------------------------
--- Renamings that keep names
-------------------------------------------------------------------------
-
-KeepsNames : Ren Γ Δ → Set
-KeepsNames {Δ = Δ} ρ = ∀ {c} (x : Ref Δ c) → refName (ren ρ x) ≡ refName x
-
--- The check, to be run on a concrete renaming: `keeps ρ _`.
-keepsNames : Ren Γ Δ → Bool
-keepsNames []              = true
-keepsNames (_∷_ {n} x ρ)   = does (refName x StrP.≟ n) ∧ keepsNames ρ
-
-private
-  holds : {A : Set} (d : Dec A) → T (does d) → A
-  holds (yes p) _ = p
-
-keeps : (ρ : Ren Γ Δ) → T (keepsNames ρ) → KeepsNames ρ
-keeps (_∷_ {n} x ρ) t here =
-  holds (refName x StrP.≟ n)
-        (proj₁ (Equivalence.to (T-∧ {does (refName x StrP.≟ n)}) t))
-keeps (_∷_ {n} x ρ) t (there y) =
-  keeps ρ (proj₂ (Equivalence.to (T-∧ {does (refName x StrP.≟ n)}) t)) y
-
-private
-  refName-toScalar : ∀ Γ (x : Ref Γ (val τ)) → refName (toScalar Γ x) ≡ refName x
-  refName-toScalar (column _ (val _) ∷ Γ)  here      = refl
-  refName-toScalar (column _ (val _) ∷ Γ)  (there x) = refName-toScalar Γ x
-  refName-toScalar (column _ (objs _) ∷ Γ) (there x) = refName-toScalar Γ x
-
-  refName-scalarsᶠ : ∀ Δ (f : ∀ {c} → Ref Δ c → Ref Γ c)
-                   → (∀ {c} (x : Ref Δ c) → refName (f x) ≡ refName x)
-                   → (x : Ref (scalars Δ) c) → refName (scalarsᶠ Γ Δ f x) ≡ refName x
-  refName-scalarsᶠ {Γ} (column _ (val _) ∷ Δ) f p here =
-    trans (refName-toScalar Γ (f here)) (p here)
-  refName-scalarsᶠ (column _ (val _) ∷ Δ) f p (there x) =
-    refName-scalarsᶠ Δ _ (λ y → p (there y)) x
-  refName-scalarsᶠ (column _ (objs _) ∷ Δ) f p x =
-    refName-scalarsᶠ Δ _ (λ y → p (there y)) x
-
-  refName-innerᶠ : ∀ fs (f : ∀ {c} → Ref Δ c → Ref Γ c)
-                 → (∀ {c} (x : Ref Δ c) → refName (f x) ≡ refName x)
-                 → (x : Ref (inner fs Δ) c) → refName (innerᶠ fs f x) ≡ refName x
-  refName-innerᶠ []       f p x         = refName-scalarsᶠ _ f p x
-  refName-innerᶠ (_ ∷ fs) f p here      = refl
-  refName-innerᶠ (_ ∷ fs) f p (there x) = refName-innerᶠ fs f p x
-
-  refName-underᶠ : ∀ vs (f : ∀ {c} → Ref Δ c → Ref Γ c)
-                 → (∀ {c} (x : Ref Δ c) → refName (f x) ≡ refName x)
-                 → (x : Ref (vars vs ++ˡ Δ) c) → refName (underᶠ vs f x) ≡ refName x
-  refName-underᶠ []       f p x         = p x
-  refName-underᶠ (_ ∷ vs) f p here      = refl
-  refName-underᶠ (_ ∷ vs) f p (there x) = refName-underᶠ vs f p x
-
-keeps-inner : ∀ fs {ρ : Ren Γ Δ} → KeepsNames ρ → KeepsNames (innerʳ fs ρ)
-keeps-inner fs {ρ} p x =
-  trans (cong refName (ren-inner fs ρ x)) (refName-innerᶠ fs (ren ρ) p x)
-
-keeps-under : ∀ vs {ρ : Ren Γ Δ} → KeepsNames ρ → KeepsNames (underʳ vs ρ)
-keeps-under vs {ρ} p x =
-  trans (cong refName (ren-under vs ρ x)) (refName-underᶠ vs (ren ρ) p x)
-
-show-rename  : (ρ : Ren Γ Δ) → KeepsNames ρ → (e : Expr Δ τ)
-             → showExpr (rename ρ e) ≡ showExpr e
-show-renames : (ρ : Ren Γ Δ) → KeepsNames ρ → (es : Exprs Δ fs)
-             → foldExprs showExprAlg (renames ρ es) ≡ foldExprs showExprAlg es
-
-private
-  show₂ : (l m r : String) (ρ : Ren Γ Δ) → KeepsNames ρ
-        → ∀ {σ τ} (a : Expr Δ σ) (b : Expr Δ τ)
-        → l ++ showExpr (rename ρ a) ++ m ++ showExpr (rename ρ b) ++ r
-          ≡ l ++ showExpr a ++ m ++ showExpr b ++ r
-
-show-rename ρ p (col x)        = p x
-show-rename ρ p (lit d)        = refl
-show-rename ρ p (litB b)       = refl
-show-rename ρ p (add a b)      = show₂ "(" " + " ")" ρ p a b
-show-rename ρ p (mul a b)      = show₂ "(" " * " ")" ρ p a b
-show-rename ρ p (ge a b)       = show₂ "(" " >= " ")" ρ p a b
-show-rename ρ p (eqN a b)      = show₂ "(" " == " ")" ρ p a b
-show-rename ρ p (andB a b)     = show₂ "(" " && " ")" ρ p a b
-show-rename ρ p (orB a b)      = show₂ "(" " || " ")" ρ p a b
-show-rename ρ p (notB a)       = cong ("!" ++_) (show-rename ρ p a)
-show-rename ρ p (ite c t f)    =
-  cong₃ (λ x y z → "(" ++ x ++ " ? " ++ y ++ " : " ++ z ++ ")")
-        (show-rename ρ p c) (show-rename ρ p t) (show-rename ρ p f)
-show-rename ρ p (varied v a b) =
-  cong₂ (λ x y → "vary[" ++ showℕ v ++ "](" ++ x ++ " -> " ++ y ++ ")")
-        (show-rename ρ p a) (show-rename ρ p b)
-show-rename ρ p (fold {fs} c items start step result) =
-  cong₂ (λ n i → "fold(" ++ n ++ "; " ++ i ++ "; " ++ foldExprs showExprAlg start
-                   ++ "; " ++ foldExprs showExprAlg step ++ "; " ++ showExpr result ++ ")")
-        (p c) (show-renames (innerʳ fs ρ) (keeps-inner fs {ρ} p) items)
-
-show-renames ρ p done         = refl
-show-renames ρ p (n ≔ e ⨾ es) =
-  cong₂ (λ x y → n ++ " = " ++ x ++ ", " ++ y)
-        (show-rename ρ p e) (show-renames ρ p es)
-
-show₂ l m r ρ p a b =
-  cong₂ (λ x y → l ++ x ++ m ++ y ++ r) (show-rename ρ p a) (show-rename ρ p b)
 
 ------------------------------------------------------------------------
 -- A renaming by name

@@ -33,9 +33,10 @@ These are checked by `refl` in [`test/Tests.agda`](../test/Tests.agda). `analyze
 - one histogram path with two axes, or a histogram with no bins;
 - a channel or histogram name containing `/`, which would make paths ambiguous;
 - a column, collection or field name that is not made of ASCII letters, digits and `_`, or is used twice;
-- a kernel name that is not an identifier, or a batch size of zero.
+- a kernel name that is not an identifier, or a batch size of zero;
+- two cutflow rows with one name in one channel. `cut c` and `when c` name a row by the printed cut, so the same cut written twice needs `cutAs` or `whenAs`.
 
-[`CompileProofs`](../src/HEP/MLIR/CompileProofs.agda) proves that an analysis which compiles has no empty axis (the hypothesis of the kernel theorem) and no nested scale factor. [`CheckProofs`](../src/HEP/Backend/CheckProofs.agda) says what the latter means for `Eval`: multiplying the weights of one slot by `c` multiplies each fill by `c` once or not at all. That the name checks give unambiguous, valid MLIR is only tested. The emitters underneath (`emitKernel` and the functions on it) are exported and check nothing.
+[`CompileProofs`](../src/HEP/MLIR/CompileProofs.agda) proves that an analysis which compiles has no empty axis (the hypothesis of the kernel theorem), no nested scale factor and no two cutflow rows with one key (`checked-rows`). [`CheckProofs`](../src/HEP/Backend/CheckProofs.agda) says what the latter means for `Eval`: multiplying the weights of one slot by `c` multiplies each fill by `c` once or not at all. That the name checks give unambiguous, valid MLIR is only tested. The emitters underneath (`emitKernel` and the functions on it) are exported and check nothing.
 
 `planOf : Analysis Γ → Plan` turns the report into the tensor layout `[nVars × nHists × nBins × 3]` (variation slot 0 is nominal) and the histogram and variation indices. [`StaticProofs`](../src/HEP/Backend/StaticProofs.agda) proves the histogram lookup the lowering uses is in bounds.
 

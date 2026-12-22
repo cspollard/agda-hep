@@ -10,9 +10,6 @@
 --     in the same order.
 --   * Law 2: `via-cong`, `via-empty`, `via-∥` for fills; `via-congᶠ`,
 --     `via-emptyᶠ`, `via-∥ᶠ` for cutflows, rows in order; `cutSites-via`.
---     Where a cut's printed name matters (`via-congᶠ`, `cutSites-via`), the
---     arrows of the step must keep names (`keepsAll`); `via-cong-rows` and
---     `length-cutSites-via` hold of any step.
 --   * Law 3: `via-comm`, two steps `Γ → Γ` with no arrow commute, for fills;
 --     `via-commᶠ` for cutflows. An arrow commutes with a cut or a weight that
 --     reads the same before and after it (`arr-where`, `arr-weigh`). Scaling a
@@ -27,10 +24,10 @@
 -- on the order of the steps.
 module HEP.Semantics.Step where
 
-open import Data.Bool.Base using (Bool; true; false; _∧_; if_then_else_; T)
-open import Data.Bool.Properties using (∧-assoc; ∧-comm; ∧-identityʳ; T-∧)
+open import Data.Bool.Base using (Bool; true; false; _∧_; if_then_else_)
+open import Data.Bool.Properties using (∧-assoc; ∧-comm; ∧-identityʳ)
 open import Data.Empty using (⊥; ⊥-elim)
-open import Data.List.Base using (List; []; _∷_; _++_; map; concatMap; length)
+open import Data.List.Base using (List; []; _∷_; _++_; map; concatMap)
 import Data.List.Properties as LP
 open import Data.Nat.Base using (ℕ)
 open import Data.Product.Base using (Σ; _,_; proj₁; proj₂)
@@ -43,7 +40,6 @@ open import Data.String.Base using (String)
 open import Axiom.UniquenessOfIdentityProofs using (module Decidable⇒UIP)
 open import Relation.Binary.PropositionalEquality
   using (_≡_; refl; sym; trans; cong; cong₂; module ≡-Reasoning)
-open import Function.Bundles using (Equivalence)
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
@@ -59,7 +55,7 @@ open import HEP.Semantics.Cutflow
 open import HEP.Semantics.Laws
 open import HEP.Semantics.Arrow
 open import HEP.Semantics.Core using (rows)
-open import HEP.Semantics.Rename using (rename-≋; rename-≋ᶠ; rename-rows)
+open import HEP.Semantics.Rename using (rename-≋; rename-≋ᶠ)
 open import HEP.Semantics.Transport
 
 private variable
@@ -304,61 +300,22 @@ stepCtx : Step Γ Δ → CutCtx Γ → CutCtx Δ
 stepCtx k (mkCutCtx r p w u b) =
   mkCutCtx (after k u r) p (w * factor k u r) u (b ∧ passes k u r)
 
--- Whether every arrow of the step keeps the names of what it passes on, so that
--- cuts print as they did. It computes, as `ArrowFree` does.
-keepsAll : Step Γ Δ → Bool
-keepsAll idˢ           = true
-keepsAll (keep _ k)    = keepsAll k
-keepsAll (weigh _ _ k) = keepsAll k
-keepsAll (arr f k)     = keepsNames (columnsOf f) ∧ keepsAll k
-
-private
-  keeps-arr : (f : Γ ⇒ Δ) (k : Step Δ Θ) → T (keepsNames (columnsOf f) ∧ keepsAll k)
-            → KeepsNames (columnsOf f)
-  keeps-arr f k t =
-    keeps (columnsOf f) (proj₁ (Equivalence.to (T-∧ {keepsNames (columnsOf f)}) t))
-
-  keeps-rest : (f : Γ ⇒ Δ) (k : Step Δ Θ) → T (keepsNames (columnsOf f) ∧ keepsAll k)
-             → T (keepsAll k)
-  keeps-rest f k t = proj₂ (Equivalence.to (T-∧ {keepsNames (columnsOf f)}) t)
-
-  free-keeps : (k : Step Γ Δ) → ArrowFree k → T (keepsAll k)
-  free-keeps idˢ           _ = tt
-  free-keeps (keep _ k)    p = free-keeps k p
-  free-keeps (weigh _ _ k) p = free-keeps k p
-
-via-normalᶠ : (k : Step Γ Δ) {_ : T (keepsAll k)} (a : Analysis Δ) (ctx : CutCtx Γ)
+via-normalᶠ : (k : Step Γ Δ) (a : Analysis Δ) (ctx : CutCtx Γ)
             → cutflow (via k a) ctx ≡ cutflow a (stepCtx k ctx)
 via-normalᶠ idˢ a (mkCutCtx r p w u b) =
   cong₂ (λ w′ b′ → cutflow a (mkCutCtx r p w′ u b′))
         (sym (ℚP.*-identityʳ w)) (sym (∧-identityʳ b))
-via-normalᶠ (keep c k) {names} a (mkCutCtx r p w u b) =
-  trans (via-normalᶠ k {names} a (mkCutCtx r p w u (b ∧ evalExpr u r c)))
+via-normalᶠ (keep c k) a (mkCutCtx r p w u b) =
+  trans (via-normalᶠ k a (mkCutCtx r p w u (b ∧ evalExpr u r c)))
         (cong (λ b′ → cutflow a (mkCutCtx (after k u r) p (w * factor k u r) u b′))
               (∧-assoc b (evalExpr u r c) (passes k u r)))
-via-normalᶠ (weigh _ v k) {names} a (mkCutCtx r p w u b) =
-  trans (via-normalᶠ k {names} a (mkCutCtx r p (w * evalExpr u r v) u b))
+via-normalᶠ (weigh _ v k) a (mkCutCtx r p w u b) =
+  trans (via-normalᶠ k a (mkCutCtx r p (w * evalExpr u r v) u b))
         (cong (λ w′ → cutflow a (mkCutCtx (after k u r) p w′ u (b ∧ passes k u r)))
               (ℚP.*-assoc w (evalExpr u r v) (factor k u r)))
-via-normalᶠ (arr f k) {names} a (mkCutCtx r p w u b) =
-  trans (transport-cutflow f (keeps-arr f k names) (via k a) r p w u b)
-        (via-normalᶠ k {keeps-rest f k names} a (mkCutCtx (⟦ f ⟧⇒ u r) p w u b))
-
--- The counts, under any step.
-via-normal-rows : (k : Step Γ Δ) (a : Analysis Δ) (ctx : CutCtx Γ)
-                → rows (cutflow (via k a) ctx) ≡ rows (cutflow a (stepCtx k ctx))
-via-normal-rows idˢ a ctx = cong rows (via-normalᶠ idˢ a ctx)
-via-normal-rows (keep c k) a (mkCutCtx r p w u b) =
-  trans (via-normal-rows k a (mkCutCtx r p w u (b ∧ evalExpr u r c)))
-        (cong (λ b′ → rows (cutflow a (mkCutCtx (after k u r) p (w * factor k u r) u b′)))
-              (∧-assoc b (evalExpr u r c) (passes k u r)))
-via-normal-rows (weigh _ v k) a (mkCutCtx r p w u b) =
-  trans (via-normal-rows k a (mkCutCtx r p (w * evalExpr u r v) u b))
-        (cong (λ w′ → rows (cutflow a (mkCutCtx (after k u r) p w′ u (b ∧ passes k u r))))
-              (ℚP.*-assoc w (evalExpr u r v) (factor k u r)))
-via-normal-rows (arr f k) a (mkCutCtx r p w u b) =
-  trans (transport-rows f (via k a) r p w u b)
-        (via-normal-rows k a (mkCutCtx (⟦ f ⟧⇒ u r) p w u b))
+via-normalᶠ (arr f k) a (mkCutCtx r p w u b) =
+  trans (transport-cutflow f (via k a) r p w u b)
+        (via-normalᶠ k a (mkCutCtx (⟦ f ⟧⇒ u r) p w u b))
 
 private
   stepCtx-comm : (k l : Step Γ Γ) → ArrowFree k → ArrowFree l
@@ -376,9 +333,9 @@ private
 via-commᶠ : (k l : Step Γ Γ) {_ : ArrowFree k} {_ : ArrowFree l} (a : Analysis Γ)
           → via (k ⨾ l) a ≋ᶠ via (l ⨾ k) a
 via-commᶠ k l {p} {q} a = mk≋ᶠ λ ctx →
-  trans (via-normalᶠ (k ⨾ l) {free-keeps (k ⨾ l) (ArrowFree-⨾ k l p q)} a ctx)
+  trans (via-normalᶠ (k ⨾ l) a ctx)
     (trans (cong (cutflow a) (stepCtx-comm k l p q ctx))
-           (sym (via-normalᶠ (l ⨾ k) {free-keeps (l ⨾ k) (ArrowFree-⨾ l k q p)} a ctx)))
+           (sym (via-normalᶠ (l ⨾ k) a ctx)))
 
 where-whereᶠ : (p q : Expr Γ bool) (a : Analysis Γ)
              → via (whereˢ p ⨾ whereˢ q) a ≋ᶠ via (whereˢ (andB p q)) a
@@ -422,22 +379,21 @@ via-∥ (arr f k)     =
 -- Law 2 for cutflows: the same rows in the same order
 ------------------------------------------------------------------------
 
-via-congᶠ : (k : Step Γ Δ) {_ : T (keepsAll k)} {a b : Analysis Δ}
-          → a ≋ᶠ b → via k a ≋ᶠ via k b
-via-congᶠ idˢ                   p = p
-via-congᶠ (keep c k)    {names} p = guard-congᶠ c (via-congᶠ k {names} p)
-via-congᶠ (weigh s w k) {names} p = withSF-congᶠ s w (via-congᶠ k {names} p)
-via-congᶠ (arr f k)     {names} p =
-  bind-congᶠ (valuesOf f)
-    (rename-≋ᶠ (columnsOf f) (keeps-arr f k names) (via-congᶠ k {keeps-rest f k names} p))
+via-congᶠ : (k : Step Γ Δ) {a b : Analysis Δ} → a ≋ᶠ b → via k a ≋ᶠ via k b
+via-congᶠ idˢ           p = p
+via-congᶠ (keep c k)    p = guard-congᶠ c (via-congᶠ k p)
+via-congᶠ (weigh s w k) p = withSF-congᶠ s w (via-congᶠ k p)
+via-congᶠ (arr f k)     p =
+  bind-congᶠ (valuesOf f) (rename-≋ᶠ (columnsOf f) (via-congᶠ k p))
 
--- The counts of equivalent analyses stay equal after any step.
+-- Analyses whose counts are equal, whatever the rows are called, have equal
+-- counts after any step.
 via-cong-rows : (k : Step Γ Δ) {a b : Analysis Δ}
               → (∀ ctx → rows (cutflow a ctx) ≡ rows (cutflow b ctx))
               → ∀ ctx → rows (cutflow (via k a) ctx) ≡ rows (cutflow (via k b) ctx)
 via-cong-rows k {a} {b} p ctx =
-  trans (via-normal-rows k a ctx)
-    (trans (p (stepCtx k ctx)) (sym (via-normal-rows k b ctx)))
+  trans (cong rows (via-normalᶠ k a ctx))
+    (trans (p (stepCtx k ctx)) (sym (cong rows (via-normalᶠ k b ctx))))
 
 private
   -- A renaming, under what an arrow binds.
@@ -497,24 +453,13 @@ via-∥ᶠ k {a} {b} = mk≋ᶠ λ ctx →
   trans (as-is (via k (a ∥ b)) ctx)
     (trans (split-rows k idʳ a b ctx) (sym (as-is (via k a ∥ via k b) ctx)))
 
--- A step adds no cut sites, so kernels keep the rows of `a`. Arrows may change
--- what a cut is printed as, but not how many there are.
-length-cutSites-via : (k : Step Γ Δ) (a : Analysis Δ) → ∀ p
-                    → length (cutSites p (via k a)) ≡ length (cutSites p a)
-length-cutSites-via idˢ           a p = refl
-length-cutSites-via (keep c k)    a p = length-cutSites-via k a p
-length-cutSites-via (weigh s w k) a p = length-cutSites-via k a p
-length-cutSites-via (arr f k)     a p =
-  trans (length-cutSites-rename (columnsOf f) (via k a) p) (length-cutSites-via k a p)
-
-cutSites-via : (k : Step Γ Δ) {_ : T (keepsAll k)} (a : Analysis Δ)
-             → ∀ p → cutSites p (via k a) ≡ cutSites p a
-cutSites-via idˢ                   a p = refl
-cutSites-via (keep c k)    {names} a p = cutSites-via k {names} a p
-cutSites-via (weigh s w k) {names} a p = cutSites-via k {names} a p
-cutSites-via (arr f k)     {names} a p =
-  trans (cutSites-rename (columnsOf f) (keeps-arr f k names) (via k a) p)
-        (cutSites-via k {keeps-rest f k names} a p)
+-- A step adds no cut sites and renames none, so kernels keep the rows of `a`.
+cutSites-via : (k : Step Γ Δ) (a : Analysis Δ) → ∀ p → cutSites p (via k a) ≡ cutSites p a
+cutSites-via idˢ           a p = refl
+cutSites-via (keep c k)    a p = cutSites-via k a p
+cutSites-via (weigh s w k) a p = cutSites-via k a p
+cutSites-via (arr f k)     a p =
+  trans (cutSites-rename (columnsOf f) (via k a) p) (cutSites-via k a p)
 
 ------------------------------------------------------------------------
 -- Law 5: one loop, not two

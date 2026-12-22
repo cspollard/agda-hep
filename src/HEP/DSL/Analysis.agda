@@ -14,64 +14,18 @@
 --      of this initial syntax!
 module HEP.DSL.Analysis where
 
-open import Data.Bool.Base using (Bool; T)
-open import Data.List.Base using ([]; _∷_) renaming (_++_ to _++ˡ_)
+open import Data.Bool.Base using (T)
+open import Data.List.Base using ([]) renaming (_++_ to _++ˡ_)
 open import Data.Maybe.Base using (is-just)
 open import Data.Nat.Base using (ℕ)
 open import Data.Product.Base using (_,_; proj₁; proj₂)
 open import Data.String.Base using (String)
 
 open import HEP.DSL.Types
-
--- The one expression language: typed, first-order, reading columns of `Γ`.
-data Expr (Γ : Schema) : BTy → Set
-data Exprs (Γ : Schema) : Fields → Set
-
-data Expr Γ where
-  col   : ∀ {τ} → Ref Γ (val τ) → Expr Γ τ
-  lit   : Decimal → Expr Γ num
-  litB  : Bool → Expr Γ bool
-  add   : Expr Γ num → Expr Γ num → Expr Γ num
-  mul   : Expr Γ num → Expr Γ num → Expr Γ num
-  ge    : Expr Γ num → Expr Γ num → Expr Γ bool
-  eqN   : Expr Γ num → Expr Γ num → Expr Γ bool
-  andB  : Expr Γ bool → Expr Γ bool → Expr Γ bool
-  orB   : Expr Γ bool → Expr Γ bool → Expr Γ bool
-  notB  : Expr Γ bool → Expr Γ bool
-  -- Branchless conditional (lowers to MLIR `arith.select`).
-  ite   : ∀ {τ} → Expr Γ bool → Expr Γ τ → Expr Γ τ → Expr Γ τ
-  -- Systematic variation: `varied v nominal shifted` is `shifted` while the
-  -- analysis is being run under variation `v`, and `nominal` otherwise. It may
-  -- appear in cuts, weights and observables alike.
-  varied : ∀ {τ} → ℕ → Expr Γ τ → Expr Γ τ → Expr Γ τ
-  -- The fold over the objects of a collection, in order: an algebra of
-  -- `X ↦ 1 + X × item` (`HEP.Core.Algebra`). Each object is mapped to a tuple
-  -- of items, which read its fields and the event's scalars, so folds do not
-  -- nest. The state, another tuple, starts at `start`; `step` gives the new
-  -- state from the old one and the items; `result` reads the final state.
-  fold   : ∀ {fs it st τ} → Ref Γ (objs fs)
-         → (items : Exprs (inner fs Γ) it)
-         → (start : Exprs [] st)
-         → (step  : Exprs (vars (st ++ˡ it)) st)
-         → (result : Expr (vars st) τ)
-         → Expr Γ τ
-
--- A tuple of named expressions: `"n" ≔ e ⨾ "s" ≔ f ⨾ done`.
-data Exprs Γ where
-  done  : Exprs Γ []
-  _≔_⨾_ : ∀ {τ fs} (n : String) → Expr Γ τ → Exprs Γ fs → Exprs Γ ((n , τ) ∷ fs)
-
-infixr 4 _≔_⨾_
-
-litN : ∀ {Γ} → ℕ → Expr Γ num
-litN n = lit (natD n)
-
--- Column access by name: `# "pt"`. A missing column or a type mismatch is a
--- type error. The schema must be known from the context.
-infix 10 #_
-
-#_ : ∀ {Γ τ} (name : String) {_ : T (is-just (findRef name (val τ) Γ))} → Expr Γ τ
-#_ {Γ} {τ} name {p} = col (fromIsJust (findRef name (val τ) Γ) p)
+open import HEP.DSL.Expr using (showExpr)
+open import HEP.DSL.Expr public
+  using (Expr; Exprs; col; lit; litB; add; mul; ge; eqN; andB; orB; notB; ite;
+         varied; fold; done; _≔_⨾_; litN; #_)
 
 -- Composable Analysis DSL. An analysis is an observation of an event: the
 -- constructors are what can be observed (`hist1D`, `tally`), how observations
@@ -85,9 +39,11 @@ data Analysis (Γ : Schema) : Set where
   channel  : String → Analysis Γ → Analysis Γ
   -- A silent cut: nothing is counted. `when` is the counted one.
   guard    : Expr Γ bool → Analysis Γ → Analysis Γ
-  -- One cutflow row: how many pass the condition and how many fail it, under
-  -- the enclosing cuts and weights. It fills no histogram.
-  tally    : Expr Γ bool → Analysis Γ
+  -- One cutflow row: its name, and how many pass the condition and how many
+  -- fail it, under the enclosing cuts and weights. It fills no histogram. A row
+  -- is identified by its channel path and name, so `HEP.Backend.Check` refuses
+  -- a name repeated in a channel. No rewrite or renaming touches the name.
+  tally    : String → Expr Γ bool → Analysis Γ
   -- Named scale-factor slot application (slot id + weight expression).
   withSF   : ℕ → Expr Γ num → Analysis Γ → Analysis Γ
   -- Leaf reduction: 1D histogram fill (name, axis, observable).
@@ -105,13 +61,20 @@ data Analysis (Γ : Schema) : Set where
 
 infixr 4 _∥_
 
--- A cut that is counted in the cutflow.
+-- A cut that is counted in the cutflow, in a row called `name`.
+whenAs : ∀ {Γ} → String → Expr Γ bool → Analysis Γ → Analysis Γ
+whenAs name c a = tally name c ∥ guard c a
+
+-- The same, with the row named by the printed cut.
 when : ∀ {Γ} → Expr Γ bool → Analysis Γ → Analysis Γ
-when c a = tally c ∥ guard c a
+when c = whenAs (showExpr c) c
 
 -- Two complementary cuts with one cutflow row (pass is the first arm).
+branchAs : ∀ {Γ} → String → Expr Γ bool → Analysis Γ → Analysis Γ → Analysis Γ
+branchAs name c t f = tally name c ∥ (guard c t ∥ guard (notB c) f)
+
 branch : ∀ {Γ} → Expr Γ bool → Analysis Γ → Analysis Γ → Analysis Γ
-branch c t f = tally c ∥ (guard c t ∥ guard (notB c) f)
+branch c = branchAs (showExpr c) c
 
 -- `each` by name: `forEach "jets" (hist1D "pt" axis (# "pt"))`, or, to read
 -- event values inside, `forEachWith "jets" ("ht" ≔ … ⨾ done) (…)`.
@@ -130,9 +93,17 @@ forEach name {p} body = forEachWith name {p} done body
 channelWithCut : ∀ {Γ} → String → Expr Γ bool → Analysis Γ → Analysis Γ
 channelWithCut label pred body = channel label (when pred body)
 
+-- The same, with a name for the cutflow row.
+channelWithCutAs : ∀ {Γ} → String → String → Expr Γ bool → Analysis Γ → Analysis Γ
+channelWithCutAs label name pred body = channel label (whenAs name pred body)
+
 -- Convenience combinator for conditional scale factors (e.g. barrel vs. endcap).
-condSF : ∀ {Γ} → Expr Γ bool → ℕ → Expr Γ num → Expr Γ num → Analysis Γ → Analysis Γ
-condSF cond slotId thenW elseW body =
-  branch cond
+condSFAs : ∀ {Γ} → String → Expr Γ bool → ℕ → Expr Γ num → Expr Γ num
+         → Analysis Γ → Analysis Γ
+condSFAs name cond slotId thenW elseW body =
+  branchAs name cond
     (withSF slotId thenW body)
     (withSF slotId elseW body)
+
+condSF : ∀ {Γ} → Expr Γ bool → ℕ → Expr Γ num → Expr Γ num → Analysis Γ → Analysis Γ
+condSF cond = condSFAs (showExpr cond) cond

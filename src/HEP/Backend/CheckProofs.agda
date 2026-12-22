@@ -1,6 +1,9 @@
 {-# OPTIONS --without-K --safe #-}
 
--- What "no duplicate scale factor" means for the reference evaluator: if no
+-- What two of the checks mean. A list with no repeats is `Unique`
+-- (`unrepeated`), so the cutflow rows of a checked analysis have distinct keys.
+--
+-- And "no duplicate scale factor", for the reference evaluator: if no
 -- slot is applied inside itself, multiplying the weights of slot `k` by `c`
 -- multiplies each fill's weight by `c` once or not at all, never by `c²`.
 module HEP.Backend.CheckProofs where
@@ -23,6 +26,11 @@ open import Data.Bool.Properties using (∨-zeroʳ)
 open import Data.Empty using (⊥-elim)
 open import Data.List.Membership.Propositional using (_∈_)
 open import Data.List.Relation.Unary.Any using (here; there)
+open import Data.List.Relation.Unary.All.Properties using (¬Any⇒All¬)
+open import Data.List.Relation.Unary.AllPairs using ([]; _∷_)
+open import Data.List.Relation.Unary.Unique.Propositional using (Unique)
+open import Relation.Binary.Definitions using (DecidableEquality)
+import Data.List.Membership.DecPropositional as Membership
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
@@ -30,6 +38,14 @@ open import HEP.DSL.Algebra using (foldAnalysis)
 open import HEP.DSL.Variations using (universes)
 open import HEP.Backend.Eval
 open import HEP.Backend.Static using (reapplied)
+open import HEP.Backend.Check using (repeated)
+
+unrepeated : {A : Set} (_≟′_ : DecidableEquality A) (xs : List A)
+           → repeated _≟′_ xs ≡ [] → Unique xs
+unrepeated _≟′_ []       _ = []
+unrepeated _≟′_ (x ∷ xs) q with Membership._∈?_ _≟′_ x xs
+unrepeated _≟′_ (x ∷ xs) () | yes _
+unrepeated _≟′_ (x ∷ xs) q  | no x∉ = ¬Any⇒All¬ xs x∉ ∷ unrepeated _≟′_ xs q
 
 -- `a` with every weight of slot `k` multiplied by `c`.
 rescale : ∀ {Γ} → ℕ → Decimal → Analysis Γ → Analysis Γ
@@ -37,7 +53,7 @@ rescale k c empty          = empty
 rescale k c (a ∥ b)        = rescale k c a ∥ rescale k c b
 rescale k c (channel s a)  = channel s (rescale k c a)
 rescale k c (guard e a)    = guard e (rescale k c a)
-rescale k c (tally e)      = tally e
+rescale k c (tally n e)    = tally n e
 rescale k c (withSF j w a) =
   withSF j (if j ≡ᵇ k then mul w (lit c) else w) (rescale k c a)
 rescale k c (hist1D n x e) = hist1D n x e
@@ -95,7 +111,7 @@ below k c m s (channel t a) k∈ q ctx = below k c m s a k∈ q _
 below k c m s (guard e a) k∈ q ctx with evalIn ctx e
 ... | true  = below k c m s a k∈ q ctx
 ... | false = []
-below k c m s (tally e) k∈ q ctx = []
+below k c m s (tally n e) k∈ q ctx = []
 below k c m s (withSF j w a) k∈ q ctx with j ≡ᵇ k in eq
 ... | true  rewrite ≡ᵇ⇒≡ j k (subst T (sym eq) _) = ⊥-elim (fresh k s w a k∈ q)
 ... | false =
@@ -123,7 +139,7 @@ once k c s (channel t a) q ctx = once k c s a q _
 once k c s (guard e a) q ctx with evalIn ctx e
 ... | true  = once k c s a q ctx
 ... | false = []
-once k c s (tally e) q ctx = []
+once k c s (tally n e) q ctx = []
 once k c s (withSF j w a) q ctx with j ≡ᵇ k in eq
 ... | false = once k c (j ∷ s) a (++-conicalʳ _ _ q) _
 ... | true  =

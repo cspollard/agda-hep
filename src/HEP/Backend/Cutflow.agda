@@ -27,7 +27,6 @@ open import HEP.DSL.Types
          lookupRow; bindRow; _∷_; [])
 open import HEP.DSL.Analysis
 open import HEP.DSL.Algebra using (AnalysisAlg; foldAnalysis)
-open import HEP.DSL.Show using (showExpr)
 open import HEP.DSL.Variations using (Universe; universes; variations)
 open import HEP.Backend.Eval using (evalExpr; evalExprs)
 
@@ -37,7 +36,7 @@ record CutEntry : Set where
   field
     cutVar  : Universe
     cutPath : String    -- channel path
-    cutName : String    -- the condition, as printed by `showExpr`
+    cutName : String    -- the name the analysis gives the row
     passN   : ℕ
     failN   : ℕ
     passW   : ℚ
@@ -101,8 +100,8 @@ cutflowAlg = record
                  body (record ctx { cPath = joinPath (cPath ctx) label })
   ; onGuard  = λ cond body ctx →
                  body (below (evalExpr (cVar ctx) (cRow ctx) cond) ctx)
-  ; onTally  = λ cond ctx →
-                 entryAt ctx (showExpr cond) (evalExpr (cVar ctx) (cRow ctx) cond) ∷ []
+  ; onTally  = λ name cond ctx →
+                 entryAt ctx name (evalExpr (cVar ctx) (cRow ctx) cond) ∷ []
   ; onSF     = λ _ wExpr body ctx →
                  body (record ctx
                    { cWeight = cWeight ctx * evalExpr (cVar ctx) (cRow ctx) wExpr })
@@ -122,7 +121,7 @@ cutflowAlg = record
                                 (cPath ctx) (cWeight ctx) (cVar ctx) (cReached ctx))
   }
 
--- The cuts of `a`, placed at channel path `p`, as (path, condition), in the
+-- The cuts of `a`, placed at channel path `p`, as (path, name), in the
 -- order of its cutflow (`HEP.Semantics.Dependence.cutflow-sites`). Kernels use
 -- the position in this list as the cut's row.
 cutSites : ∀ {Γ} → String → Analysis Γ → List (String × String)
@@ -130,7 +129,7 @@ cutSites p empty          = []
 cutSites p (a ∥ b)        = cutSites p a ++ cutSites p b
 cutSites p (channel s a)  = cutSites (joinPath p s) a
 cutSites p (guard c a)    = cutSites p a
-cutSites p (tally c)      = (p , showExpr c) ∷ []
+cutSites p (tally n c)    = (p , n) ∷ []
 cutSites p (withSF k w a) = cutSites p a
 cutSites p (hist1D n x e) = []
 cutSites p (each c es a)  = cutSites p a

@@ -31,7 +31,7 @@ Both syntax trees are indexed by the schema `Γ`:
    - **Channel scoping:** `channel` (and helper `channelWithCut`).
    - **`Selective` control flow:** `when`, `branch` (and helper `condSF`).
    - **Scale factors:** `withSF` (slot ID + weight expression). Systematic variations are not a scope but an expression, `varied v nominal shifted`.
-   - **Leaf reductions:** `hist1D` (name, axis, observable).
+   - **Leaf reductions:** `hist1D` (name, axis, observable) and `tally` (name, cut), a cutflow row. `when c` is `tally` with the printed cut as its name, then `guard c`; `whenAs` and `cutAs` take a name.
    - **Binding:** `bind` computes values once and runs an analysis on the row with them ahead of the columns. `letˢ` and arrows between schemas act through it ([`Categories.md`](Categories.md) §9).
    - **Per object:** `each` (and `forEach` by name) runs an analysis of the collection's fields and the event's scalars once per object; `forEachWith` also passes in values computed once per event.
 
@@ -45,10 +45,12 @@ Every constructor is plain syntax, with no host functions, so every backend can 
 - **`AnalysisAlg R`** with `foldAnalysis : AnalysisAlg R → Analysis Γ → R Γ` (the body of `each` has another schema, so there is a carrier for each):
   - `onEmpty`, `onPar` — monoidal fan-out
   - `onChan` — channel label scoping
-  - `onWhen`, `onBranch` — `Selective` conditionals
+  - `onTally`, `onGuard` — cutflow rows and cuts
   - `onSF` — SF slot scopes
   - `onHist1D` — leaf histogram reduction
   - `onEach` — a result for the body's schema, made into one for this schema
   - `onLet` — the same for the body of `bind`
 
 A new backend is a new algebra; neither the DSL nor user analyses change. `HEP.DSL.Show` (the pretty printer) is the smallest example.
+
+What an analysis means as a whole is stated over `agda-categories` in `HEP.Semantics.Mean` ([`Meaning.md`](Meaning.md)). The pipeline does not use it.

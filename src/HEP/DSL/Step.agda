@@ -21,6 +21,7 @@ open import Relation.Binary.PropositionalEquality using (_≡_; refl; cong)
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
+open import HEP.DSL.Show using (showExpr)
 open import HEP.DSL.Rename using (renameᵃ; idʳ)
 open import HEP.DSL.Arrow
 
@@ -112,7 +113,7 @@ data Counted : Schema → Schema → Set where
   keepᶜ  : Expr Γ bool → Counted Γ Δ → Counted Γ Δ
   weighᶜ : ℕ → Expr Γ num → Counted Γ Δ → Counted Γ Δ
   -- A row in the cutflow. It selects nothing by itself.
-  countᶜ : Expr Γ bool → Counted Γ Δ → Counted Γ Δ
+  countᶜ : String → Expr Γ bool → Counted Γ Δ → Counted Γ Δ
   arrᶜ   : Γ ⇒ Δ → Counted Δ Θ → Counted Γ Θ
 
 infixr 5 _⨾ᶜ_
@@ -121,7 +122,7 @@ _⨾ᶜ_ : Counted Γ Δ → Counted Δ Θ → Counted Γ Θ
 idᶜ          ⨾ᶜ l = l
 keepᶜ c k    ⨾ᶜ l = keepᶜ c (k ⨾ᶜ l)
 weighᶜ s w k ⨾ᶜ l = weighᶜ s w (k ⨾ᶜ l)
-countᶜ c k   ⨾ᶜ l = countᶜ c (k ⨾ᶜ l)
+countᶜ n c k ⨾ᶜ l = countᶜ n c (k ⨾ᶜ l)
 arrᶜ f k     ⨾ᶜ l = arrᶜ f (k ⨾ᶜ l)
 
 -- A step, as a counted step that records nothing.
@@ -131,19 +132,25 @@ plain (keep c k)    = keepᶜ c (plain k)
 plain (weigh s w k) = weighᶜ s w (plain k)
 plain (arr f k)     = arrᶜ f (plain k)
 
--- One cutflow row.
+-- One cutflow row, named or printed.
+countAs : String → Expr Γ bool → Counted Γ Γ
+countAs n c = countᶜ n c idᶜ
+
 count : Expr Γ bool → Counted Γ Γ
-count c = countᶜ c idᶜ
+count c = countAs (showExpr c) c
 
 -- A cut that is counted: the step form of `when`.
+cutAs : String → Expr Γ bool → Counted Γ Γ
+cutAs n c = countᶜ n c (keepᶜ c idᶜ)
+
 cut : Expr Γ bool → Counted Γ Γ
-cut c = countᶜ c (keepᶜ c idᶜ)
+cut c = cutAs (showExpr c) c
 
 applyᶜ : Counted Γ Δ → Analysis Δ → Analysis Γ
 applyᶜ idᶜ            a = a
 applyᶜ (keepᶜ c k)    a = guard c (applyᶜ k a)
 applyᶜ (weighᶜ s w k) a = withSF s w (applyᶜ k a)
-applyᶜ (countᶜ c k)   a = tally c ∥ applyᶜ k a
+applyᶜ (countᶜ n c k) a = tally n c ∥ applyᶜ k a
 applyᶜ (arrᶜ f k)     a = along f (applyᶜ k a)
 
 ⨾ᶜ-identityˡ : (k : Counted Γ Δ) → idᶜ ⨾ᶜ k ≡ k
@@ -153,7 +160,7 @@ applyᶜ (arrᶜ f k)     a = along f (applyᶜ k a)
 ⨾ᶜ-identityʳ idᶜ            = refl
 ⨾ᶜ-identityʳ (keepᶜ c k)    = cong (keepᶜ c) (⨾ᶜ-identityʳ k)
 ⨾ᶜ-identityʳ (weighᶜ s w k) = cong (weighᶜ s w) (⨾ᶜ-identityʳ k)
-⨾ᶜ-identityʳ (countᶜ c k)   = cong (countᶜ c) (⨾ᶜ-identityʳ k)
+⨾ᶜ-identityʳ (countᶜ n c k) = cong (countᶜ n c) (⨾ᶜ-identityʳ k)
 ⨾ᶜ-identityʳ (arrᶜ f k)     = cong (arrᶜ f) (⨾ᶜ-identityʳ k)
 
 ⨾ᶜ-assoc : (k : Counted Γ Δ) (l : Counted Δ Θ) (m : Counted Θ Λ)
@@ -161,7 +168,7 @@ applyᶜ (arrᶜ f k)     a = along f (applyᶜ k a)
 ⨾ᶜ-assoc idᶜ            l m = refl
 ⨾ᶜ-assoc (keepᶜ c k)    l m = cong (keepᶜ c) (⨾ᶜ-assoc k l m)
 ⨾ᶜ-assoc (weighᶜ s w k) l m = cong (weighᶜ s w) (⨾ᶜ-assoc k l m)
-⨾ᶜ-assoc (countᶜ c k)   l m = cong (countᶜ c) (⨾ᶜ-assoc k l m)
+⨾ᶜ-assoc (countᶜ n c k) l m = cong (countᶜ n c) (⨾ᶜ-assoc k l m)
 ⨾ᶜ-assoc (arrᶜ f k)     l m = cong (arrᶜ f) (⨾ᶜ-assoc k l m)
 
 applyᶜ-id : (a : Analysis Γ) → applyᶜ idᶜ a ≡ a
@@ -172,7 +179,7 @@ applyᶜ-⨾ : (k : Counted Γ Δ) (l : Counted Δ Θ) (a : Analysis Θ)
 applyᶜ-⨾ idᶜ            l a = refl
 applyᶜ-⨾ (keepᶜ c k)    l a = cong (guard c) (applyᶜ-⨾ k l a)
 applyᶜ-⨾ (weighᶜ s w k) l a = cong (withSF s w) (applyᶜ-⨾ k l a)
-applyᶜ-⨾ (countᶜ c k)   l a = cong (tally c ∥_) (applyᶜ-⨾ k l a)
+applyᶜ-⨾ (countᶜ n c k) l a = cong (tally n c ∥_) (applyᶜ-⨾ k l a)
 applyᶜ-⨾ (arrᶜ f k)     l a = cong (along f) (applyᶜ-⨾ k l a)
 
 -- `plain` respects composition and application.

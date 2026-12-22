@@ -174,10 +174,10 @@ mkGuard c a with literalB? (simp c)
 ... | nothing          = guard (simp c) a
 
 -- A count of a constant condition is dropped: rewrites preserve fills only.
-mkTally : Expr Γ bool → Analysis Γ
-mkTally c with literalB? (simp c)
+mkTally : String → Expr Γ bool → Analysis Γ
+mkTally n c with literalB? (simp c)
 ... | just _  = empty
-... | nothing = tally (simp c)
+... | nothing = tally n (simp c)
 
 mkChan : String → Analysis Γ → Analysis Γ
 mkChan s a with isEmpty a
@@ -194,7 +194,7 @@ deadBranchElim empty          = empty
 deadBranchElim (a ∥ b)        = mkPar (deadBranchElim a) (deadBranchElim b)
 deadBranchElim (channel s a)  = mkChan s (deadBranchElim a)
 deadBranchElim (guard c a)    = mkGuard c (deadBranchElim a)
-deadBranchElim (tally c)      = mkTally c
+deadBranchElim (tally n c)    = mkTally n c
 deadBranchElim (withSF k w a) = mkSF k w (deadBranchElim a)
 deadBranchElim (hist1D s x e) = hist1D s x (simp e)
 deadBranchElim (each c es a)  = each c es (deadBranchElim a)
@@ -231,8 +231,8 @@ private
   ... | just (false , p) | s rewrite sym s | p (ctxVar ctx) (ctxRow ctx) = refl
   ... | nothing          | s rewrite s = refl
 
-  mkTally-sound : ∀ (c : Expr Γ bool) ctx → evalCtx (mkTally c) ctx ≡ []
-  mkTally-sound c ctx with literalB? (simp c)
+  mkTally-sound : ∀ n (c : Expr Γ bool) ctx → evalCtx (mkTally n c) ctx ≡ []
+  mkTally-sound n c ctx with literalB? (simp c)
   ... | just _  = refl
   ... | nothing = refl
 
@@ -264,7 +264,7 @@ deadBranchElim-sound-ctx (channel s a) ctx =
 deadBranchElim-sound-ctx (guard c a) ctx =
   trans (mkGuard-sound c (deadBranchElim a) ctx)
         (ite-cong {b₁ = evalIn ctx c} {y₁ = []} refl (deadBranchElim-sound-ctx a ctx) refl)
-deadBranchElim-sound-ctx (tally c) ctx = mkTally-sound c ctx
+deadBranchElim-sound-ctx (tally n c) ctx = mkTally-sound n c ctx
 deadBranchElim-sound-ctx (withSF k w a) ctx =
   trans (mkSF-sound k w (deadBranchElim a) ctx)
         (deadBranchElim-sound-ctx a _)

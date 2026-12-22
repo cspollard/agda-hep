@@ -8,12 +8,11 @@
 --   * `rename-fills`: the fills of an analysis are the same, in the same order;
 --     hence `rename-evalStream` and `rename-binState`;
 --   * `run-rename`: a core program emits the same;
---   * `rename-rows`: the cutflow counts are the same, row by row, on events and
---     streams (`rename-rows-stream`). The printed name of a cut may differ. The
---     entries are equal if the renaming keeps names (`rename-cutflow`).
+--   * `rename-cutflow`: the cutflow entries are the same, names and counts, on
+--     events and streams (`rename-cutflowStream`).
 --
 -- Every row of `Γ` reads some row of `Δ` (`pull`), so equivalent analyses stay
--- equivalent when renamed (`rename-≋`, and `rename-≋ᶠ` if names are kept). The
+-- equivalent when renamed (`rename-≋`, `rename-≋ᶠ`). The
 -- converse needs every row of `Δ` to be read from one of `Γ`
 -- (`rename-≋-reflects`); it fails when two columns are renamed to one
 -- (`test/RenameTests.agda`).
@@ -21,23 +20,19 @@ module HEP.Semantics.Rename where
 
 open import Data.Bool.Base using (Bool; true; false; _∧_; _∨_; not; if_then_else_)
 open import Data.List.Base using (List; []; _∷_; _++_; map; concatMap; zipWith; foldl)
-open import Data.List.Properties using (concatMap-cong; map-++; map-id; map-∘)
+open import Data.List.Properties using (concatMap-cong)
 open import Data.List.Relation.Binary.Permutation.Propositional using (↭-reflexive)
 import Data.List.Relation.Binary.Permutation.Propositional as Perm
 open import Data.Product.Base using (_,_)
 open import Data.Rational.Base using (ℚ; _*_; _+_; _≤ᵇ_)
 import Data.Rational.Properties as ℚP
 open import Relation.Nullary.Decidable.Core using (does)
-open import Data.String.Base using (String)
-open import Data.Unit.Base using (⊤; tt)
-open import Function.Base using (id)
 open import Relation.Binary.PropositionalEquality
   using (_≡_; refl; sym; trans; cong; cong₂)
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.DSL.Rename
-open import HEP.DSL.Show using (showExpr)
 open import HEP.DSL.Variations using (Universe; universes; variations)
 open import HEP.Backend.Eval
 open import HEP.Backend.Cutflow
@@ -49,7 +44,7 @@ open import HEP.Core.Rename
 open import HEP.Core.Elaborate using (elaborate)
 open import HEP.Core.Reducer using (Reducer; momentsR)
 open import HEP.Semantics
-open import HEP.Semantics.Core using (core-fills; only-fills; fillEmission; rows)
+open import HEP.Semantics.Core using (core-fills; only-fills; fillEmission)
 open import HEP.Semantics.Cutflow
 
 private variable
@@ -235,7 +230,7 @@ rename-fills ρ r r′ q (channel s a) p w u =
 rename-fills ρ r r′ q (guard c a) p w u =
   cong₂ (λ b l → if b then l else [])
         (rename-eval u ρ r r′ q c) (rename-fills ρ r r′ q a p w u)
-rename-fills ρ r r′ q (tally c) p w u = refl
+rename-fills ρ r r′ q (tally n c) p w u = refl
 rename-fills ρ r r′ q (withSF k v a) p w u =
   trans (cong (λ x → ⟦ renameᵃ ρ a ⟧ (mkCtx r p (w * x) u))
               (rename-eval u ρ r r′ q v))
@@ -321,221 +316,88 @@ rename-binState ρ a u h b (e ∷ es) =
 -- Cutflows
 ------------------------------------------------------------------------
 
--- The entry with its printed name changed.
-relabel : (String → String) → CutEntry → CutEntry
-relabel f e = record e { cutName = f (cutName e) }
-
-private
-  relabel-cutEntry : ∀ f u p name name′ w reached passed
-                   → f name ≡ f name′
-                   → relabel f (cutEntry u p name w reached passed)
-                     ≡ relabel f (cutEntry u p name′ w reached passed)
-  relabel-cutEntry f u p name name′ w true true eq =
-    cong (λ n → mkCutEntry u p n _ _ _ _) eq
-  relabel-cutEntry f u p name name′ w true false eq =
-    cong (λ n → mkCutEntry u p n _ _ _ _) eq
-  relabel-cutEntry f u p name name′ w false passed eq =
-    cong (λ n → mkCutEntry u p n _ _ _ _) eq
-
-  map-zipWith : ∀ f t s
-              → map (relabel f) (zipWith mergeCutEntry t s)
-                ≡ zipWith mergeCutEntry (map (relabel f) t) (map (relabel f) s)
-  map-zipWith f []      s       = refl
-  map-zipWith f (_ ∷ t) []      = refl
-  map-zipWith f (_ ∷ t) (_ ∷ s) = cong (_ ∷_) (map-zipWith f t s)
-
-  merge-cong : ∀ f {t t′ s s′}
-             → map (relabel f) t ≡ map (relabel f) t′
-             → map (relabel f) s ≡ map (relabel f) s′
-             → map (relabel f) (zipWith mergeCutEntry t s)
-               ≡ map (relabel f) (zipWith mergeCutEntry t′ s′)
-  merge-cong f {t} {t′} {s} {s′} p q =
-    trans (map-zipWith f t s)
-      (trans (cong₂ (zipWith mergeCutEntry) p q) (sym (map-zipWith f t′ s′)))
-
-  merge-foldl : ∀ f {A : Set} (g h : A → List CutEntry)
-              → (∀ x → map (relabel f) (g x) ≡ map (relabel f) (h x))
-              → ∀ xs t t′ → map (relabel f) t ≡ map (relabel f) t′
-              → map (relabel f) (foldl (λ s x → zipWith mergeCutEntry s (g x)) t xs)
-                ≡ map (relabel f) (foldl (λ s x → zipWith mergeCutEntry s (h x)) t′ xs)
-  merge-foldl f g h p []       t t′ q = q
-  merge-foldl f g h p (x ∷ xs) t t′ q =
-    merge-foldl f g h p xs _ _ (merge-cong f q (p x))
-
-  ++-relabel : ∀ f {xs xs′ ys ys′}
-             → map (relabel f) xs ≡ map (relabel f) xs′
-             → map (relabel f) ys ≡ map (relabel f) ys′
-             → map (relabel f) (xs ++ ys) ≡ map (relabel f) (xs′ ++ ys′)
-  ++-relabel f {xs} {xs′} {ys} {ys′} p q =
-    trans (map-++ (relabel f) xs ys)
-      (trans (cong₂ _++_ p q) (sym (map-++ (relabel f) xs′ ys′)))
-
-  -- The cutflows agree up to `f` on names, if `f` cannot tell a cut from its
-  -- renaming, for a kind of renaming `P` that the liftings preserve.
-  module Relabel
-    (f : String → String)
-    (P : ∀ {Γ Δ} → Ren Γ Δ → Set)
-    (P-inner : ∀ {Γ Δ} fs {ρ : Ren Γ Δ} → P ρ → P (innerʳ fs ρ))
-    (P-under : ∀ {Γ Δ} vs {ρ : Ren Γ Δ} → P ρ → P (underʳ vs ρ))
-    (P-name : ∀ {Γ Δ} (ρ : Ren Γ Δ) → P ρ → (e : Expr Δ bool)
-            → f (showExpr (rename ρ e)) ≡ f (showExpr e))
-    where
-
-    go : ∀ {Γ Δ} (ρ : Ren Γ Δ) → P ρ → (r : Row Γ) (r′ : Row Δ) → Reads ρ r r′
-       → (a : Analysis Δ) → ∀ p w u b
-       → map (relabel f) (cutflow (renameᵃ ρ a) (mkCutCtx r p w u b))
-         ≡ map (relabel f) (cutflow a (mkCutCtx r′ p w u b))
-    go ρ h r r′ q empty p w u b = refl
-    go ρ h r r′ q (a ∥ a′) p w u b =
-      ++-relabel f (go ρ h r r′ q a p w u b) (go ρ h r r′ q a′ p w u b)
-    go ρ h r r′ q (channel s a) p w u b = go ρ h r r′ q a (joinPath p s) w u b
-    go ρ h r r′ q (guard c a) p w u b =
-      trans (cong (λ x → map (relabel f)
-                           (cutflow (renameᵃ ρ a) (mkCutCtx r p w u (b ∧ x))))
-                  (rename-eval u ρ r r′ q c))
-            (go ρ h r r′ q a p w u (b ∧ evalExpr u r′ c))
-    go ρ h r r′ q (tally c) p w u b =
-      cong (_∷ [])
-        (trans (cong (λ x → relabel f
-                               (cutEntry u p (showExpr (rename ρ c)) w b x))
-                     (rename-eval u ρ r r′ q c))
-               (relabel-cutEntry f u p _ _ w b (evalExpr u r′ c) (P-name ρ h c)))
-    go ρ h r r′ q (withSF k v a) p w u b =
-      trans (cong (λ x → map (relabel f)
-                           (cutflow (renameᵃ ρ a) (mkCutCtx r p (w * x) u b)))
-                  (rename-eval u ρ r r′ q v))
-            (go ρ h r r′ q a p (w * evalExpr u r′ v) u b)
-    go ρ h r r′ q (hist1D n x e) p w u b = refl
-    go ρ h r r′ q (bind {vs} es a) p w u b =
-      trans (cong (λ v → map (relabel f)
-                           (cutflow (renameᵃ (underʳ vs ρ) a)
-                              (mkCutCtx (bindRow v r) p w u b)))
-                  (renames-eval u ρ r r′ q es))
-            (go (underʳ vs ρ) (P-under vs {ρ} h) _ _
-                (under-reads vs ρ r r′ q (evalExprs u r′ es)) a p w u b)
-    go {Γ} ρ h r r′ q (each {fs} {vs} c es a) p w u b =
-      trans (cong (λ os → map (relabel f)
-                            (foldl (λ t o → zipWith mergeCutEntry t (left o b))
-                                   (left zeroObj false) os))
-                  (q c))
-            (merge-foldl f (λ o → left o b) (λ o → right o b) (λ o → body o b)
-               (lookupRow r′ c) _ _ (body zeroObj false))
-      where
-        ρ′ = innerʳ fs (underʳ vs ρ)
-        h′ = P-inner fs {underʳ vs ρ} (P-under vs {ρ} h)
-
-        left : ORow fs → Bool → List CutEntry
-        left o reached =
-          cutflow (renameᵃ ρ′ a)
-            (mkCutCtx (innerRow o (bindRow (evalExprs u r (renames ρ es)) r))
-                      p w u reached)
-
-        right : ORow fs → Bool → List CutEntry
-        right o reached =
-          cutflow a (mkCutCtx (innerRow o (bindRow (evalExprs u r′ es) r′))
-                              p w u reached)
-
-        body : ∀ o reached → map (relabel f) (left o reached)
-                             ≡ map (relabel f) (right o reached)
-        body o reached =
-          trans (cong (λ v → map (relabel f)
-                               (cutflow (renameᵃ ρ′ a)
-                                  (mkCutCtx (innerRow o (bindRow v r)) p w u reached)))
-                      (renames-eval u ρ r r′ q es))
-                (go ρ′ h′ _ _
-                    (inner-reads fs (underʳ vs ρ) _ _
-                       (under-reads vs ρ r r′ q (evalExprs u r′ es)) o)
-                    a p w u reached)
-
-    under : ∀ {Γ Δ} (ρ : Ren Γ Δ) → P ρ → (a : Analysis Δ) → ∀ vs e
-          → map (relabel f) (cutflowUnder vs (renameᵃ ρ a) e)
-            ≡ map (relabel f) (cutflowUnder vs a (readEvent ρ e))
-    under ρ h a vs e = each-u (universes vs)
-      where
-        each-u : ∀ us → map (relabel f) (concatMap
-                          (λ u → cutflow (renameᵃ ρ a)
-                                   (mkCutCtx (row e) "" (weight e) u true)) us)
-                        ≡ map (relabel f) (concatMap
-                          (λ u → cutflow a
-                                   (mkCutCtx (pull ρ (row e)) "" (weight e) u true)) us)
-        each-u []       = refl
-        each-u (u ∷ us) =
-          ++-relabel f
-            (go ρ h (row e) _ (pull-reads ρ (row e)) a "" (weight e) u true)
-            (each-u us)
-
-    event : ∀ {Γ Δ} (ρ : Ren Γ Δ) → P ρ → (a : Analysis Δ) (e : Event Γ)
-          → map (relabel f) (evalCutflow (renameᵃ ρ a) e)
-            ≡ map (relabel f) (evalCutflow a (readEvent ρ e))
-    event ρ h a e =
-      trans (cong (λ vs → map (relabel f) (cutflowUnder vs (renameᵃ ρ a) e))
-                  (variations-rename ρ a))
-            (under ρ h a (variations a) e)
-
-    stream : ∀ {Γ Δ} (ρ : Ren Γ Δ) → P ρ → (a : Analysis Δ) → ∀ es
-           → map (relabel f) (cutflowStream (renameᵃ ρ a) es)
-             ≡ map (relabel f) (cutflowStream a (map (readEvent ρ) es))
-    stream ρ h a []       = refl
-    stream ρ h a (e ∷ es) =
-      later es (evalCutflow (renameᵃ ρ a) e) (evalCutflow a (readEvent ρ e))
-            (event ρ h a e)
-      where
-        step : ∀ {Θ} → Analysis Θ → List CutEntry → Event Θ → List CutEntry
-        step x t e′ = zipWith mergeCutEntry t (evalCutflow x e′)
-
-        later : ∀ es t t′ → map (relabel f) t ≡ map (relabel f) t′
-              → map (relabel f) (foldl (step (renameᵃ ρ a)) t es)
-                ≡ map (relabel f) (foldl (step a) t′ (map (readEvent ρ) es))
-        later []        t t′ q = q
-        later (e′ ∷ es) t t′ q =
-          later es _ _ (merge-cong f q (event ρ h a e′))
-
-  -- Forgetting the name, under any renaming.
-  module Unnamed = Relabel (λ _ → "") (λ _ → ⊤) (λ _ _ → tt) (λ _ _ → tt)
-                           (λ _ _ _ → refl)
-
-  -- Keeping the name, under renamings that do.
-  module Named = Relabel id KeepsNames keeps-inner keeps-under
-                         (λ ρ h e → show-rename ρ h e)
-
-  -- The counts do not see names.
-  rows-relabel : ∀ {xs ys} f → map (relabel f) xs ≡ map (relabel f) ys
-               → rows xs ≡ rows ys
-  rows-relabel {xs} {ys} f p =
-    trans (map-∘ xs) (trans (cong rows p) (sym (map-∘ ys)))
-
-  unrelabel : ∀ {xs ys} → map (relabel id) xs ≡ map (relabel id) ys → xs ≡ ys
-  unrelabel {xs} {ys} p = trans (sym (map-id xs)) (trans p (map-id ys))
-
--- The counts, row by row in order, under any renaming.
-rename-rows : (ρ : Ren Γ Δ) (r : Row Γ) (r′ : Row Δ) → Reads ρ r r′
-            → (a : Analysis Δ) → ∀ p w u b
-            → rows (cutflow (renameᵃ ρ a) (mkCutCtx r p w u b))
-              ≡ rows (cutflow a (mkCutCtx r′ p w u b))
-rename-rows ρ r r′ q a p w u b =
-  rows-relabel (λ _ → "") (Unnamed.go ρ tt r r′ q a p w u b)
-
-rename-rows-event : (ρ : Ren Γ Δ) (a : Analysis Δ) (e : Event Γ)
-                  → rows (evalCutflow (renameᵃ ρ a) e)
-                    ≡ rows (evalCutflow a (readEvent ρ e))
-rename-rows-event ρ a e = rows-relabel (λ _ → "") (Unnamed.event ρ tt a e)
-
-rename-rows-stream : (ρ : Ren Γ Δ) (a : Analysis Δ) → ∀ es
-                   → rows (cutflowStream (renameᵃ ρ a) es)
-                     ≡ rows (cutflowStream a (map (readEvent ρ) es))
-rename-rows-stream ρ a es = rows-relabel (λ _ → "") (Unnamed.stream ρ tt a es)
-
--- The whole entries, if every column keeps its name.
-rename-cutflow : (ρ : Ren Γ Δ) → KeepsNames ρ → (r : Row Γ) (r′ : Row Δ)
-               → Reads ρ r r′ → (a : Analysis Δ) → ∀ p w u b
+-- The whole entries, in order: a renaming keeps the names of the rows.
+rename-cutflow : (ρ : Ren Γ Δ) (r : Row Γ) (r′ : Row Δ) → Reads ρ r r′
+               → (a : Analysis Δ) → ∀ p w u b
                → cutflow (renameᵃ ρ a) (mkCutCtx r p w u b)
                  ≡ cutflow a (mkCutCtx r′ p w u b)
-rename-cutflow ρ h r r′ q a p w u b = unrelabel (Named.go ρ h r r′ q a p w u b)
+rename-cutflow ρ r r′ q empty p w u b = refl
+rename-cutflow ρ r r′ q (a ∥ a′) p w u b =
+  cong₂ _++_ (rename-cutflow ρ r r′ q a p w u b) (rename-cutflow ρ r r′ q a′ p w u b)
+rename-cutflow ρ r r′ q (channel s a) p w u b =
+  rename-cutflow ρ r r′ q a (joinPath p s) w u b
+rename-cutflow ρ r r′ q (guard c a) p w u b =
+  trans (cong (λ x → cutflow (renameᵃ ρ a) (mkCutCtx r p w u (b ∧ x)))
+              (rename-eval u ρ r r′ q c))
+        (rename-cutflow ρ r r′ q a p w u (b ∧ evalExpr u r′ c))
+rename-cutflow ρ r r′ q (tally n c) p w u b =
+  cong (λ x → cutEntry u p n w b x ∷ []) (rename-eval u ρ r r′ q c)
+rename-cutflow ρ r r′ q (withSF k v a) p w u b =
+  trans (cong (λ x → cutflow (renameᵃ ρ a) (mkCutCtx r p (w * x) u b))
+              (rename-eval u ρ r r′ q v))
+        (rename-cutflow ρ r r′ q a p (w * evalExpr u r′ v) u b)
+rename-cutflow ρ r r′ q (hist1D n x e) p w u b = refl
+rename-cutflow ρ r r′ q (bind {vs} es a) p w u b =
+  trans (cong (λ v → cutflow (renameᵃ (underʳ vs ρ) a) (mkCutCtx (bindRow v r) p w u b))
+              (renames-eval u ρ r r′ q es))
+        (rename-cutflow (underʳ vs ρ) _ _
+           (under-reads vs ρ r r′ q (evalExprs u r′ es)) a p w u b)
+rename-cutflow ρ r r′ q (each {fs} {vs} c es a) p w u b =
+  trans (cong (foldl (λ t o → zipWith mergeCutEntry t (left o b)) (left zeroObj false))
+              (q c))
+        (merge (lookupRow r′ c) _ _ (body zeroObj false))
+  where
+    ρ′ = innerʳ fs (underʳ vs ρ)
 
-rename-cutflowStream : (ρ : Ren Γ Δ) → KeepsNames ρ → (a : Analysis Δ) → ∀ es
+    left right : ORow fs → Bool → List CutEntry
+    left o reached =
+      cutflow (renameᵃ ρ′ a)
+        (mkCutCtx (innerRow o (bindRow (evalExprs u r (renames ρ es)) r)) p w u reached)
+    right o reached =
+      cutflow a (mkCutCtx (innerRow o (bindRow (evalExprs u r′ es) r′)) p w u reached)
+
+    body : ∀ o reached → left o reached ≡ right o reached
+    body o reached =
+      trans (cong (λ v → cutflow (renameᵃ ρ′ a)
+                           (mkCutCtx (innerRow o (bindRow v r)) p w u reached))
+                  (renames-eval u ρ r r′ q es))
+            (rename-cutflow ρ′ _ _
+               (inner-reads fs (underʳ vs ρ) _ _
+                  (under-reads vs ρ r r′ q (evalExprs u r′ es)) o)
+               a p w u reached)
+
+    merge : ∀ os t t′ → t ≡ t′
+          → foldl (λ t o → zipWith mergeCutEntry t (left o b)) t os
+            ≡ foldl (λ t o → zipWith mergeCutEntry t (right o b)) t′ os
+    merge []       t t′ e = e
+    merge (o ∷ os) t t′ e = merge os _ _ (cong₂ (zipWith mergeCutEntry) e (body o b))
+
+rename-cutflowUnder : (ρ : Ren Γ Δ) (a : Analysis Δ) → ∀ vs e
+                    → cutflowUnder vs (renameᵃ ρ a) e ≡ cutflowUnder vs a (readEvent ρ e)
+rename-cutflowUnder ρ a vs e =
+  concatMap-cong
+    (λ u → rename-cutflow ρ (row e) _ (pull-reads ρ (row e)) a "" (weight e) u true)
+    (universes vs)
+
+rename-evalCutflow : (ρ : Ren Γ Δ) (a : Analysis Δ) → ∀ e
+                   → evalCutflow (renameᵃ ρ a) e ≡ evalCutflow a (readEvent ρ e)
+rename-evalCutflow ρ a e =
+  trans (cong (λ vs → cutflowUnder vs (renameᵃ ρ a) e) (variations-rename ρ a))
+        (rename-cutflowUnder ρ a (variations a) e)
+
+rename-cutflowStream : (ρ : Ren Γ Δ) (a : Analysis Δ) → ∀ es
                      → cutflowStream (renameᵃ ρ a) es
                        ≡ cutflowStream a (map (readEvent ρ) es)
-rename-cutflowStream ρ h a es = unrelabel (Named.stream ρ h a es)
+rename-cutflowStream ρ a []       = refl
+rename-cutflowStream {Γ = Γ} ρ a (e ∷ es) = later es _ _ (rename-evalCutflow ρ a e)
+  where
+    later : ∀ es t t′ → t ≡ t′
+          → foldl (λ t e′ → zipWith mergeCutEntry t (evalCutflow (renameᵃ ρ a) e′)) t es
+            ≡ foldl (λ t e′ → zipWith mergeCutEntry t (evalCutflow a e′)) t′
+                    (map (readEvent ρ) es)
+    later []        t t′ q = q
+    later (e′ ∷ es) t t′ q =
+      later es _ _ (cong₂ (zipWith mergeCutEntry) q (rename-evalCutflow ρ a e′))
 
 ------------------------------------------------------------------------
 -- Equivalence
@@ -571,9 +433,9 @@ rename-≋-reflects ρ s section {a} {b} eq = mk≋ λ ctx →
             (cong (λ r → ⟦ x ⟧ (mkCtx r (ctxPath ctx) (ctxWeight ctx) (ctxVar ctx)))
                   (section (ctxRow ctx)))
 
-rename-≋ᶠ : (ρ : Ren Γ Δ) → KeepsNames ρ → {a b : Analysis Δ}
+rename-≋ᶠ : (ρ : Ren Γ Δ) {a b : Analysis Δ}
           → a ≋ᶠ b → renameᵃ ρ a ≋ᶠ renameᵃ ρ b
-rename-≋ᶠ ρ h {a} {b} eq = mk≋ᶠ λ ctx →
+rename-≋ᶠ ρ {a} {b} eq = mk≋ᶠ λ ctx →
   trans (back a ctx) (trans (rows-at eq _) (sym (back b ctx)))
   where
     back : ∀ x (ctx : CutCtx _)
@@ -581,5 +443,5 @@ rename-≋ᶠ ρ h {a} {b} eq = mk≋ᶠ λ ctx →
            ≡ cutflow x (mkCutCtx (pull ρ (cRow ctx)) (cPath ctx) (cWeight ctx)
                                  (cVar ctx) (cReached ctx))
     back x ctx =
-      rename-cutflow ρ h (cRow ctx) _ (pull-reads ρ (cRow ctx)) x
+      rename-cutflow ρ (cRow ctx) _ (pull-reads ρ (cRow ctx)) x
                      (cPath ctx) (cWeight ctx) (cVar ctx) (cReached ctx)

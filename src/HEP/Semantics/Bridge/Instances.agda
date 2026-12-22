@@ -96,8 +96,8 @@ fills (guard c a) p n m u w r q with evalExpr u r c | where-at c {m} u q
 ... | false | at = fills-failed a p n (bind (where′ c) m) u w at
 fills (letᵃ es a) p n m u w r q =
   fills a p n (bind (let′ es) m) u w _ (let-at es {m} u q)
-fills (tally c) p n m u w r q =
-  Fill.local (Fill.translate (tally c)) p n {m = m} {m′ = point w (just r)} u q
+fills (tally name c) p n m u w r q =
+  Fill.local (Fill.translate (tally name c)) p n {m = m} {m′ = point w (just r)} u q
 fills (withSF k v a) p n m u w r q =
   fills a p n (bind (weigh′ v) m) u (w * evalExpr u r v) r (weigh-at v {m} u q)
 fills (hist1D h x e) p n m u w r q =
@@ -230,9 +230,9 @@ cut-run (channel s a) p n m u w r q k = cut-run a (joinPath p s) n m u w r q k
 cut-run (guard c a) p n m u w r q k with evalExpr u r c | where-at c {m} u q
 ... | true  | at = cut-run a p n (bind (where′ c) m) u w r at k
 ... | false | at = Cut.failed a p n (bind (where′ c) m) u w at k
-cut-run (tally c) p n m u w r q k =
+cut-run (tally name c) p n m u w r q k =
   trans (cong (λ t → t k)
-          (Cut.local (Cut.translate (tally c)) p n {m = m} {m′ = point w (just r)} u q))
+          (Cut.local (Cut.translate (tally name c)) p n {m = m} {m′ = point w (just r)} u q))
     (trans (cong (λ z → if n ≡ᵇ k then z else 0#) (entry-weighted w (evalExpr u r c)))
            (sym (Cuts.identityʳ _)))
 cut-run (withSF x v a) p n m u w r q k =

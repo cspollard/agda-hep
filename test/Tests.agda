@@ -370,13 +370,13 @@ _ : cutflowStream variedCuts (evtBarrel ∷ evtEndcap ∷ [])
 _ = refl
 
 -- Dead-branch elimination simplifies `when (litB false)` to `empty`
--- and `when (andB (litB true) trig)` to `when trig`.
+-- and `when (andB (litB true) trig)` to `when trig`, in the row it had.
 messyAnalysis : Analysis Toy
 messyAnalysis =
   (when (litB false) ptH)
   ∥ (when (andB (litB true) (# "pass_trig")) (hist1D "pt" ptAxis (add (litN 0) (# "pt"))))
 
-_ : deadBranchElim messyAnalysis ≡ when (# "pass_trig") ptH
+_ : deadBranchElim messyAnalysis ≡ whenAs "(true && pass_trig)" (# "pass_trig") ptH
 _ = refl
 
 -- Verified soundness holds for every event:

@@ -64,7 +64,7 @@ private
 
 -- A count fills nothing, so for fills `when` is the silent cut. (`≋` does not
 -- see cutflows.)
-tally-silent : tally p ≋ empty
+tally-silent : ∀ {name} → tally name p ≋ empty
 tally-silent = exact λ _ → refl
 
 when-guard : when p a ≋ guard p a

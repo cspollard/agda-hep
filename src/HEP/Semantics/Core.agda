@@ -37,7 +37,6 @@ open import HEP.DSL.Algebra using (foldAnalysis)
 open import HEP.DSL.Variations using (Universe)
 open import HEP.DSL.Dependence using (reaches; selects; sameHist)
 open import HEP.Category.Fold using (BinMoments)
-open import HEP.DSL.Show using (showExpr)
 open import HEP.Backend.Eval
 open import HEP.Backend.Cutflow
 open import HEP.Semantics using (⟦_⟧; _≋_; at)
@@ -87,7 +86,7 @@ core-fills (channel s a) p n r w u = core-fills a (joinPath p s) n r w u
 core-fills (guard c a) p n r w u with evalExpr u r c
 ... | true  = core-fills a p n r w u
 ... | false = refl
-core-fills (tally c) p n r w u = refl
+core-fills (tally _ c) p n r w u = refl
 core-fills (withSF k v a) p n r w u = core-fills a p n r (w * evalExpr u r v) u
 core-fills (hist1D h x e) p n r w u = refl
 core-fills (bind es a) p n r w u = core-fills a p n (bindRow (evalExprs u r es) r) w u
@@ -211,7 +210,7 @@ private
     join (cutflow a (mkCutCtx r p w u false)) _ (unreached a p r w u) (unreached b p r w u)
   unreached (channel s a) p r w u = unreached a (joinPath p s) r w u
   unreached (guard c a) p r w u = unreached a p r w u
-  unreached (tally c) p r w u = refl ∷ []
+  unreached (tally _ c) p r w u = refl ∷ []
   unreached (withSF k v a) p r w u = unreached a p r (w * evalExpr u r v) u
   unreached (hist1D h x e) p r w u = []
   unreached (bind es a) p r w u = unreached a p (bindRow (evalExprs u r es) r) w u
@@ -298,7 +297,7 @@ core-rows (a ∥ b) p n r w u k =
 core-rows (channel s a) p n r w u k = core-rows a (joinPath p s) n r w u k
 core-rows (guard c a) p n r w u k =
   guarded a p n r w u k (evalExpr u r c) (core-rows a p n r w u k)
-core-rows (tally c) p n r w u k = at-cut n k u p (showExpr c) w (evalExpr u r c)
+core-rows (tally name c) p n r w u k = at-cut n k u p name w (evalExpr u r c)
 core-rows (withSF x v a) p n r w u k = core-rows a p n r (w * evalExpr u r v) u k
 core-rows (hist1D h x e) p n r w u k = sym (rowAt-[] n k)
 core-rows (bind es a) p n r w u k = core-rows a p n (bindRow (evalExprs u r es) r) w u k
