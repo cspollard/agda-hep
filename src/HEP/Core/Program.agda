@@ -8,7 +8,7 @@
 -- language users write; `HEP.Core.Elaborate` translates it into this one.
 --
 -- A histogram bin keeps the events apart: it is `binState`, which ends each
--- event before adding. `histState`, the plain reduction, is what kernels do.
+-- event before adding. `histState` is the plain reduction, over fills.
 module HEP.Core.Program where
 
 open import Data.Bool.Base using (Bool; true; false; _∧_; if_then_else_)
@@ -166,9 +166,9 @@ pickCut : ℕ → Emission → Counts
 pickCut k (emission counts j _ x)  = if j ≡ᵇ k then x else Reducer.ε countsR
 pickCut k (emission moments _ _ _) = Reducer.ε countsR
 
--- The sum over fills: `(Σw, Σw², Σwx)` with one term for each emission. This is
--- what the kernels compute. Its `Σw` and `Σwx` are those of the bin; its `Σw²`
--- is the bin's only if no event fills the bin twice (`HEP.Semantics.PerEvent`).
+-- The sum over fills: `(Σw, Σw², Σwx)` with one term for each emission. Its
+-- `Σw` and `Σwx` are those of the bin; its `Σw²` is the bin's only if no event
+-- fills the bin twice (`HEP.Semantics.PerEvent`).
 histState : String → ℕ → List Emission → BinMoments ℚ
 histState h b = Moments.reduce (pickHist h b)
 

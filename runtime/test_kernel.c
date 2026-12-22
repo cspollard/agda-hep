@@ -1,6 +1,7 @@
 /* Differential test: run the compiled kernels on the events in `expected.h`
- * and compare every histogram and cutflow cell with the `HEP.Backend.Eval` and
- * `HEP.Backend.Cutflow` references.
+ * and compare every histogram cell with `binState` (`HEP.Core.Program`), whose
+ * squares are of each event's total, and every cutflow cell with
+ * `HEP.Backend.Cutflow`.
  * This is testing on finitely many events, not a proof. */
 #include <math.h>
 #include <stdio.h>
@@ -50,7 +51,9 @@ ANALYSIS(demo, TOY_KERNEL);
 ANALYSIS(edge, TOY_KERNEL);
 ANALYSIS(split, TOY_KERNEL);
 ANALYSIS(flat, TOY_KERNEL);
+ANALYSIS(twice, TOY_KERNEL);
 ANALYSIS(jets, JET_KERNEL);
+ANALYSIS(coarse, JET_KERNEL);
 
 typedef void finalizer(hep_hist *, hep_cutflow *);
 
@@ -145,6 +148,18 @@ static int check(const analysis *a) {
   a->scalar(N_EVENTS / 8 * 8, N_EVENTS, &h, &c);
   fails += finish(a, "batch8+tail", got, got_cuts, cells, cut_cells);
 
+  /* Several calls over parts of the events, of both widths, also empty and of
+   * one event. Each call must keep its events apart from the others'. */
+  for (size_t k = 0; k < cells; ++k) got[k] = 0.0;
+  for (size_t k = 0; k < cut_cells; ++k) got_cuts[k] = 0.0;
+  a->scalar(0, 1, &h, &c);
+  a->scalar(1, 1, &h, &c);
+  a->scalar(1, 400, &h, &c);
+  a->batch(50, 51, &h, &c);
+  a->batch(51, N_EVENTS / 8, &h, &c);
+  a->scalar(N_EVENTS / 8 * 8, N_EVENTS, &h, &c);
+  fails += finish(a, "in parts", got, got_cuts, cells, cut_cells);
+
   free(got);
   free(got_cuts);
   return fails;
@@ -160,7 +175,8 @@ int main(void) {
   ENTRY(name, NAME, name##_cutflow, name##_cut_paths, name##_cut_conds)
   const analysis all[] = {
       WITH_CUTS(demo, DEMO), WITH_CUTS(edge, EDGE), WITH_CUTS(split, SPLIT),
-      WITH_CUTS(jets, JETS), ENTRY(flat, FLAT, NULL, NULL, NULL)};
+      WITH_CUTS(jets, JETS), WITH_CUTS(coarse, COARSE),
+      ENTRY(flat, FLAT, NULL, NULL, NULL), ENTRY(twice, TWICE, NULL, NULL, NULL)};
   int fails = 0;
   for (size_t k = 0; k < sizeof all / sizeof *all; ++k)
     fails += check(&all[k]);

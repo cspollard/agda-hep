@@ -31,12 +31,12 @@ private
 problems : ∀ {Γ} → Maybe ℕ → String → Analysis Γ → List Problem
 problems b name a = kernelNameProblems name ++ batchProblems b ++ check a
 
--- The histograms whose `Σw²` the kernel sums per fill where a bin means `Σy²`
--- per event (`HEP.Semantics.PerEvent`), because one event may fill them twice.
--- For positive weights the kernel's number is then too small. Not a `Problem`:
--- yields and `Σwx` are right, and the MLIR is emitted.
-perFillSumw2 : ∀ {Γ} → Analysis Γ → List String
-perFillSumw2 = refilled
+-- The histograms one event may fill twice (`HEP.Backend.FillsOnce`). Their bins
+-- are right, as those of the others are (`HEP.MLIR.Kernel.kernel-bin`), but the
+-- kernels keep each event's total of them in a scratch to square it. If there
+-- are none, no scratch is allocated.
+needScratch : ∀ {Γ} → Analysis Γ → List String
+needScratch = refilled
 
 -- `compile b name a` is `@name_scalar`, `@name_finalize` and, for `b = just B`,
 -- `@name_batch` with `B` events to a chunk.

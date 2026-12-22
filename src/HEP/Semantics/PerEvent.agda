@@ -11,7 +11,7 @@
 --   * its `Σy²` is the `perEvent` of the translation into the design of
 --     `docs/Categories.md` (`HEP.Semantics.Bridge.Instances`);
 --   * the check `HEP.Backend.FillsOnce` is sound, and where it passes, `binState`
---     is `histState`, which is what the kernels compute.
+--     is `histState`, so a kernel may square each fill.
 --
 -- `HEP.Semantics.Counters` adds the covariances between bins.
 module HEP.Semantics.PerEvent where

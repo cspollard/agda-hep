@@ -1,8 +1,9 @@
 {-# OPTIONS --without-K --safe #-}
 
--- Can one event fill a bin twice? If not, the sum of squares over fills that
--- the kernels compute is the `Σy²` over events that a bin means
--- (`HEP.Semantics.PerEvent`, which proves this check sound).
+-- Can one event fill a bin twice? If not, the sum of squares over fills is the
+-- `Σy²` over events that a bin means (`HEP.Semantics.PerEvent`, which proves
+-- this check sound). Then kernels square each fill, and need not keep the
+-- event's total.
 --
 -- The check is conservative. A histogram passes if no `each` fills it, and any
 -- two of the `hist1D` leaves that fill it are under syntactically complementary

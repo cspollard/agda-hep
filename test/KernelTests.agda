@@ -16,7 +16,8 @@ open import Relation.Binary.PropositionalEquality using (_≡_; refl; sym; trans
 
 open import HEP.DSL.Types
 open import HEP.Examples.Toy
-open import HEP.MLIR.Sig using (batch)
+open import HEP.MLIR.Sig using (one; batch)
+open import HEP.Backend.FillsOnce using (fillsOnceAt)
 open import HEP.MLIR.Model using (Env; objectsOf)
 open import HEP.Core.Ragged using (objectAt; offset; nthOr; nthOr-map; slice-flat)
 open import HEP.Examples.Jets
@@ -76,11 +77,10 @@ private
 
 -- So the theorem applies to it: scalar or batched, any range of iterations, any
 -- zeroed buffers.
-demo-hist = kernel-hist env stores (batch 8) demoAnalysis nonempty
-demo-cut  = kernel-cut env stores (batch 8) demoAnalysis nonempty
--- And against the meaning of a bin, which ends each event.
 demo-bin  = kernel-bin env stores (batch 8) demoAnalysis nonempty
-demo-linear = kernel-bin-linear env stores (batch 8) demoAnalysis nonempty
+demo-cut  = kernel-cut env stores (batch 8) demoAnalysis nonempty
+-- And where it is the sum over fills.
+demo-hist = kernel-hist env stores (batch 8) demoAnalysis nonempty
 
 ------------------------------------------------------------------------
 -- Collections: any list of jet events, flattened into ragged arrays
@@ -171,8 +171,20 @@ module Columnar (es : List (Event Jets)) where
       objects (there here) i = slices i
       objects (there (there (there ()))) i
 
-  -- So the kernel theorem applies to the jet analysis.
-  jets-hist = kernel-hist columns holds (batch 8) jetAnalysis
-                (refl ∷ refl ∷ refl ∷ refl ∷ refl ∷ refl ∷ refl ∷ refl ∷ refl ∷ refl ∷ refl ∷ refl ∷ refl
-                 ∷ refl ∷ refl ∷ [])
+  private
+    nonemptyJets : NonEmptyAxes jetAnalysis
+    nonemptyJets =
+      refl ∷ refl ∷ refl ∷ refl ∷ refl ∷ refl ∷ refl ∷ refl ∷ refl ∷ refl ∷ refl ∷ refl ∷ refl
+      ∷ refl ∷ refl ∷ []
+
+  -- So the kernel theorems apply to the jet analysis. Its loop over jets fills
+  -- one histogram many times per event, and the bin is right all the same.
+  jets-bin = kernel-bin columns holds (batch 8) jetAnalysis nonemptyJets
+
+  _ : fillsOnceAt "jet/pt" jetAnalysis ≡ false
+  _ = refl
+
+  -- Batches and then a scalar tail, on one pair of buffers.
+  jets-split = kernel-bin-split columns holds jetAnalysis nonemptyJets (batch 8) one
+
   jets-cut  = kernel-cut columns holds (batch 8) jetAnalysis

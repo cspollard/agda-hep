@@ -39,9 +39,9 @@ private
   njet : Analysis Jets
   njet = forEach "jets" (hist1D "pt" htAxis (# "pt"))
 
-  -- The `Σw²` the kernels compute for a bin.
-  kernelSumw2 : ∀ {Γ} → Analysis Γ → List (Event Γ) → ℕ → ℚ
-  kernelSumw2 a es b = sumw2 (histState "pt" b (runStream nothing (elaborate a) es))
+  -- `Σw²` over fills.
+  fillSumw2 : ∀ {Γ} → Analysis Γ → List (Event Γ) → ℕ → ℚ
+  fillSumw2 a es b = sumw2 (histState "pt" b (runStream nothing (elaborate a) es))
 
 ------------------------------------------------------------------------
 -- Two jets in different bins: the bins are correlated
@@ -78,8 +78,8 @@ _ = refl
 -- Zero covariance does not make the sum over fills right
 ------------------------------------------------------------------------
 
--- Two jets in one bin. In this sample no two bins covary, yet the kernels'
--- `Σw²` is 2 and the bin's is 4.
+-- Two jets in one bin. In this sample no two bins covary, yet `Σw²` over
+-- fills is 2 and the bin's is 4.
 private
   same : List (Event Jets)
   same = jetEvent 1 40 ((60 , true) ∷ (70 , false) ∷ []) true ∷ []
@@ -90,7 +90,7 @@ _ = refl
 _ : sumw2 (binState "pt" 2 (sample nothing njet same)) ≡ q 4
 _ = refl
 
-_ : kernelSumw2 njet same 2 ≡ q 2
+_ : fillSumw2 njet same 2 ≡ q 2
 _ = refl
 
 -- The same for every sample: a histogram filled twice with one value is
@@ -125,7 +125,7 @@ _ : sumw2 (binState "pt" 3 (sample nothing (ptH ∥ ptH) (toyEvent 1 35 2 true t
     ≡ q 4
 _ = refl
 
-_ : kernelSumw2 (ptH ∥ ptH) (toyEvent 1 35 2 true true ∷ []) 3 ≡ q 2
+_ : fillSumw2 (ptH ∥ ptH) (toyEvent 1 35 2 true true ∷ []) 3 ≡ q 2
 _ = refl
 
 ------------------------------------------------------------------------

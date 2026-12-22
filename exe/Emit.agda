@@ -1,18 +1,18 @@
 {-# OPTIONS --guardedness #-}
 
 -- Writes what `make rt-test` needs into `_build/rt/`:
---   * `kernels.mlir`: scalar, batched and finalize functions for three analyses,
---   * `expected.h`:   pseudo-random events and the histograms the reference
---                     evaluator (`HEP.Backend.Eval`) fills from them.
+--   * `kernels.mlir`: scalar, batched and finalize functions for each analysis,
+--   * `expected.h`:   pseudo-random events, what every histogram bin means on them
+--                     (`binState`, in exact arithmetic) and the reference cutflow.
 -- The C harness `runtime/test_kernel.c` runs the compiled kernels on the same
 -- events and compares. So the expected values are never copied by hand.
 module Emit where
 
 open import IO hiding (when)
-open import Data.Bool.Base using (Bool; true; false; if_then_else_)
+open import Data.Bool.Base using (Bool; true; false; _∧_; if_then_else_)
 open import Data.Integer.Show renaming (show to showℤ)
 open import Data.List.Base
-  using (List; []; _∷_; map; foldl; applyUpTo; concatMap; length) renaming (_++_ to _++ˡ_)
+  using (List; []; _∷_; map; foldl; applyUpTo; concatMap; length; deduplicateᵇ) renaming (_++_ to _++ˡ_)
 open import Data.Nat.Base using (ℕ; zero; suc; _+_; _*_; _∸_; _%_; _/_; _≡ᵇ_)
 open import Data.Nat.Show using (show)
 open import Data.Product.Base using (_×_; _,_; proj₁; proj₂)
@@ -21,13 +21,18 @@ open import Data.Maybe.Base using (just)
 open import Data.String.Base using (String; _++_; intersperse; unlines)
 open import Data.Sum.Base using (_⊎_; inj₁; inj₂)
 open import Data.Unit.Polymorphic.Base using (⊤)
+open import Function.Base using (_∘_)
 open import System.Exit using (exitFailure)
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.Backend.Plan
-open import HEP.Backend.Eval
 open import HEP.Backend.Cutflow
+open import HEP.Category.Fold using (sumw; sumw2; sumwx)
+open import HEP.Core.Elaborate using (elaborate)
+open import HEP.Core.Program using (Emission; emission; moments; counts; histState; endBin; runEvents)
+open import HEP.DSL.Dependence using (sameHist)
+open import HEP.DSL.Variations using (Universe; universes)
 open import HEP.Examples.Toy
 open import HEP.Examples.Jets
 open import HEP.MLIR.LowerAnalysis using (nCuts; emitCutNames)
@@ -63,6 +68,34 @@ splitAnalysis =
 -- No cuts at all, so the cutflow tensor has no rows.
 flatAnalysis : Analysis Toy
 flatAnalysis = hist1D "pt" ptAxis ptScaled
+
+-- One event fills a bin several times without a loop: twice alike, three times
+-- with a variation of one weight, and twice with weights that cancel, where
+-- `Σy²` is zero and the squares of the fills are not.
+twiceAnalysis : Analysis Toy
+twiceAnalysis =
+    channel "alike" (ptH ∥ ptH)
+  ∥ channel "thrice" (ptH ∥ withSF 0 (varied 2 (litN 2) (litN 3)) ptH
+                          ∥ hist1D "pt" ptAxis ptScaled)
+  ∥ channel "cancel" (nJetsH ∥ withSF 1 (lit (negD 1 0)) nJetsH)
+  ∥ channel "once" ptH
+
+-- Few bins, so most events have several jets in one, and the lanes of a batch
+-- fill the same bins. Two loops and an event-level fill share a path.
+coarseAnalysis : Analysis Jets
+coarseAnalysis =
+  channel "all"
+    (  forEach "jets" (hist1D "pt" coarse (varied 1 (# "pt") (mul (# "pt") (lit (dec 125 2)))))
+     ∥ forEach "jets" (when (# "btag") (withSF 0 (varied 2 (lit (dec 5 1)) (negated 1))
+                        (hist1D "pt" coarse (# "pt"))))
+     ∥ when (# "pass_trig") (hist1D "pt" coarse (# "met")))
+  ∥ channel "once" (hist1D "met" coarse (# "met"))
+  where
+    coarse : Axis
+    coarse = axis 2 0 200
+
+    negated : ∀ {Γ} → ℕ → Expr Γ num
+    negated n = lit (negD n 0)
 
 ------------------------------------------------------------------------
 -- Pseudo-random events. All values are multiples of 0.25, so exact in f64,
@@ -126,9 +159,7 @@ private
   offsets n (js ∷ jss) = n ∷ offsets (n + length js) jss
 
 ------------------------------------------------------------------------
--- The reference histogram, laid out like the kernel's tensor
--- `Σw²` is summed per fill, as the kernel does; a bin's meaning is per event
--- (`HEP.Semantics.PerEvent`), which this test does not compare against.
+-- What the histogram bins mean, laid out like the kernel's tensor
 ------------------------------------------------------------------------
 
 private
@@ -140,21 +171,31 @@ private
   addAt zero    v (x ∷ xs) = (x +ℚ v) ∷ xs
   addAt (suc n) v (x ∷ xs) = x ∷ addAt n v xs
 
-  size : Plan → ℕ
-  size p = nVarSlots p * nHistSlots p * nBinSlots p * 3
+  -- The bins an event's emissions touch, each once.
+  touched : List Emission → List (String × ℕ)
+  touched = deduplicateᵇ (λ (h , b) (h′ , b′) → sameHist h h′ ∧ (b ≡ᵇ b′)) ∘ concatMap bin
+    where
+      bin : Emission → List (String × ℕ)
+      bin (emission moments (path , _) b _) = (path , b) ∷ []
+      bin (emission counts _ _ _)           = []
 
-  fill : Plan → Cells → FillRecord → Cells
-  fill p cells (mkFill path var x v w) =
-    if nBins x ≡ᵇ 0 then cells else
-    let base = ((findVarIdx var (planVars p) * nHistSlots p
-                  + findHistIdx path (planHists p)) * nBinSlots p
-                  + binOf x v) * 3
-    in addAt base w (addAt (base + 1) (w *ℚ w) (addAt (base + 2) (w *ℚ v) cells))
-
+  -- `binState` for every variation, histogram and bin: the sum over events of
+  -- `endBin (histState path b …)`, which squares an event's total. The bins an
+  -- event does not touch would add zero.
   reference : ∀ {Γ} → Analysis Γ → List (Event Γ) → Cells
   reference a es =
-    let p = planOf a
-    in foldl (fill p) (applyUpTo (λ _ → 0ℚ) (size p)) (evalStream a es)
+    foldl (λ cells (u , ems) → foldl (addBin u ems) cells (touched ems))
+          (applyUpTo (λ _ → 0ℚ) (nVarSlots p * nHistSlots p * nBinSlots p * 3))
+          (concatMap (λ u → map (u ,_) (runEvents u (elaborate a) es)) (universes (planVars p)))
+    where
+      p = planOf a
+
+      addBin : Universe → List Emission → Cells → String × ℕ → Cells
+      addBin u ems cells (path , b) =
+        let base = ((findVarIdx u (planVars p) * nHistSlots p + findHistIdx path (planHists p))
+                      * nBinSlots p + b) * 3
+            y    = endBin (histState path b ems)
+        in addAt base (sumw y) (addAt (base + 1) (sumw2 y) (addAt (base + 2) (sumwx y) cells))
 
   -- The reference cutflow, laid out `[vars][cuts][4]`. The evaluator lists the
   -- cuts of each universe in turn, nominal first: the kernel's order.
@@ -214,6 +255,8 @@ private
     ++ cArray "double" "split_expected" (map cNum (reference splitAnalysis es))
     ++ cShape "FLAT" flatAnalysis
     ++ cArray "double" "flat_expected" (map cNum (reference flatAnalysis es))
+    ++ cShape "TWICE" twiceAnalysis
+    ++ cArray "double" "twice_expected" (map cNum (reference twiceAnalysis es))
     ++ cutArray "demo" demoAnalysis es
     ++ cutArray "edge" edgeAnalysis es
     ++ cutArray "split" splitAnalysis es
@@ -234,6 +277,9 @@ private
     ++ cShape "JETS" jetAnalysis
     ++ cArray "double" "jets_expected" (map cNum (reference jetAnalysis es))
     ++ cutArray "jets" jetAnalysis es
+    ++ cShape "COARSE" coarseAnalysis
+    ++ cArray "double" "coarse_expected" (map cNum (reference coarseAnalysis es))
+    ++ cutArray "coarse" coarseAnalysis es
 
   header : String
   header =
@@ -258,7 +304,9 @@ private
     and compile (just 8) "edge" edgeAnalysis
     and compile (just 8) "split" splitAnalysis
     and compile (just 8) "flat" flatAnalysis
+    and compile (just 8) "twice" twiceAnalysis
     and compile (just 8) "jets" jetAnalysis
+    and compile (just 8) "coarse" coarseAnalysis
 
 main : Main
 main = run (write kernels)

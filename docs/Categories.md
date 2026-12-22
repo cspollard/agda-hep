@@ -244,7 +244,7 @@ Rewrites and compilation may use these. `=` means equality of effects in `N`: fo
 
 ## 6. Where the current code differs
 
-- **The kernels square fills one at a time.** The specification of a bin is now per event (`binState`, §2.5), and the evaluator's fills and `histState` are unchanged. `HEP.Core.Program` still gives each emission `(w, w²)` and the kernels add those, so where one event can fill a histogram twice (`each`, or one path filled from several places) their `Σw²` is not the bin's; for positive weights it is too small. `HEP.Backend.FillsOnce` finds those histograms, `perFillSumw2` lists them for an analysis, and on the others the kernel is proved right (`kernel-bin`). `Σw` and `Σwx` are right everywhere (`kernel-bin-linear`).
+- **`Σy²` has two forms in the code.** The specification of a bin is per event (`binState`, §2.5), and the kernels compute it for every analysis (`kernel-bin`). `HEP.Core.Program` still gives each emission `(w, w²)`, whose sum over fills, `histState`, is a bin's only if no event fills it twice. `HEP.Backend.FillsOnce` finds the histograms where that is certain. Kernels add `w²` per fill there, by law 10, and end each event in the others (`needScratch` lists them).
 - **The effect is fixed.** Weights and variations are built in, and data is simulation with weight 1. `DataKind` exists but restricts nothing.
 - **`Step` contains `count`**, which its meaning `stepM` ignores. By §2.6 it belongs in counted steps.
 - **`Step` contains `enter`**, so a step can have many results. By §2.3 that is `each`, which belongs to folds.
@@ -285,9 +285,11 @@ Rewrites and compilation may use these. `=` means equality of effects in `N`: fo
 | It adds over chunks and ignores event order; scaling event weights by `v` scales it by `(v, v², v)` | `bin-stream-++`, `bin-stream-↭`, `binState-reweight` |
 | Equivalent analyses give equal bins; a variation that does not reach a histogram leaves it nominal | `≋-bin`, `bin-unreached` |
 | The check `fillsOnceAt` is sound: if it passes, no event puts two fills in a bin, in any universe | `fillsOnceAt-sound` |
-| Then `binState` is the sum over fills, and the finalized kernel buffer holds it | `binState-checked`, `kernel-bin` |
+| Then `binState` is the sum over fills | `binState-checked` |
+| The finalized kernel buffer holds `binState`, for every analysis, variation and width, over any iterations | `kernel-bin` |
+| So does a buffer filled by two kernels in turn, with the bins of all their events | `kernel-bin-split` |
 
-These are in `HEP.Semantics.PerEvent`, the last also in `HEP.MLIR.KernelEvents`. `test/PerEventTests.agda` has the examples. `make rt-test` compares the compiled kernels with the sum over fills, not with `binState`.
+These are in `HEP.Semantics.PerEvent`, the last two in `HEP.MLIR.Kernel` and `HEP.MLIR.KernelEvents`. The kernel claims are about the model of the operations ([`backends.md`](backends.md)). `test/PerEventTests.agda` has the examples, and `make rt-test` compares the compiled kernels with `binState`.
 
 **Covariances between counters**, `C` of §2.5, for the DSL.
 
@@ -343,14 +345,14 @@ These are in `HEP.Semantics.Counters`, with `fillsOnceAt-once` in `PerEvent` and
 6. **Counted `select`.** Cuts on objects are counted too. Give the counted form of `select` and show that it fuses.
 7. **The grade.** Define "slot used once" for `⨾`, `∥`, `select` and `each`, and prove what it guarantees, as `HEP.Backend.CheckProofs` does today. If effects appear in types (item 3), it is the same mechanism.
 8. **Syntax.** `𝔼` with lists, records and options, and a meaning that takes syntactic composition to composition. Composition must bind, never substitute into a fold body.
-9. **When law 10 applies.** Done (§7). `HEP.Backend.FillsOnce` asks, per histogram, that no `each` fills it and that any two leaves that do are under syntactically complementary cuts, `c` and `notB c`. It is sound and not complete: it refuses cuts that exclude each other in other ways, and two fills that can never share a bin.
+9. **When law 10 applies.** Done (§7), and the kernels use it. `HEP.Backend.FillsOnce` asks, per histogram, that no `each` fills it and that any two leaves that do are under syntactically complementary cuts, `c` and `notB c`. It is sound and not complete: it refuses cuts that exclude each other in other ways, and two fills that can never share a bin.
 
 **To find out**, by experiment:
 
-10. **The cost of ending an event in a kernel.** The goal is `kernel-bin` without its hypothesis: the finalized buffer holds `binState` for every analysis. It needs a per-event buffer of `y`, or a list of the bins touched, for each event (each lane, when batched), and covariances cost more. Only the histograms of `perFillSumw2` need it, and only for `Σy²`; the others, and `Σw` and `Σwx`, can be added as they are now.
+10. **The cost of ending an event in a kernel.** Done. A scratch holds, for each lane and bin, the event's total so far and the iteration it belongs to. A fill of weight `w` on a total `y` adds `w(w + 2y)`, so nothing runs when an event ends. For the jets analysis it costs about 20% more time per event scalar and 10% batched, up to 2.6 times for the test analysis that fills little else, and nothing where no histogram needs it ([`backends.md`](backends.md)). Covariances would need the list of bins an event touches, and have not been tried.
 
 **Raised by the bridge**, to decide:
 
 11. **What identifies a cutflow row?** Today its position, since names can repeat. Recommended: the channel path and a name, with repeats refused or numbered. Then `∥` is commutative for cutflows too, and results can be merged by key.
 
-The specification of `Σw²` and its proofs are changed. Next: end events in the kernels (item 10); move `count` and `enter` out of `Step`; then `let`, collections as values and `select`. These are steps 1b to 4 of [`roadmap.md`](roadmap.md), and merging bins and keeping covariances are in its step 5.
+The specification of `Σw²`, its proofs and the kernels are changed. Next: move `count` and `enter` out of `Step`; then `let`, collections as values and `select`. These are steps 2 to 4 of [`roadmap.md`](roadmap.md), and merging bins and keeping covariances are in its step 5.

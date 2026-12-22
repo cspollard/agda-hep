@@ -16,10 +16,10 @@ module HEP.MLIR.Model where
 open import Data.Bool.Base using (Bool; true; false; _∧_; _∨_; not; if_then_else_)
 open import Data.Fin.Base using (Fin; zero; suc; toℕ)
 open import Data.List.Base using (List; []; _∷_; foldl; allFin) renaming (_++_ to _++ˡ_)
-open import Data.Nat.Base using (ℕ; zero; suc; _≡ᵇ_) renaming (_+_ to _+ℕ_; _*_ to _*ℕ_)
+open import Data.Nat.Base using (ℕ; zero; suc; _≡ᵇ_; _≤_) renaming (_+_ to _+ℕ_; _*_ to _*ℕ_)
 open import Data.Maybe.Base using (nothing)
 open import Data.Product.Base using (_×_; _,_; proj₁; proj₂)
-open import Data.Rational.Base using (ℚ; 0ℚ; 1ℚ; _+_; _*_; _≤ᵇ_)
+open import Data.Rational.Base using (ℚ; 0ℚ; 1ℚ; _+_; _*_; _-_; _≤ᵇ_)
 import Data.Rational.Properties as ℚP
 open import Data.String.Base using (String)
 open import Data.Unit.Base using (⊤; tt)
@@ -74,10 +74,6 @@ open import Syntax.Free.Universal ΣHEP SetsCC V using (Gens; ⟦_⟧ₒ)
 ------------------------------------------------------------------------
 -- Lanes: a value of width `w` is `lanes w` scalars
 ------------------------------------------------------------------------
-
-lanes : Width → ℕ
-lanes one       = 1
-lanes (batch B) = B
 
 -- The event that lane `l` of iteration `i` works on.
 eventAt : (w : Width) → ℕ → Fin (lanes w) → ℕ
@@ -147,6 +143,52 @@ cutDelta : ∀ {nv nc} → ℕ → ℕ → Bool → Bool → ℚ → CutIx nv nc
 cutDelta v row reached cond w ((v′ , r′) , f) =
   if (toℕ v′ ≡ᵇ v) ∧ (toℕ r′ ≡ᵇ row) then cutField reached cond w f else 0ℚ
 
+------------------------------------------------------------------------
+-- The scratch: one event's total in each bin
+------------------------------------------------------------------------
+
+module Sum = Reduce sumℚ
+
+-- A bin, `((variation, histogram), bin)`, and a lane's copy of it.
+BinIx : ℕ → ℕ → ℕ → Set
+BinIx nv nh nb = (Fin nv × Fin nh) × Fin nb
+
+ScratchIx : ℕ → ℕ → ℕ → ℕ → Set
+ScratchIx L nv nh nb = Fin L × BinIx nv nh nb
+
+isBin : ∀ {nv nh nb} → ℕ → ℕ → ℕ → BinIx nv nh nb → Bool
+isBin v h b ((v′ , h′) , b′) = (toℕ v′ ≡ᵇ v) ∧ (toℕ h′ ≡ᵇ h) ∧ (toℕ b′ ≡ᵇ b)
+
+-- The total of the event stamped `t`. One with another stamp is of an earlier
+-- event and counts as zero.
+running : ∀ {I : Set} → ℕ → (I → ℚ) → (I → ℕ) → I → ℚ
+running t y s ix = if s ix ≡ᵇ t then y ix else 0ℚ
+
+-- What a fill of weight `w` adds to `y²`.
+growth : ℚ → ℚ → ℚ
+growth w y = w * (w + (y + y))
+
+-- One fill through the scratch, in lane `ln` of the iteration stamped `t`. As
+-- printed, a fill that is masked out still writes the total back, with the
+-- stamp. The sum over lanes reads the one that is `ln`.
+eventFill : ∀ {L nv nh nb} → ℕ → ℕ → ℕ → ℕ → ℕ → Bool → ℚ → ℚ
+          → (HistIx nv nh nb → ℚ) × ((ScratchIx L nv nh nb → ℚ) × (ScratchIx L nv nh nb → ℕ))
+          → (HistIx nv nh nb → ℚ) × ((ScratchIx L nv nh nb → ℚ) × (ScratchIx L nv nh nb → ℕ))
+eventFill {L} t ln v h b m w x (hist , y , s) = hist′ , y′ , s′
+  where
+    hist′ = λ (vh , (b′ , k)) →
+      hist (vh , (b′ , k)) +
+      (if m ∧ isBin v h b (vh , b′)
+       then momentAt k (mkMoments w
+              (Sum.reduce (λ l → if toℕ l ≡ᵇ ln then growth w (running t y s (l , (vh , b′)))
+                                 else 0ℚ) (allFin L))
+              (w * x))
+       else 0ℚ)
+    y′ = λ (l , c) →
+      if (toℕ l ≡ᵇ ln) ∧ isBin v h b c
+      then running t y s (l , c) + (if m then w else 0ℚ) else y (l , c)
+    s′ = λ (l , c) → if (toℕ l ≡ᵇ ln) ∧ isBin v h b c then t else s (l , c)
+
 addTensor : ∀ {I : Set} → (I → ℚ) → (I → ℚ) → I → ℚ
 addTensor t d c = t c + d c
 
@@ -181,8 +223,6 @@ foldAt env c fs Γ items start step result i =
                  (objectsOf env c i)))
     result
 
-module Sum = Reduce sumℚ
-
 ------------------------------------------------------------------------
 -- Cells of the two output tensors, and what an emission contributes
 ------------------------------------------------------------------------
@@ -199,26 +239,86 @@ nonEmpty : Axis → Bool
 nonEmpty (mkAxis zero    _ _) = false
 nonEmpty (mkAxis (suc _) _ _) = true
 
-module _ {p : Plan} {n : ℕ} (needed : (s : Summary) → Site s → Universe → Bool)
+-- What the fills of a histogram add to its moments by themselves: not the
+-- square, if the histogram is summed per event.
+perFill : Bool → BinMoments ℚ → BinMoments ℚ
+perFill true  x = mkMoments (sumw x) 0ℚ (sumwx x)
+perFill false x = x
+
+-- What a fill adds to its event's total.
+toTotal : Bool → BinMoments ℚ → ℚ
+toTotal true  x = sumw x
+toTotal false x = 0ℚ
+
+-- The things an update can be said to add to: the cells of the outputs, and the
+-- totals of the scratch.
+data Part (p : Plan) (n : ℕ) : Scratch → Set where
+  out   : ∀ {s} → Cell p n → Part p n s
+  total : ∀ {L f} → ScratchIx L (nVarSlots p) (nHistSlots p) (nBinSlots p) → Part p n (perEvent L f)
+
+-- The entry a square goes to.
+atSquare : Fin 3 → ℚ → ℚ
+atSquare (suc zero) q = q
+atSquare _          _ = 0ℚ
+
+-- The squares of the totals of one bin, over the lanes.
+squares : ∀ {L nv nh nb} → (ScratchIx L nv nh nb → ℚ) → BinIx nv nh nb → ℚ
+squares {L} y c = Sum.reduce (λ l → y (l , c) * y (l , c)) (allFin L)
+
+-- What a histogram cell held before the events of iteration `t`, as far as the
+-- squares of their totals go. This is what makes a fill add something that does
+-- not depend on the fills before it.
+settled : ∀ {p} s → ℕ → ⟦ ScratchObj p s ⟧ₒ
+        → HistIx (nVarSlots p) (nHistSlots p) (nBinSlots p) → ℚ → ℚ
+settled none           t _        ix             x = x
+settled (perEvent L f) t (y , st) (vh , (b , k)) x =
+  x - atSquare k (squares (running t y st) (vh , b))
+
+readAt : ∀ {p n} s → ℕ → ⟦ StateObj p n s ⟧ₒ → Part p n s → ℚ
+readAt s t ((h , c) , scr)      (out (histCell ix)) = settled s t scr ix (h ix)
+readAt s t ((h , c) , scr)      (out (cutCell ix))  = c ix
+readAt s t (o , (y , st))       (total ix)          = running t y st ix
+
+-- No stamp is later than `t`, so the next iteration takes no total for its own.
+Past : ∀ {p n} s → ℕ → ⟦ StateObj p n s ⟧ₒ → Set
+Past none           t _              = ⊤
+Past (perEvent L f) t (o , (y , st)) = ∀ ix → st ix ≤ t
+
+module _ {p : Plan} {n : ℕ} (s : Scratch) (needed : (s : Summary) → Site s → Universe → Bool)
          (u : Universe) where
 
-  contrib : Cell p n → Emission → ℚ
-  contrib (histCell ((v , h) , (b , k))) (emission moments (path , ax) i x) =
+  -- `g` of an emission's state, if the emission is of the bin.
+  atBin : (Bool → BinMoments ℚ → ℚ)
+        → BinIx (nVarSlots p) (nHistSlots p) (nBinSlots p) → Emission → ℚ
+  atBin g ((v , h) , b) (emission moments (path , ax) i x) =
     if needed moments (path , ax) u ∧ nonEmpty ax
          ∧ (toℕ v ≡ᵇ findVarIdx u (planVars p))
          ∧ (toℕ h ≡ᵇ findHistIdx path (planHists p))
          ∧ (toℕ b ≡ᵇ i)
-    then momentAt k x else 0ℚ
-  contrib (cutCell ((v , j) , f)) (emission counts r i x) =
+    then g (marks s path) x else 0ℚ
+  atBin g _ (emission counts _ _ _) = 0ℚ
+
+  -- To a cell of the outputs.
+  contribOut : Cell p n → Emission → ℚ
+  contribOut (histCell (vh , (b , k))) e = atBin (λ m x → momentAt k (perFill m x)) (vh , b) e
+  contribOut (cutCell ((v , j) , f)) (emission counts r i x) =
     if needed counts r u
          ∧ (toℕ v ≡ᵇ findVarIdx u (planVars p))
          ∧ (toℕ j ≡ᵇ r)
     then fieldAt f x else 0ℚ
-  contrib (histCell _) (emission counts _ _ _)  = 0ℚ
-  contrib (cutCell _) (emission moments _ _ _) = 0ℚ
+  contribOut (cutCell _) (emission moments _ _ _) = 0ℚ
 
-  total : Cell p n → List Emission → ℚ
-  total c = Sum.reduce (contrib c)
+  -- To the event's total in a bin.
+  contribTotal : BinIx (nVarSlots p) (nHistSlots p) (nBinSlots p) → Emission → ℚ
+  contribTotal = atBin toTotal
+
+  -- For an event in lane `ln` of the scratch.
+  contrib : ℕ → Part p n s → Emission → ℚ
+  contrib ln (out c)         e = contribOut c e
+  contrib ln (total (l , c)) e = if toℕ l ≡ᵇ ln then contribTotal c e else 0ℚ
+
+  adds : ℕ → Part p n s → List Emission → ℚ
+  adds ln c = Sum.reduce (contrib ln c)
 
 ------------------------------------------------------------------------
 -- Per-object programs
@@ -248,22 +348,47 @@ eachRow env c fs Γ b i j =
   innerRow (objectAt fs (Env.objNum env c) (Env.objBool env c) j)
     (bindRow b (eventRow (λ x → Env.numCol env x i) (λ x → Env.boolCol env x i) Γ))
 
--- What an `eachObj` adds at one cell: what its body emits for every object of
--- every lane whose event got this far.
-eachAdds : Env → ∀ w (p : Plan) (n : ℕ) → ((s : Summary) → Site s → Universe → Bool)
+-- The lane of the scratch that lane `l` of an iteration uses: its own, or, for
+-- code on one lane, the one it is told.
+laneOf : ∀ w → ℕ → Fin (lanes w) → ℕ
+laneOf one       ln _ = ln
+laneOf (batch B) ln l = toℕ l
+
+-- What an `eachObj` adds: what its body emits for every object of every lane
+-- whose event got this far.
+eachAdds : Env → ∀ w (p : Plan) (n : ℕ) (s : Scratch)
+         → ((s : Summary) → Site s → Universe → Bool)
          → Universe → String → ∀ fs Γ vs → Program (inner fs (vars vs ++ˡ Γ))
-         → ℕ → V (maskTy w) → V (numTy w) → ⟦ TupObjAt w vs ⟧ₒ → Cell p n → ℚ
-eachAdds env w p n needed u c fs Γ vs body i m x b cell =
+         → ℕ → ℕ → V (maskTy w) → V (numTy w) → ⟦ TupObjAt w vs ⟧ₒ → Part p n s → ℚ
+eachAdds env w p n s needed u c fs Γ vs body i ln m x b part =
   Sum.reduce
     (λ l → if maskAt w m l
            then Sum.reduce
-                  (λ j → total needed u cell
+                  (λ j → adds s needed u (laneOf w ln l) part
                            (run u (eachRow env c fs Γ (tupVal vs (extractTup w vs b l))
                                        (eventAt w i l) j)
                                 (numAt w x l) body))
                   (objectsOf env c (eventAt w i l))
            else 0ℚ)
     (allFin (lanes w))
+
+-- The state after additions `d` during the iteration stamped `t`: every part,
+-- read at `t`, has gained its `d` (`HEP.MLIR.Correct.gained-reads`). The loops
+-- that are printed leave a state that reads the same (`each-loops-correct`);
+-- they do not restamp what they do not fill.
+gain : ∀ {p n} s → ℕ → (Part p n s → ℚ) → ⟦ StateObj p n s ⟧ₒ → ⟦ StateObj p n s ⟧ₒ
+gain none t d ((h , c) , scr) =
+    ( (λ ix → h ix + d (out (histCell ix)))
+    , (λ ix → c ix + d (out (cutCell ix))))
+  , scr
+gain (perEvent L f) t d ((h , c) , (y , st)) =
+    ( (λ (vh , (b , k)) →
+         (h (vh , (b , k)) + d (out (histCell (vh , (b , k)))))
+         + (atSquare k (squares y′ (vh , b)) - atSquare k (squares (running t y st) (vh , b))))
+    , (λ ix → c ix + d (out (cutCell ix))))
+  , (y′ , (λ _ → t))
+  where
+    y′ = λ ix → running t y st ix + d (total ix)
 
 ------------------------------------------------------------------------
 -- The primitives
@@ -274,7 +399,7 @@ gens env (constF w d)    _           = nums w (λ _ → toℚ d)
 gens env (constB w b)    _           = masks w (λ _ → b)
 gens env (constIdx n)    _           = n
 gens env (addF w)        (a , b)     = nums w (λ l → numAt w a l + numAt w b l)
-gens env (subF w)        (a , b)     = nums w (λ l → numAt w a l Data.Rational.Base.- numAt w b l)
+gens env (subF w)        (a , b)     = nums w (λ l → numAt w a l - numAt w b l)
 gens env (mulF w)        (a , b)     = nums w (λ l → numAt w a l * numAt w b l)
 gens env (cmpGeF w)      (a , b)     = masks w (λ l → numAt w b l ≤ᵇ numAt w a l)
 gens env (cmpEqF w)      (a , b)     = masks w (λ l → does (numAt w a l ℚP.≟ numAt w b l))
@@ -292,15 +417,19 @@ gens env (loadObjNum c f)  j         = Env.objNum env c f j
 gens env (loadObjMask c f) j         = Env.objBool env c f j
 gens env (foldOver w c fs Γ {τ = τ} items start step result) i =
   vals w τ (λ l → foldAt env c fs Γ items start step result (eventAt w i l))
-gens env (eachObj w p n needed u c fs Γ vs body) ((h , ct) , i , m , x , b) =
-    (λ ix → h ix + eachAdds env w p n needed u c fs Γ vs body i m x b (histCell ix))
-  , (λ ix → ct ix + eachAdds env w p n needed u c fs Γ vs body i m x b (cutCell ix))
+gens env (eachObj w p n s needed u c fs Γ vs body) (σ , ((i , (t , ln)) , m , x , b)) =
+  gain s t (eachAdds env w p n s needed u c fs Γ vs body i ln m x b) σ
 gens env (binIndex x)    v           = binOf x v
 gens env (histAccum nv nh nb) (t , v , h , b , m , w , x) =
   addTensor t (fillDelta v h b m w x)
 gens env (histAccumBatch B nv nh nb ax) (t , v , h , m , w , x) =
   foldl (λ t′ l → addTensor t′ (fillDelta v h (binOf ax (x l)) (m l) (w l) (x l)))
         t (allFin B)
+gens env (eventAccum L nv nh nb) (σ , ((t , ln) , v , h , b , m , w , x)) =
+  eventFill t ln v h b m w x σ
+gens env (eventAccumBatch B L nv nh nb ax) (σ , ((t , _) , v , h , m , w , x)) =
+  foldl (λ σ′ l → eventFill t (toℕ l) v h (binOf ax (x l)) (m l) (w l) (x l) σ′)
+        σ (allFin B)
 gens env (cutAccum w nv nc) (t , v , row , reached , cond , wgt) =
   foldl (λ t′ l → addTensor t′ (cutDelta v row (maskAt w reached l) (maskAt w cond l) (numAt w wgt l)))
         t (allFin (lanes w))

@@ -136,11 +136,11 @@ eachLoad fs Γ vs coll {τ} r =
     (λ b → proj b ∘ π₂)
     (λ x → loadCol one τ x ∘ π₁ ∘ π₁ ∘ π₁)
 
-lowerBody : (p : Plan) (n : ℕ) → ((s : Summary) → Site s → Universe → Bool)
+lowerBody : (p : Plan) (n : ℕ) (s : Scratch) → ((s : Summary) → Site s → Universe → Bool)
           → Universe → (coll : String) → ∀ fs Γ vs
-          → Program (inner fs (vars vs ++ˡ Γ)) → KernelFn p n (BodyDom vs)
-lowerBody p n needed u coll fs Γ vs body =
-  lowerIn one p n needed
+          → Program (inner fs (vars vs ++ˡ Γ)) → KernelFn p n s (BodyDom vs)
+lowerBody p n s needed u coll fs Γ vs body =
+  lowerIn one p n s needed
     (λ u′ e → Lower.lowerOne (eachLoad fs Γ vs coll) (noColls fs) (resolve u′ e))
     (λ c _ _ _ → ⊥-elim (noColls fs c))
     body (mkKCtx u (π₁ ∘ π₂ ∘ π₁) (π₂ ∘ π₂ ∘ π₁))
@@ -153,7 +153,7 @@ private
   -- Bodies hold no loops of their own.
   printBody : PrintGen ΣHEP
   printBody = printWith (λ _ _ _ _ _ _ _ _ _ _ → [])
-                        (λ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ → [])
+                        (λ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ → [])
 
   open Emit printBody using (printBlockWith)
 
@@ -264,25 +264,49 @@ private
   namesFrom (_ ∷ fs) []       = (‵ "") , namesFrom fs []
   namesFrom (_ ∷ fs) (x ∷ xs) = (‵ x) , namesFrom fs xs
 
+  -- The scratch, by the names of its tensors, and their types.
+  scratchNames : ∀ p s → List String → Names (ScratchObj p s)
+  scratchNames p none           _            = ⟨⟩
+  scratchNames p (perEvent _ _) (y ∷ st ∷ _) = ‵ y , ‵ st
+  scratchNames p (perEvent _ _) _            = ‵ "" , ‵ ""
+
+  scratchTypes : Plan → Scratch → List String
+  scratchTypes p none           = []
+  scratchTypes p (perEvent L _) =
+      totalStr L (nVarSlots p) (nHistSlots p) (nBinSlots p)
+    ∷ stampStr L (nVarSlots p) (nHistSlots p) (nBinSlots p) ∷ []
+
+  -- One name for each tensor of the scratch.
+  scratchLike : Scratch → String → List String
+  scratchLike none           r = []
+  scratchLike (perEvent _ _) r = (r ++ "_ya") ∷ (r ++ "_sa") ∷ []
+
   -- One `scf.for` over the objects of the event at `i`, threading the outputs
-  -- from `h`, `cf` to `hr`, `cr`. `vals` names the body's event values.
-  eachLane : (p : Plan) (n : ℕ) → ((s : Summary) → Site s → Universe → Bool)
+  -- from `h`, `cf` to `hr`, `cr` and the scratch from `scr` to `scr′`. `t` and
+  -- `ln` are its stamp and lane. `vals` names the body's event values.
+  eachLane : (p : Plan) (n : ℕ) (s : Scratch) → ((s : Summary) → Site s → Universe → Bool)
            → Universe → (coll : String) → ∀ fs Γ vs
            → Program (inner fs (vars vs ++ˡ Γ))
-           → (r h cf i mask wgt : String) → List String → (hr cr : String) → List String
-  eachLane p n needed u coll fs Γ vs body r h cf i mask wgt vals hr cr
-    with printBlockWith (r ++ "_b") (cseC (emit (lowerBody p n needed u coll fs Γ vs body)))
-           (ext ε ((((‵ i , ‵ (r ++ "_j")) , (‵ mask , ‵ wgt)) , namesFrom vs vals)
-                   , (‵ (r ++ "_ha") , ‵ (r ++ "_ca")))) 0
-  ... | lines , (‵ h′ , ‵ c′) =
+           → (r h cf : String) → List String → (i t ln mask wgt : String) → List String
+           → (hr cr : String) → List String → List String
+  eachLane p n s needed u coll fs Γ vs body r h cf scr i t ln mask wgt vals hr cr scr′
+    with printBlockWith (r ++ "_b") (cseC (emit (lowerBody p n s needed u coll fs Γ vs body)))
+           (ext ε (((((‵ i , ‵ (r ++ "_j")) , (‵ mask , ‵ wgt)) , namesFrom vs vals)
+                    , (‵ t , ‵ ln))
+                   , ((‵ (r ++ "_ha") , ‵ (r ++ "_ca")) , scratchNames p s (scratchLike s r)))) 0
+  ... | lines , ((‵ h′ , ‵ c′) , next) =
       let hty = histShapeStr (nVarSlots p) (nHistSlots p) (nBinSlots p)
           cty = cutShapeStr (nVarSlots p) n
+          also : List String → String
+          also = foldr (λ x rest → ", " ++ x ++ rest) ""
       in bounds coll r i
-      ++ˡ (hr ++ ", " ++ cr ++ " = scf.for " ++ r ++ "_j = " ++ r ++ "_lo to " ++ r ++ "_hi step "
+      ++ˡ (hr ++ ", " ++ cr ++ also scr′ ++ " = scf.for " ++ r ++ "_j = " ++ r ++ "_lo to " ++ r ++ "_hi step "
              ++ r ++ "_one iter_args(" ++ r ++ "_ha = " ++ h ++ ", " ++ r ++ "_ca = " ++ cf
-             ++ ") -> (" ++ hty ++ ", " ++ cty ++ ") {")
+             ++ also (zipWith (λ a b → a ++ " = " ++ b) (scratchLike s r) scr)
+             ++ ") -> (" ++ hty ++ ", " ++ cty ++ also (scratchTypes p s) ++ ") {")
         ∷ mapˡ (λ l → "  " ++ l) lines
-      ++ˡ ("  scf.yield " ++ h′ ++ ", " ++ c′ ++ " : " ++ hty ++ ", " ++ cty)
+      ++ˡ ("  scf.yield " ++ h′ ++ ", " ++ c′ ++ also (names next)
+             ++ " : " ++ hty ++ ", " ++ cty ++ also (scratchTypes p s))
         ∷ "}"
         ∷ []
 
@@ -304,29 +328,30 @@ private
 
   -- A batch runs one loop per lane, one after another.
   eachLines : EachPrinter
-  eachLines one p n needed u coll fs Γ vs body h cf i mask wgt vals hr cr =
-    eachLane p n needed u coll fs Γ vs body hr h cf i mask wgt vals hr cr
-  eachLines (batch B) p n needed u coll fs Γ vs body h cf i mask wgt vals hr cr =
+  eachLines one p n s needed u coll fs Γ vs body h cf scr i t ln mask wgt vals hr cr scr′ =
+    eachLane p n s needed u coll fs Γ vs body hr h cf scr i t ln mask wgt vals hr cr scr′
+  eachLines (batch B) p n s needed u coll fs Γ vs body h cf scr i t _ mask wgt vals hr cr scr′ =
       (hr ++ "_B = arith.constant " ++ show B ++ " : index")
     ∷ (hr ++ "_base = arith.muli " ++ i ++ ", " ++ hr ++ "_B : index")
-    ∷ lanes B h cf
+    ∷ go B h cf scr
     where
-      lanes : ℕ → String → String → List String
-      lanes zero       _ _  = []
-      lanes (suc todo) h cf =
+      go : ℕ → String → String → List String → List String
+      go zero       _ _  _   = []
+      go (suc todo) h cf scr =
         let l   = B ∸ suc todo
             k   = show l
             r   = hr ++ "_v" ++ k
             h′  = if todo ≡ᵇ 0 then hr else r ++ "_h"
             cf′ = if todo ≡ᵇ 0 then cr else r ++ "_c"
+            out = if todo ≡ᵇ 0 then scr′ else mapˡ (_++ "o") (scratchLike s r)
         in (r ++ "_l = arith.constant " ++ k ++ " : index")
          ∷ (r ++ "_i = arith.addi " ++ hr ++ "_base, " ++ r ++ "_l : index")
          ∷ (r ++ "_m = vector.extract " ++ mask ++ "[" ++ k ++ "] : i1 from " ++ maskStr (batch B))
          ∷ (r ++ "_w = vector.extract " ++ wgt ++ "[" ++ k ++ "] : f64 from " ++ numStr (batch B))
          ∷ extractAll r k B vs vals 0
-         ++ˡ eachLane p n needed u coll fs Γ vs body r h cf (r ++ "_i") (r ++ "_m") (r ++ "_w")
-               (extracted r vals 0) h′ cf′
-         ++ˡ lanes todo h′ cf′
+         ++ˡ eachLane p n s needed u coll fs Γ vs body r h cf scr (r ++ "_i") t (r ++ "_l")
+               (r ++ "_m") (r ++ "_w") (extracted r vals 0) h′ cf′ out
+         ++ˡ go todo h′ cf′ out
 
 -- The printer of every kernel.
 printHEP : PrintGen ΣHEP

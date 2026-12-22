@@ -1,7 +1,7 @@
 {-# OPTIONS --without-K --safe #-}
 
 -- The meaning of a histogram bin, `binState`, on concrete events, and the check
--- for where the kernels' sum over fills agrees with it (`HEP.Backend.FillsOnce`).
+-- for where the sum over fills agrees with it (`HEP.Backend.FillsOnce`).
 module PerEventTests where
 
 open import Data.Bool.Base using (Bool; true; false)
@@ -20,7 +20,7 @@ open import HEP.Category.Fold using (BinMoments; sumw; sumw2; sumwx)
 open import HEP.Core.Program using (binState; histState; runEvents; runStream)
 open import HEP.Core.Elaborate using (elaborate)
 open import HEP.Semantics.PerEvent
-open import HEP.MLIR.Compile using (perFillSumw2)
+open import HEP.MLIR.Compile using (needScratch)
 
 private
   q : ℕ → ℚ
@@ -38,26 +38,26 @@ private
   two = jetEvent 1 40 ((60 , true) ∷ (70 , false) ∷ []) true ∷ []
     where open import Data.Product.Base using (_,_)
 
-  spec kernel : BinMoments ℚ
+  spec fills : BinMoments ℚ
   spec   = binState "pt" 2 (runEvents nothing (elaborate njet) two)
-  kernel = histState "pt" 2 (runStream nothing (elaborate njet) two)
+  fills  = histState "pt" 2 (runStream nothing (elaborate njet) two)
 
 _ : sumw2 spec ≡ q 4
 _ = refl
 
-_ : sumw2 kernel ≡ q 2
+_ : sumw2 fills ≡ q 2
 _ = refl
 
-_ : sumw spec ≡ sumw kernel
+_ : sumw spec ≡ sumw fills
 _ = refl
 
-_ : sumwx spec ≡ sumwx kernel
+_ : sumwx spec ≡ sumwx fills
 _ = refl
 
 _ : fillsOnceAt "pt" njet ≡ false
 _ = refl
 
-_ : perFillSumw2 njet ≡ "pt" ∷ []
+_ : needScratch njet ≡ "pt" ∷ []
 _ = refl
 
 ------------------------------------------------------------------------
@@ -67,7 +67,7 @@ _ = refl
 _ : fillsOnce demoAnalysis ≡ true
 _ = refl
 
-_ : perFillSumw2 demoAnalysis ≡ []
+_ : needScratch demoAnalysis ≡ []
 _ = refl
 
 -- So the sum over fills is the bin, in every universe, for every bin and stream.
@@ -83,7 +83,7 @@ _ = refl
 -- The jets analysis: the histograms filled once per jet
 ------------------------------------------------------------------------
 
-_ : perFillSumw2 jetAnalysis
+_ : needScratch jetAnalysis
     ≡ "jet/pt" ∷ "jet/hard" ∷ "rel/big" ∷ "rel/ht" ∷ []
 _ = refl
 

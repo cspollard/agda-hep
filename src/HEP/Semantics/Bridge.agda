@@ -14,7 +14,7 @@
 --   * `translate-hom`: a monoid homomorphism may be applied to the leaves.
 --
 -- That the instances agree with the reference evaluator, the reference cutflow
--- and the kernels' `Σw²` is in `HEP.Semantics.Bridge.Instances`.
+-- and the core's `Σw²` over fills is in `HEP.Semantics.Bridge.Instances`.
 module HEP.Semantics.Bridge where
 
 open import Algebra.Bundles using (CommutativeMonoid)

@@ -154,7 +154,7 @@ Differences from the sketch in §3:
 | The loop, `finalize`, and the printed SSA body | `HEP.MLIR.Kernel` |
 | Slots are distinct, and the copied slots are the unfilled ones | `HEP.Backend.PlanProofs` |
 
-The result (`kernel-hist`, `kernel-cut`): run the body over any list of iterations from zeroed buffers, then finalize. In every universe of the plan, every bin of every histogram and every cutflow row then holds what the core says for those events, which by `HEP.Semantics.Core` is what `Eval` and `Cutflow` say. It holds for the scalar and every batched width. `printed-correct` says the CSE'd SSA body that is printed means the same as the term.
+The result (`kernel-bin`, `kernel-cut`): run the body over any list of iterations from zeroed buffers, then finalize. In every universe of the plan, every bin of every histogram and every cutflow row then holds what the core says for those events, which by `HEP.Semantics.Core` is what `Eval` and `Cutflow` say. It holds for the scalar and every batched width. `printed-correct` says the CSE'd SSA body that is printed means the same as the term.
 
 Assumed (`test/KernelTests.agda` meets these for the toy demo):
 
@@ -165,7 +165,9 @@ Not proved, only tested by `rt-test`:
 
 - that MLIR does what the model says: the text of each operation, the wrapper `func` with its `scf.for`, and the `finalize` loops (the model has these as a fold and a copy);
 - floating point (the model is exact), and that indices are in bounds;
-- how a harness splits events between batched and scalar kernels and merges their buffers.
+- the per-event scratch ([`backends.md`](backends.md)): allocating and zeroing it, counting iterations, and passing it on.
+
+That a harness may run batched and scalar kernels in turn on the same buffers is proved (`kernel-bin-split`).
 
 The proof work turned up one bug: for nested or empty channel names the plan could name a histogram differently from `Eval`, so its index was wrong. The plan now takes histogram names from the core program.
 
@@ -223,7 +225,7 @@ The body of `each` is an `Analysis` of the object's fields, the values and the e
 - A cut inside `each` counts objects, not events: its cutflow row adds up over the objects that reached it.
 - Since the body lives in another schema, `AnalysisAlg` now has a carrier for each schema.
 
-In the kernels, `eachObj` takes both output tensors, the event index, the mask and the weight, and returns the tensors. It prints as an `scf.for` that carries both in `iter_args`. The model takes it to mean what the core program emits for the objects; `each-loops-correct` proves that running the lowered body over the objects, lane after lane, computes that, and `kernel-hist` and `kernel-cut` cover analyses with `each` as before. As for folds, the loop text around the body is only tested.
+In the kernels, `eachObj` takes both output tensors (and the scratch, if there is one), the event index, the mask and the weight, and returns the tensors. It prints as an `scf.for` that carries them in `iter_args`. The model takes it to mean what the core program emits for the objects; `each-loops-correct` proves that running the lowered body over the objects, lane after lane, computes that, and `kernel-bin` and `kernel-cut` cover analyses with `each` as before. As for folds, the loop text around the body is only tested.
 
 `each` blocks cost more to compile than the rest. With the output tensors carried by the loop over events, one-shot bufferization in LLVM 23 took time exponential in the number of inner loops (2 s for 20, over 30 s for 32), and the batched jet kernel, with one per lane and variation universe, did not finish. The loop body is therefore a private function on the output buffers, called from the loop.
 
