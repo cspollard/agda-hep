@@ -25,9 +25,11 @@ import HEP.Core.Reducer
 import HEP.Core.Resolve
 import HEP.DSL.Algebra
 import HEP.DSL.Analysis
+import HEP.DSL.Arrow
 import HEP.DSL.Dependence
 import HEP.DSL.Equality
 import HEP.DSL.Fold
+import HEP.DSL.Rename
 import HEP.DSL.Show
 import HEP.DSL.Step
 import HEP.DSL.Surface
@@ -57,6 +59,7 @@ import HEP.Reals.Bishop
 import HEP.Reals.Kinematics
 import HEP.ScaleFactor
 import HEP.Semantics
+import HEP.Semantics.Arrow
 import HEP.Semantics.Bridge
 import HEP.Semantics.Bridge.Instances
 import HEP.Semantics.Core
@@ -66,6 +69,7 @@ import HEP.Semantics.Dependence
 import HEP.Semantics.Fold
 import HEP.Semantics.Laws
 import HEP.Semantics.PerEvent
+import HEP.Semantics.Rename
 import HEP.Semantics.Step
 import HEP.Stats.Model
 import HEP.Transform.Optimize
