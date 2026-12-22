@@ -199,18 +199,18 @@ Applying a counted step to `a ∥ b` records once. Distributing it over `∥` re
 | records, options, pairs | products, coproducts, lists | candidates, overlap removal | missing |
 | **Steps, `Kl(P)`** | | | |
 | `let` | a pure arrow | calibrate, define, project | missing |
-| `where p` | succeed or fail | a cut, a trigger | `keep` |
-| `weigh s w` | a weight, in slot `s` | a scale factor | `weigh` |
+| `where p` | succeed or fail | a cut, a trigger | `whereˢ` |
+| `weigh s w` | a weight, in slot `s` | a scale factor | `weighˢ` |
 | `select k` | §2.3, joint | object definitions, with their scale factors | missing |
-| `⨾` | Kleisli composition | chain, name and reuse steps | `⨾` |
+| `⨾` | Kleisli composition | chain, name and reuse steps | `⨾`, on `Step`; `⨾ᶜ`, on `Counted` |
 | **Folds** | | | |
 | `hist`, `tally` | a leaf | histograms, cutflow rows | `hist1D`, `tally` |
 | `∅`, `∥`, `channel` | parallel folds, keys | many outputs in one pass | as named |
-| `each` | add over a list (§2.3) | fill once per object | `each`; also `enter`, as a step |
-| `via k` | precomposition | apply a step to an analysis | `via` |
+| `each` | add over a list (§2.3) | fill once per object | `each` |
+| `via k` | precomposition | apply a step to an analysis | `via`, a function on syntax |
 | `map g` | postcomposition | ratios, efficiencies | missing for analyses |
 | **Counted** | | | |
-| `cut p` | `(tally p , where p)` | a cut with a cutflow row | `cut`, with `count` inside `Step` |
+| `cut p` | `(tally p , where p)` | a cut with a cutflow row | `cut`, a `Counted` step, applied by `applyᶜ` |
 
 `varied` writes an element of `V → X`. For folds that treat each variation alone, everything above holds at each one separately.
 
@@ -246,11 +246,9 @@ Rewrites and compilation may use these. `=` means equality of effects in `N`: fo
 
 - **`Σy²` has two forms in the code.** The specification of a bin is per event (`binState`, §2.5), and the kernels compute it for every analysis (`kernel-bin`). `HEP.Core.Program` still gives each emission `(w, w²)`, whose sum over fills, `histState`, is a bin's only if no event fills it twice. `HEP.Backend.FillsOnce` finds the histograms where that is certain. Kernels add `w²` per fill there, by law 10, and end each event in the others (`needScratch` lists them).
 - **The effect is fixed.** Weights and variations are built in, and data is simulation with weight 1. `DataKind` exists but restricts nothing.
-- **`Step` contains `count`**, which its meaning `stepM` ignores. By §2.6 it belongs in counted steps.
-- **`Step` contains `enter`**, so a step can have many results. By §2.3 that is `each`, which belongs to folds.
 - **A failed cut is an empty bag** in `stepM`, so its weight is lost there. `HEP.Backend.Cutflow` keeps it separately.
 - **No expression has a collection as its value**, and `inner` drops collections inside loops, so `select`, pairs and overlap removal cannot be written.
-- **Schemas can be extended but not projected**, so there is no `let` step.
+- **Schemas can be extended but not projected**, so there is no `let` step, and every step is `Γ → Γ`.
 
 ## 7. What is checked
 
@@ -258,13 +256,25 @@ Rewrites and compilation may use these. `=` means equality of effects in `N`: fo
 
 | Claim | Where |
 |---|---|
-| Composition of syntactic steps is associative with identities; `via` respects it | `HEP.DSL.Step` |
-| `via k` preserves equivalence, `∅` and `∥`, for fills | `HEP.Semantics.Step` |
+| Laws 1 to 5 of §4 for the DSL, below | `HEP.DSL.Step`, `HEP.Semantics.Step` |
 | Weighted bags are a monad, commutative up to order | `HEP.Category.Bag` |
 | Commutative reducers: chunks, order, homomorphisms | `HEP.Core.Reducer` |
 | Folds over objects: `map`, `zipWith`, `premap`, `prefilter` | `HEP.Semantics.Fold` |
 | For any `N`: `P` is a monad, `via` and counted steps respect composition; `select` fuses if `N` is commutative; monad maps preserve both; data and simulation are instances | `HEP.Category.Effect` |
 | **The bridge**, below | `HEP.Semantics.Bridge`, `HEP.Semantics.Bridge.Instances` |
+
+**The laws of §4 for the DSL.** `Step` is `idˢ`, `keep` and `weigh`; `Counted` adds `countᶜ`. `guard`, `withSF` and `when` are steps applied to an analysis, by `refl` (`guard-via`, `withSF-via`, `when-apply`).
+
+| Law | Claim | Name |
+|---|---|---|
+| 1 | `⨾` and `⨾ᶜ` are associative with identities; `via` and `applyᶜ` respect them; a step is a counted step (`plain`). Equalities of syntax | `⨾-assoc`, `via-⨾`, `via-id`, `⨾ᶜ-assoc`, `applyᶜ-⨾`, `applyᶜ-id`, `plain-⨾`, `applyᶜ-plain` |
+| 2 | `via k` preserves equivalence, `∅` and `∥`, for fills | `via-cong`, `via-empty`, `via-∥` |
+| 2 | The same for cutflows: the same rows in the same order in every universe (`≋ᶠ`, `HEP.Semantics.Cutflow`) | `via-congᶠ`, `via-emptyᶠ`, `via-∥ᶠ`, `cutSites-via` |
+| 3 | Any two steps `Γ → Γ` commute, for fills and for the cutflow rows of what follows | `via-comm`, `via-commᶠ` |
+| 4 | Two cuts are one cut on `andB`; two weights are their product, in any one slot. For the same | `where-where`, `weigh-weigh`, `where-whereᶠ`, `weigh-weighᶠ` |
+| 5 | `via k a ∥ via k b` is `via k (a ∥ b)`, fills and cutflows | `via-fuse`, `via-fuseᶠ` |
+
+`∥` is commutative for cutflows only up to the order of the rows (`∥-comm-rows`, item 11). The cutflow laws are for plain steps, which record nothing. Laws 2 and 5 are false of counted steps: applied to `a ∥ b`, a count records once, and distributed it records twice (`test/StepTests.agda`). Reordering counted steps changes their rows.
 
 **The bridge.** Every analysis of today's DSL is translated into §2, using only its combinators: steps are arrows of `Kl(P)` for simulation, observations go into any commutative monoid, and `each` acts on observations.
 
@@ -273,7 +283,7 @@ Rewrites and compilation may use these. `=` means equality of effects in `N`: fo
 | The value at a variation depends only on the input at that variation | `translate-local` |
 | The fills are those of `Eval`, in the same order, for events and streams; so are all yields | `fills`, `fills-evalStreamUnder`, `fills-observe` |
 | The cutflow is that of `Cutflow`, row by row by position, whether or not the event got there, and including cuts inside `each` | `cut-row`, `cut-cutflowUnder`, `cut-cutflowStream` |
-| A step without `enter` is a counted step: `via` is `apply`, `⨾` is counted composition, and `count` only records | `meaning-via`, `meaning-⨾`, `count-record`, `count-step` |
+| A counted step of the DSL means a pair (§2.6): `applyᶜ` is `apply`, `⨾ᶜ` is composition, `countᶜ` only records, and a plain step records nothing | `meaning-via`, `meaning-⨾`, `count-record`, `count-step`, `plain-record` |
 | `Σw²` in the core is per fill, and equals `Σy²` per event if each event fills the bin at most once | `sumw2-perFill`, `variance-one-fill` |
 
 **The specification of a bin**, `binState` (`HEP.Core.Program`), ends each event and then adds.
@@ -355,4 +365,4 @@ These are in `HEP.Semantics.Counters`, with `fillsOnceAt-once` in `PerEvent` and
 
 11. **What identifies a cutflow row?** Today its position, since names can repeat. Recommended: the channel path and a name, with repeats refused or numbered. Then `∥` is commutative for cutflows too, and results can be merged by key.
 
-The specification of `Σw²`, its proofs and the kernels are changed. Next: move `count` and `enter` out of `Step`; then `let`, collections as values and `select`. These are steps 2 to 4 of [`roadmap.md`](roadmap.md), and merging bins and keeping covariances are in its step 5.
+The specification of `Σw²`, its proofs and the kernels are changed, and `Step` holds only plain steps. Next: arrows between schemas and `let`; then collections as values and `select`. These are steps 3 and 4 of [`roadmap.md`](roadmap.md), and merging bins and keeping covariances are in its step 5.

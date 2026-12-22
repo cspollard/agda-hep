@@ -2,7 +2,7 @@
 
 A prototype Agda library (`--without-K --safe`) exploring a **categorical, statically analyzable HEP analysis DSL** designed to lower cleanly to high-performance backends (e.g., vectorized MLIR).
 
-**The goal is an algebra of analyses**: steps that are combined, composed and transported by operations with laws, from which the compiled code follows. That is only partly built. Fan-out, cuts and folds have laws; composing steps, defining objects and moving an analysis to other columns do not exist yet. The design is in [`docs/Categories.md`](docs/Categories.md) and the order of work in the [roadmap](docs/roadmap.md).
+**The goal is an algebra of analyses**: steps that are combined, composed and transported by operations with laws, from which the compiled code follows. That is only partly built. Fan-out, cuts, folds and the composition of steps have laws; defining objects and moving an analysis to other columns do not exist yet. The design is in [`docs/Categories.md`](docs/Categories.md) and the order of work in the [roadmap](docs/roadmap.md).
 
 > **Current status:** a working prototype. Analyses over a typed column schema are statically audited, evaluated by an exact reference evaluator, rewritten by proven-equivalent passes, and compiled through `agda-mlir` to native scalar and batched kernels (performance is not yet tuned: the batched ones are mostly slower, see the [audit](Audit.md)). The kernel term is proved, in a model of the MLIR operations, to fill what the evaluator says; the printed MLIR and the compiled code are differentially tested against it. Systematic variations are expressions (`varied`) that can shift cuts, weights and observables, each filling its own copy of every histogram and cutflow. A schema can hold collections such as jets, passed to kernels as ragged arrays; and folded over (sums, maxima, the leading object, or any fixed tuple of state). See [`docs/Tutorial.lagda.md`](docs/Tutorial.lagda.md) for a walkthrough, [`docs/roadmap.md`](docs/roadmap.md) for what is next, and [`CLAUDE.md`](CLAUDE.md) for working on the repository.
 
@@ -29,7 +29,7 @@ Per-module detail lives in the rendered HTML (`make html`); this is only the lay
 | Layer | Where | What |
 | --- | --- | --- |
 | Foundations | `HEP/Variation`, `HEP/ScaleFactor`, `HEP/Category/*` | Variation families, SF slot bitmasks, `Selective`, dense histograms. Largely independent of the DSL (see the audit). |
-| DSL | `HEP/DSL/*` | Column schemas, the typed `Expr` / `Analysis` AST, surface combinators, algebras, pretty printer. |
+| DSL | `HEP/DSL/*` | Column schemas, the typed `Expr` / `Analysis` AST, steps and counted steps, surface combinators, algebras, pretty printer. |
 | Backends | `HEP/Backend/*`, `HEP/Transform/*` | `Static` (+ proofs), `Check` (what must hold before compiling), `Plan` (tensor layout), `Eval` oracle, `Cutflow`, `Optimize` (proved `deadBranchElim`). |
 | Examples | `HEP/Examples/*` | A toy schema of scalar columns and one with jets, each with a demo analysis. |
 | Semantics | `HEP/Semantics*`, `HEP/Transform/Rewrite` | Equivalence of analyses, proven laws, and proof-carrying rewrites (see `docs/Semantics.md`). |

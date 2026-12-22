@@ -79,11 +79,8 @@ _ = refl
 ------------------------------------------------------------------------
 
 private
-  step : Step Toy Toy
-  step = cut (# "pass_trig") ⨾ scaleBy 0 (litN 2) ⨾ cut (ge (# "pt") (litN 25))
-
-  plainStep : NoEnter step
-  plainStep = count (keep (weigh (count (keep nil))))
+  step : Counted Toy Toy
+  step = cut (# "pass_trig") ⨾ᶜ plain (weighˢ 0 (litN 2)) ⨾ᶜ cut (ge (# "pt") (litN 25))
 
   -- Both sides of `meaning-via`, computed: two cutflow rows from `step` and one
   -- from the analysis after it.
@@ -92,16 +89,16 @@ private
 
   module C = Cut
 
-  _ : C.sites (C.translate (via step after)) ≡ 3
+  _ : C.sites (C.translate (applyᶜ step after)) ≡ 3
   _ = refl
 
-  _ : applyUpTo (C.see (C.translate (via step after)) "" 0
+  _ : applyUpTo (C.see (C.translate (applyᶜ step after)) "" 0
                        (point (q 1) (just (row (toyEvent 1 40 3 true false)))) nothing) 3
-      ≡ applyUpTo (C.see (C.apply (C.meaning step plainStep) (C.translate after)) "" 0
+      ≡ applyUpTo (C.see (C.apply (C.meaning step) (C.translate after)) "" 0
                        (point (q 1) (just (row (toyEvent 1 40 3 true false)))) nothing) 3
   _ = refl
 
-  _ : applyUpTo (C.see (C.apply (C.meaning step plainStep) (C.translate after)) "" 0
+  _ : applyUpTo (C.see (C.apply (C.meaning step) (C.translate after)) "" 0
                        (point (q 1) (just (row (toyEvent 1 40 3 true false)))) nothing) 3
       ≡ mkCounts 1 0 (q 1) 0ℚ ∷ mkCounts 1 0 (q 2) 0ℚ ∷ mkCounts 0 1 0ℚ (q 2) ∷ []
   _ = refl

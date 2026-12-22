@@ -10,7 +10,8 @@
 --     do) are parameters.
 --   * `translate-local`: the observation at `u` depends only on the input at `u`
 --     (law A, so it respects `≈`).
---   * `apply-⊙`, `meaning-⨾`, `meaning-via`, `enter-each`: steps (§2.6).
+--   * `meaning`, `meaning-⨾`, `meaning-via`: a counted step of `HEP.DSL.Step`
+--     means a pair of what it records and an arrow (§2.6).
 --   * `translate-hom`: a monoid homomorphism may be applied to the leaves.
 --
 -- That the instances agree with the reference evaluator, the reference cutflow
@@ -93,19 +94,6 @@ where-at c {m} u {w} {r} q =
 weigh-at : (v : Expr Γ num) {m : P (Row Γ)} → ∀ u {w r} → m u ≡ (w , just r)
          → bind (weigh′ v) m u ≡ (w * evalExpr u r v , just r)
 weigh-at v {m} u {w} {r} q = bind-local (weigh′ v) {m = m} {m′ = point w (just r)} u q
-
--- Steps that stay with one result per event: no `enter`.
-data NoEnter : ∀ {Γ Δ} → Step Γ Δ → Set where
-  nil   : NoEnter (idˢ {Γ})
-  keep  : ∀ {Γ Δ} {c : Expr Γ bool} {k : Step Γ Δ} → NoEnter k → NoEnter (keep c k)
-  count : ∀ {Γ Δ} {c : Expr Γ bool} {k : Step Γ Δ} → NoEnter k → NoEnter (count c k)
-  weigh : ∀ {Γ Δ s} {w : Expr Γ num} {k : Step Γ Δ} → NoEnter k → NoEnter (weigh s w k)
-
-noEnter-⨾ : {k : Step Γ Δ} {l : Step Δ Θ} → NoEnter k → NoEnter l → NoEnter (k ⨾ l)
-noEnter-⨾ nil       nl = nl
-noEnter-⨾ (keep n)  nl = keep (noEnter-⨾ n nl)
-noEnter-⨾ (count n) nl = count (noEnter-⨾ n nl)
-noEnter-⨾ (weigh n) nl = weigh (noEnter-⨾ n nl)
 
 ------------------------------------------------------------------------
 -- Observations of one event, and the translation
@@ -360,63 +348,71 @@ module Translate
   ⊙-identityˡ (o , k) =
     mk≋ᶜ (≋ᵒ-trans (∥ᵒ-identityˡ _) (viaᵒ-η o)) λ r u → η-bind k r u
 
-  -- The counted meaning of a step.
-  meaning : (k : Step Γ Δ) → NoEnter k → CStep Γ Δ
-  meaning idˢ           nil       = emptyᵒ , η
-  meaning (keep c k)    (keep n)  = (emptyᵒ , where′ c) ⊙ meaning k n
-  meaning (count c k)   (count n) = (tallyᵒ c , η) ⊙ meaning k n
-  meaning (weigh s w k) (weigh n) = (emptyᵒ , weigh′ w) ⊙ meaning k n
+  private
+    records-nothing : (f : Arrow Γ Δ) {o : Obs Δ} → o ≋ᵒ emptyᵒ
+                    → emptyᵒ ∥ᵒ viaᵒ f o ≋ᵒ emptyᵒ
+    records-nothing f {o} q =
+      ≋ᵒ-trans (∥ᵒ-identityˡ _)
+        (≋ᵒ-trans (viaᵒ-cong {f = f} {g = f} (λ _ _ → refl) q)
+          (mk≋ᵒ refl λ _ _ _ _ → ≈-refl))
 
-  -- Composition of steps goes to composition of counted steps.
-  meaning-⨾ : (k : Step Γ Δ) (l : Step Δ Θ) (nk : NoEnter k) (nl : NoEnter l)
-            → meaning (k ⨾ l) (noEnter-⨾ nk nl) ≋ᶜ meaning k nk ⊙ meaning l nl
-  meaning-⨾ idˢ l nil nl = ≋ᶜ-sym (⊙-identityˡ (meaning l nl))
-  meaning-⨾ (keep c k) l (keep n) nl =
-    ≋ᶜ-trans (⊙-congʳ (emptyᵒ , where′ c) (meaning-⨾ k l n nl))
-             (≋ᶜ-sym (⊙-assoc (emptyᵒ , where′ c) (meaning k n) (meaning l nl)))
-  meaning-⨾ (count c k) l (count n) nl =
-    ≋ᶜ-trans (⊙-congʳ (tallyᵒ c , η) (meaning-⨾ k l n nl))
-             (≋ᶜ-sym (⊙-assoc (tallyᵒ c , η) (meaning k n) (meaning l nl)))
-  meaning-⨾ (weigh s w k) l (weigh n) nl =
-    ≋ᶜ-trans (⊙-congʳ (emptyᵒ , weigh′ w) (meaning-⨾ k l n nl))
-             (≋ᶜ-sym (⊙-assoc (emptyᵒ , weigh′ w) (meaning k n) (meaning l nl)))
+  -- The meaning of a counted step of the DSL.
+  meaning : Counted Γ Δ → CStep Γ Δ
+  meaning idᶜ            = emptyᵒ , η
+  meaning (keepᶜ c k)    = (emptyᵒ , where′ c) ⊙ meaning k
+  meaning (countᶜ c k)   = (tallyᵒ c , η) ⊙ meaning k
+  meaning (weighᶜ _ w k) = (emptyᵒ , weigh′ w) ⊙ meaning k
+
+  -- Composition of counted steps goes to composition of their meanings.
+  meaning-⨾ : (k : Counted Γ Δ) (l : Counted Δ Θ)
+            → meaning (k ⨾ᶜ l) ≋ᶜ meaning k ⊙ meaning l
+  meaning-⨾ idᶜ l = ≋ᶜ-sym (⊙-identityˡ (meaning l))
+  meaning-⨾ (keepᶜ c k) l =
+    ≋ᶜ-trans (⊙-congʳ (emptyᵒ , where′ c) (meaning-⨾ k l))
+             (≋ᶜ-sym (⊙-assoc (emptyᵒ , where′ c) (meaning k) (meaning l)))
+  meaning-⨾ (countᶜ c k) l =
+    ≋ᶜ-trans (⊙-congʳ (tallyᵒ c , η) (meaning-⨾ k l))
+             (≋ᶜ-sym (⊙-assoc (tallyᵒ c , η) (meaning k) (meaning l)))
+  meaning-⨾ (weighᶜ _ w k) l =
+    ≋ᶜ-trans (⊙-congʳ (emptyᵒ , weigh′ w) (meaning-⨾ k l))
+             (≋ᶜ-sym (⊙-assoc (emptyᵒ , weigh′ w) (meaning k) (meaning l)))
 
   private
-    -- A plain step acts by precomposition.
-    plain : (f : Arrow Γ Δ) (t : CStep Δ Θ) {b : Obs Δ} (a : Obs Θ)
-          → b ≋ᵒ apply t a → viaᵒ f b ≋ᵒ apply ((emptyᵒ , f) ⊙ t) a
-    plain f t a ih =
+    -- A plain generator acts by precomposition.
+    precompose : (f : Arrow Γ Δ) (t : CStep Δ Θ) {b : Obs Δ} (a : Obs Θ)
+               → b ≋ᵒ apply t a → viaᵒ f b ≋ᵒ apply ((emptyᵒ , f) ⊙ t) a
+    precompose f t a ih =
       ≋ᵒ-trans (viaᵒ-cong {f = f} {g = f} (λ _ _ → refl) ih)
         (≋ᵒ-trans (≋ᵒ-sym (∥ᵒ-identityˡ _)) (≋ᵒ-sym (apply-⊙ (emptyᵒ , f) t a)))
 
-  -- The translation of `via k a` is the counted step applied to that of `a`.
-  meaning-via : (k : Step Γ Δ) (nk : NoEnter k) (a : Analysis Δ)
-              → translate (via k a) ≋ᵒ apply (meaning k nk) (translate a)
-  meaning-via idˢ nil a =
+  -- The translation of `applyᶜ k a` is the meaning of `k` applied to that of `a`.
+  meaning-via : (k : Counted Γ Δ) (a : Analysis Δ)
+              → translate (applyᶜ k a) ≋ᵒ apply (meaning k) (translate a)
+  meaning-via idᶜ a =
     ≋ᵒ-sym (≋ᵒ-trans (∥ᵒ-identityˡ _) (viaᵒ-η (translate a)))
-  meaning-via (keep c k) (keep n) a = plain (where′ c) (meaning k n) (translate a) (meaning-via k n a)
-  meaning-via (count c k) (count n) a =
+  meaning-via (keepᶜ c k) a = precompose (where′ c) (meaning k) (translate a) (meaning-via k a)
+  meaning-via (countᶜ c k) a =
     ≋ᵒ-trans (∥ᵒ-congʳ (tallyᵒ c)
-               (≋ᵒ-trans (meaning-via k n a)
-                         (≋ᵒ-sym (viaᵒ-η (apply (meaning k n) (translate a))))))
-             (≋ᵒ-sym (apply-⊙ (tallyᵒ c , η) (meaning k n) (translate a)))
-  meaning-via (weigh s w k) (weigh n) a =
-    plain (weigh′ w) (meaning k n) (translate a) (meaning-via k n a)
+               (≋ᵒ-trans (meaning-via k a)
+                         (≋ᵒ-sym (viaᵒ-η (apply (meaning k) (translate a))))))
+             (≋ᵒ-sym (apply-⊙ (tallyᵒ c , η) (meaning k) (translate a)))
+  meaning-via (weighᶜ _ w k) a =
+    precompose (weigh′ w) (meaning k) (translate a) (meaning-via k a)
 
-  -- `count` goes to what is recorded, and leaves the step alone.
-  count-record : (c : Expr Γ bool) (k : Step Γ Δ) (n : NoEnter k)
-               → proj₁ (meaning (count c k) (count n)) ≋ᵒ tallyᵒ c ∥ᵒ proj₁ (meaning k n)
-  count-record c k n = ∥ᵒ-congʳ (tallyᵒ c) (viaᵒ-η (proj₁ (meaning k n)))
+  -- `countᶜ` goes to what is recorded, and leaves the step alone.
+  count-record : (c : Expr Γ bool) (k : Counted Γ Δ)
+               → proj₁ (meaning (countᶜ c k)) ≋ᵒ tallyᵒ c ∥ᵒ proj₁ (meaning k)
+  count-record c k = ∥ᵒ-congʳ (tallyᵒ c) (viaᵒ-η (proj₁ (meaning k)))
 
-  count-step : (c : Expr Γ bool) (k : Step Γ Δ) (n : NoEnter k)
-             → ∀ r u → proj₂ (meaning (count c k) (count n)) r u ≡ proj₂ (meaning k n) r u
-  count-step c k n r u = η-bind (proj₂ (meaning k n)) r u
+  count-step : (c : Expr Γ bool) (k : Counted Γ Δ)
+             → ∀ r u → proj₂ (meaning (countᶜ c k)) r u ≡ proj₂ (meaning k) r u
+  count-step c k r u = η-bind (proj₂ (meaning k)) r u
 
-  -- `enter` is not a step: it is `each`, on the analysis after it.
-  enter-each : ∀ {fs vs} (c : Ref Γ (objs fs)) (es : Exprs Γ vs)
-                 (k : Step (inner fs (vars vs ++ˡ Γ)) Δ) (a : Analysis Δ)
-             → translate (via (enter c es k) a) ≡ eachᵒ c es (translate (via k a))
-  enter-each c es k a = refl
+  -- A plain step records nothing.
+  plain-record : (k : Step Γ Δ) → proj₁ (meaning (plain k)) ≋ᵒ emptyᵒ
+  plain-record idˢ           = ≋ᵒ-refl
+  plain-record (keep c k)    = records-nothing (where′ c) (plain-record k)
+  plain-record (weigh _ w k) = records-nothing (weigh′ w) (plain-record k)
 
 ------------------------------------------------------------------------
 -- A monoid homomorphism may be applied at the leaves

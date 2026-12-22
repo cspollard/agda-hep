@@ -61,6 +61,7 @@ import HEP.Semantics.Bridge
 import HEP.Semantics.Bridge.Instances
 import HEP.Semantics.Core
 import HEP.Semantics.Counters
+import HEP.Semantics.Cutflow
 import HEP.Semantics.Dependence
 import HEP.Semantics.Fold
 import HEP.Semantics.Laws

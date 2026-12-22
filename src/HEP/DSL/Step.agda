@@ -1,19 +1,20 @@
 {-# OPTIONS --without-K --safe #-}
 
--- Steps: what is done to an event before it is observed. A step from `Γ` to `Δ`
--- cuts, reweights and runs over objects, and what comes after it reads `Δ`.
--- Steps compose (`_⨾_`), and `via k a` is the analysis `a` after the step `k`.
--- `HEP.Semantics.Step` gives steps their meaning as arrows of `HEP.Category.Bag`.
+-- Steps: what is done to an event before it is observed (`docs/Categories.md`
+-- §2.2, §2.6). A step from `Γ` to `Δ` cuts and reweights, and what comes after
+-- it reads `Δ`. No generator changes the schema yet. Steps compose (`_⨾_`), and
+-- `via k a` is the analysis `a` after the step `k`.
 --
--- See `docs/Categories.md`.
+-- A counted step (`Counted`) may also record cutflow rows on the way, so it is
+-- not a step. `applyᶜ k a` is the analysis `a` after it, with its records
+-- beside it.
+--
+-- Running over objects is not a step but `each`, on analyses. The laws here are
+-- equalities of syntax, so they hold of fills, cutflows and compiled code.
+-- `HEP.Semantics.Step` has the laws that need the meaning.
 module HEP.DSL.Step where
 
-open import Data.Bool.Base using (T)
-open import Data.List.Base using () renaming (_++_ to _++ˡ_)
-open import Data.Maybe.Base using (is-just)
 open import Data.Nat.Base using (ℕ)
-open import Data.Product.Base using (proj₁; proj₂)
-open import Data.String.Base using (String)
 open import Relation.Binary.PropositionalEquality using (_≡_; refl; cong)
 
 open import HEP.DSL.Types
@@ -22,74 +23,152 @@ open import HEP.DSL.Analysis
 private variable
   Γ Δ Θ Λ : Schema
 
+------------------------------------------------------------------------
+-- Steps
+------------------------------------------------------------------------
+
 -- A step is a sequence of generators, so composition is associative on the
 -- nose.
 data Step : Schema → Schema → Set where
   idˢ   : Step Γ Γ
   -- A silent cut.
   keep  : Expr Γ bool → Step Γ Δ → Step Γ Δ
-  -- A row in the cutflow. It selects nothing by itself.
-  count : Expr Γ bool → Step Γ Δ → Step Γ Δ
-  -- A scale factor in slot `k`.
+  -- A scale factor in slot `s`.
   weigh : ℕ → Expr Γ num → Step Γ Δ → Step Γ Δ
-  -- Once per object of a collection, with values computed once per event.
-  enter : ∀ {fs vs} → Ref Γ (objs fs) → Exprs Γ vs
-        → Step (inner fs (vars vs ++ˡ Γ)) Δ → Step Γ Δ
 
 infixr 5 _⨾_
 
 _⨾_ : Step Γ Δ → Step Δ Θ → Step Γ Θ
-idˢ          ⨾ l = l
-keep c k     ⨾ l = keep c (k ⨾ l)
-count c k    ⨾ l = count c (k ⨾ l)
-weigh s w k  ⨾ l = weigh s w (k ⨾ l)
-enter c es k ⨾ l = enter c es (k ⨾ l)
+idˢ         ⨾ l = l
+keep c k    ⨾ l = keep c (k ⨾ l)
+weigh s w k ⨾ l = weigh s w (k ⨾ l)
 
--- The single generators, to compose with `⨾`.
-select : Expr Γ bool → Step Γ Γ
-select c = keep c idˢ
+-- The single generators, to compose with `⨾`: `where` and `weigh` of
+-- `docs/Categories.md` §3.
+whereˢ : Expr Γ bool → Step Γ Γ
+whereˢ c = keep c idˢ
 
--- A cut that is counted: the step form of `when`.
-cut : Expr Γ bool → Step Γ Γ
-cut c = count c (keep c idˢ)
-
-scaleBy : ℕ → Expr Γ num → Step Γ Γ
-scaleBy s w = weigh s w idˢ
-
-forObjects : (name : String) {p : T (is-just (findColl name Γ))}
-           → Step Γ (inner (proj₁ (fromIsJust (findColl name Γ) p)) Γ)
-forObjects {Γ} name {p} = enter (proj₂ (fromIsJust (findColl name Γ) p)) done idˢ
+weighˢ : ℕ → Expr Γ num → Step Γ Γ
+weighˢ s w = weigh s w idˢ
 
 -- The analysis after a step: each generator acts by its own constructor.
 via : Step Γ Δ → Analysis Δ → Analysis Γ
-via idˢ          a = a
+via idˢ         a = a
 via (keep c k)    a = guard c (via k a)
-via (count c k)   a = tally c ∥ via k a
 via (weigh s w k) a = withSF s w (via k a)
-via (enter c es k) a = each c es (via k a)
 
-------------------------------------------------------------------------
--- Laws that hold of the syntax, so of fills, cutflows and compiled code
-------------------------------------------------------------------------
+⨾-identityˡ : (k : Step Γ Δ) → idˢ ⨾ k ≡ k
+⨾-identityˡ k = refl
 
 ⨾-identityʳ : (k : Step Γ Δ) → k ⨾ idˢ ≡ k
-⨾-identityʳ idˢ            = refl
-⨾-identityʳ (keep c k)     = cong (keep c) (⨾-identityʳ k)
-⨾-identityʳ (count c k)    = cong (count c) (⨾-identityʳ k)
-⨾-identityʳ (weigh s w k)  = cong (weigh s w) (⨾-identityʳ k)
-⨾-identityʳ (enter c es k) = cong (enter c es) (⨾-identityʳ k)
+⨾-identityʳ idˢ           = refl
+⨾-identityʳ (keep c k)    = cong (keep c) (⨾-identityʳ k)
+⨾-identityʳ (weigh s w k) = cong (weigh s w) (⨾-identityʳ k)
 
 ⨾-assoc : (k : Step Γ Δ) (l : Step Δ Θ) (m : Step Θ Λ) → (k ⨾ l) ⨾ m ≡ k ⨾ (l ⨾ m)
-⨾-assoc idˢ            l m = refl
-⨾-assoc (keep c k)     l m = cong (keep c) (⨾-assoc k l m)
-⨾-assoc (count c k)    l m = cong (count c) (⨾-assoc k l m)
-⨾-assoc (weigh s w k)  l m = cong (weigh s w) (⨾-assoc k l m)
-⨾-assoc (enter c es k) l m = cong (enter c es) (⨾-assoc k l m)
+⨾-assoc idˢ           l m = refl
+⨾-assoc (keep c k)    l m = cong (keep c) (⨾-assoc k l m)
+⨾-assoc (weigh s w k) l m = cong (weigh s w) (⨾-assoc k l m)
 
 -- `via` is a (contravariant) action of steps on analyses.
+via-id : (a : Analysis Γ) → via idˢ a ≡ a
+via-id a = refl
+
 via-⨾ : (k : Step Γ Δ) (l : Step Δ Θ) (a : Analysis Θ) → via (k ⨾ l) a ≡ via k (via l a)
-via-⨾ idˢ            l a = refl
-via-⨾ (keep c k)     l a = cong (guard c) (via-⨾ k l a)
-via-⨾ (count c k)    l a = cong (tally c ∥_) (via-⨾ k l a)
-via-⨾ (weigh s w k)  l a = cong (withSF s w) (via-⨾ k l a)
-via-⨾ (enter c es k) l a = cong (each c es) (via-⨾ k l a)
+via-⨾ idˢ           l a = refl
+via-⨾ (keep c k)    l a = cong (guard c) (via-⨾ k l a)
+via-⨾ (weigh s w k) l a = cong (withSF s w) (via-⨾ k l a)
+
+------------------------------------------------------------------------
+-- Counted steps
+------------------------------------------------------------------------
+
+-- A sequence of generators, the plain ones and `countᶜ`.
+data Counted : Schema → Schema → Set where
+  idᶜ    : Counted Γ Γ
+  keepᶜ  : Expr Γ bool → Counted Γ Δ → Counted Γ Δ
+  weighᶜ : ℕ → Expr Γ num → Counted Γ Δ → Counted Γ Δ
+  -- A row in the cutflow. It selects nothing by itself.
+  countᶜ : Expr Γ bool → Counted Γ Δ → Counted Γ Δ
+
+infixr 5 _⨾ᶜ_
+
+_⨾ᶜ_ : Counted Γ Δ → Counted Δ Θ → Counted Γ Θ
+idᶜ          ⨾ᶜ l = l
+keepᶜ c k    ⨾ᶜ l = keepᶜ c (k ⨾ᶜ l)
+weighᶜ s w k ⨾ᶜ l = weighᶜ s w (k ⨾ᶜ l)
+countᶜ c k   ⨾ᶜ l = countᶜ c (k ⨾ᶜ l)
+
+-- A step, as a counted step that records nothing.
+plain : Step Γ Δ → Counted Γ Δ
+plain idˢ           = idᶜ
+plain (keep c k)    = keepᶜ c (plain k)
+plain (weigh s w k) = weighᶜ s w (plain k)
+
+-- One cutflow row.
+count : Expr Γ bool → Counted Γ Γ
+count c = countᶜ c idᶜ
+
+-- A cut that is counted: the step form of `when`.
+cut : Expr Γ bool → Counted Γ Γ
+cut c = countᶜ c (keepᶜ c idᶜ)
+
+applyᶜ : Counted Γ Δ → Analysis Δ → Analysis Γ
+applyᶜ idᶜ            a = a
+applyᶜ (keepᶜ c k)    a = guard c (applyᶜ k a)
+applyᶜ (weighᶜ s w k) a = withSF s w (applyᶜ k a)
+applyᶜ (countᶜ c k)   a = tally c ∥ applyᶜ k a
+
+⨾ᶜ-identityˡ : (k : Counted Γ Δ) → idᶜ ⨾ᶜ k ≡ k
+⨾ᶜ-identityˡ k = refl
+
+⨾ᶜ-identityʳ : (k : Counted Γ Δ) → k ⨾ᶜ idᶜ ≡ k
+⨾ᶜ-identityʳ idᶜ            = refl
+⨾ᶜ-identityʳ (keepᶜ c k)    = cong (keepᶜ c) (⨾ᶜ-identityʳ k)
+⨾ᶜ-identityʳ (weighᶜ s w k) = cong (weighᶜ s w) (⨾ᶜ-identityʳ k)
+⨾ᶜ-identityʳ (countᶜ c k)   = cong (countᶜ c) (⨾ᶜ-identityʳ k)
+
+⨾ᶜ-assoc : (k : Counted Γ Δ) (l : Counted Δ Θ) (m : Counted Θ Λ)
+         → (k ⨾ᶜ l) ⨾ᶜ m ≡ k ⨾ᶜ (l ⨾ᶜ m)
+⨾ᶜ-assoc idᶜ            l m = refl
+⨾ᶜ-assoc (keepᶜ c k)    l m = cong (keepᶜ c) (⨾ᶜ-assoc k l m)
+⨾ᶜ-assoc (weighᶜ s w k) l m = cong (weighᶜ s w) (⨾ᶜ-assoc k l m)
+⨾ᶜ-assoc (countᶜ c k)   l m = cong (countᶜ c) (⨾ᶜ-assoc k l m)
+
+applyᶜ-id : (a : Analysis Γ) → applyᶜ idᶜ a ≡ a
+applyᶜ-id a = refl
+
+applyᶜ-⨾ : (k : Counted Γ Δ) (l : Counted Δ Θ) (a : Analysis Θ)
+         → applyᶜ (k ⨾ᶜ l) a ≡ applyᶜ k (applyᶜ l a)
+applyᶜ-⨾ idᶜ            l a = refl
+applyᶜ-⨾ (keepᶜ c k)    l a = cong (guard c) (applyᶜ-⨾ k l a)
+applyᶜ-⨾ (weighᶜ s w k) l a = cong (withSF s w) (applyᶜ-⨾ k l a)
+applyᶜ-⨾ (countᶜ c k)   l a = cong (tally c ∥_) (applyᶜ-⨾ k l a)
+
+-- `plain` respects composition and application.
+plain-⨾ : (k : Step Γ Δ) (l : Step Δ Θ) → plain (k ⨾ l) ≡ plain k ⨾ᶜ plain l
+plain-⨾ idˢ           l = refl
+plain-⨾ (keep c k)    l = cong (keepᶜ c) (plain-⨾ k l)
+plain-⨾ (weigh s w k) l = cong (weighᶜ s w) (plain-⨾ k l)
+
+applyᶜ-plain : (k : Step Γ Δ) (a : Analysis Δ) → applyᶜ (plain k) a ≡ via k a
+applyᶜ-plain idˢ           a = refl
+applyᶜ-plain (keep c k)    a = cong (guard c) (applyᶜ-plain k a)
+applyᶜ-plain (weigh s w k) a = cong (withSF s w) (applyᶜ-plain k a)
+
+------------------------------------------------------------------------
+-- The constructors and combinators of `Analysis`, as steps
+------------------------------------------------------------------------
+
+guard-via : (c : Expr Γ bool) (a : Analysis Γ) → guard c a ≡ via (whereˢ c) a
+guard-via c a = refl
+
+withSF-via : ∀ s (w : Expr Γ num) a → withSF s w a ≡ via (weighˢ s w) a
+withSF-via s w a = refl
+
+when-apply : (c : Expr Γ bool) (a : Analysis Γ) → when c a ≡ applyᶜ (cut c) a
+when-apply c a = refl
+
+branch-apply : (c : Expr Γ bool) (t f : Analysis Γ)
+             → branch c t f ≡ applyᶜ (count c) (via (whereˢ c) t ∥ via (whereˢ (notB c)) f)
+branch-apply c t f = refl

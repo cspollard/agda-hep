@@ -79,7 +79,7 @@ A stream of events is evaluated event by event. `evalStream-++` says splitting t
 
 `observe f` sums `f` over fills, so every such sum, over every histogram in every variation, is covered, including the `Σw` and `Σwx` that kernels compute. `Σy²` per event is not a sum over fills; `≋-bin` covers it, since `≋` permutes the fills of each event separately. The list `vs` is a parameter because two equivalent analyses need not mention the same variations (removing dead code can drop one); compare them under the original's. Every constructor respects `≋` (`∥-cong`, `when-cong`, …), so a law may be applied anywhere inside an analysis.
 
-**Not preserved:** cutflows (fusing or sharing cuts changes which entries are recorded), and the order of histogram slots in a `Plan` (compare compiled outputs by name).
+**Not preserved:** cutflows (fusing or sharing cuts changes which entries are recorded; `≋ᶠ` in [`HEP.Semantics.Cutflow`](../src/HEP/Semantics/Cutflow.agda) is equality of cutflows, row by row), and the order of histogram slots in a `Plan` (compare compiled outputs by name).
 
 ## 3. Laws
 
@@ -91,7 +91,7 @@ A stream of events is evaluated event by event. `evalStream-++` says splitting t
 | Scale factors | `withSF-∥`, `withSF-when`, `withSF-comm` |
 | Variations | `when-varied-same`, `withSF-varied-same`, `evalExpr-nominal` |
 
-All except `∥-comm` preserve even the order of fills.
+All except `∥-comm` preserve even the order of fills. The laws of steps (`via`) are in [`HEP.Semantics.Step`](../src/HEP/Semantics/Step.agda) and listed in [`Categories.md`](Categories.md) §7.
 
 ## 4. Proof-carrying rewrites
 
