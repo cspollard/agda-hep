@@ -247,32 +247,32 @@ private
   split : ∀ h xs ys → fillsAt h (xs ++ ys) ≡ fillsAt h xs ++ fillsAt h ys
   split h = filter-++ (λ f → T? (sameHist (histPath f) h))
 
-  -- Something that does not fill `h` produces no fills of `h`, anywhere.
-  none : ∀ h (a : Analysis Γ) ctx → fills h (ctxPath ctx) a ≡ false
-       → fillsAt h (⟦ a ⟧ ctx) ≡ []
-  none h empty ctx _ = refl
-  none h (a ∥ b) ctx p =
-    trans (split h (⟦ a ⟧ ctx) (⟦ b ⟧ ctx))
-      (cong₂ _++_ (none h a ctx (∨-false (fills h (ctxPath ctx) a) p))
-                  (none h b ctx (∨-falseʳ (fills h (ctxPath ctx) a) p)))
-  none h (channel s a) ctx p = none h a _ p
-  none h (guard c a) ctx p with evalIn ctx c
-  ... | true  = none h a ctx p
-  ... | false = refl
-  none h (tally c) ctx p = refl
-  none h (withSF k w a) ctx p = none h a _ p
-  none h (hist1D n x e) ctx p rewrite p = refl
-  none h (each {fs} c es a) ctx p = over (lookupRow (ctxRow ctx) c)
-    where
-      at : ORow fs → EvalCtx (inner fs _)
-      at o = mkCtx (innerRow {fs} o (bindRow (evalExprs (ctxVar ctx) (ctxRow ctx) es)
-                                             (ctxRow ctx)))
-                   (ctxPath ctx) (ctxWeight ctx) (ctxVar ctx)
+-- Something that does not fill `h` produces no fills of `h`, anywhere.
+unfilled : ∀ h (a : Analysis Γ) ctx → fills h (ctxPath ctx) a ≡ false
+         → fillsAt h (⟦ a ⟧ ctx) ≡ []
+unfilled h empty ctx _ = refl
+unfilled h (a ∥ b) ctx p =
+  trans (split h (⟦ a ⟧ ctx) (⟦ b ⟧ ctx))
+    (cong₂ _++_ (unfilled h a ctx (∨-false (fills h (ctxPath ctx) a) p))
+                (unfilled h b ctx (∨-falseʳ (fills h (ctxPath ctx) a) p)))
+unfilled h (channel s a) ctx p = unfilled h a _ p
+unfilled h (guard c a) ctx p with evalIn ctx c
+... | true  = unfilled h a ctx p
+... | false = refl
+unfilled h (tally c) ctx p = refl
+unfilled h (withSF k w a) ctx p = unfilled h a _ p
+unfilled h (hist1D n x e) ctx p rewrite p = refl
+unfilled h (each {fs} c es a) ctx p = over (lookupRow (ctxRow ctx) c)
+  where
+    at : ORow fs → EvalCtx (inner fs _)
+    at o = mkCtx (innerRow {fs} o (bindRow (evalExprs (ctxVar ctx) (ctxRow ctx) es)
+                                           (ctxRow ctx)))
+                 (ctxPath ctx) (ctxWeight ctx) (ctxVar ctx)
 
-      over : ∀ os → fillsAt h (concatMap (λ o → ⟦ a ⟧ (at o)) os) ≡ []
-      over []       = refl
-      over (o ∷ os) =
-        trans (split h (⟦ a ⟧ (at o)) _) (cong₂ _++_ (none h a (at o) p) (over os))
+    over : ∀ os → fillsAt h (concatMap (λ o → ⟦ a ⟧ (at o)) os) ≡ []
+    over []       = refl
+    over (o ∷ os) =
+      trans (split h (⟦ a ⟧ (at o)) _) (cong₂ _++_ (unfilled h a (at o) p) (over os))
 
 -- A histogram is filled by its slice alone, in every universe.
 fills-slice : ∀ h (a : Analysis Γ) ctx
@@ -283,20 +283,20 @@ fills-slice h (a ∥ b) ctx =
         (cong₂ _++_ (fills-slice h a ctx) (fills-slice h b ctx))
 fills-slice h (channel s a) ctx = fills-slice h a _
 fills-slice h (guard c a) ctx with fills h (ctxPath ctx) a in eq
-... | false = none h (guard c a) ctx eq
+... | false = unfilled h (guard c a) ctx eq
 ... | true with evalIn ctx c
 ...   | true  = fills-slice h a ctx
 ...   | false = refl
 fills-slice h (tally c) ctx = refl
 fills-slice h (withSF k w a) ctx with fills h (ctxPath ctx) a in eq
-... | false = none h (withSF k w a) ctx eq
+... | false = unfilled h (withSF k w a) ctx eq
 ... | true  = fills-slice h a _
 fills-slice h (hist1D n x e) ctx with sameHist (joinPath (ctxPath ctx) n) h
 ... | true  = refl
 ... | false = refl
 
 fills-slice h (each {fs} c es a) ctx with fills h (ctxPath ctx) a in eq
-... | false = none h (each c es a) ctx eq
+... | false = unfilled h (each c es a) ctx eq
 ... | true  = over (lookupRow (ctxRow ctx) c)
   where
     at : ORow fs → EvalCtx (inner fs _)

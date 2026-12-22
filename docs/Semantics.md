@@ -52,7 +52,15 @@ The tests are sufficient, not necessary: a `v`-dependent expression whose value 
 
 ### The core
 
-`HEP.Core.Elaborate` turns an `Analysis` into guarded, weighted emissions into reducers (`HEP.Core.Program`), which is what kernels are lowered from. `HEP.Semantics.Core` proves that its histogram emissions are the evaluator's fills (`core-fills`), that row `k` of its cutflow is line `k` of `HEP.Backend.Cutflow` (`core-rows`), that every output merges across chunks and ignores event order (`stream-++`, `stream-↭`), and that `a ≋ b` gives equal bins (`≋-core`).
+`HEP.Core.Elaborate` turns an `Analysis` into guarded, weighted emissions into reducers (`HEP.Core.Program`), which is what kernels are lowered from. `HEP.Semantics.Core` proves that its histogram emissions are the evaluator's fills (`core-fills`), that row `k` of its cutflow is line `k` of `HEP.Backend.Cutflow` (`core-rows`), that every output merges across chunks and ignores event order (`stream-++`, `stream-↭`), and that `a ≋ b` gives equal sums over fills (`≋-core`).
+
+### Histogram bins
+
+A bin holds `(Σy, Σy², Σwx)`, where `y` is the total weight **one event** puts in it and one input row is one event. That is `binState` (`HEP.Core.Program`): reduce one event's emissions to the bin, replace its `Σw²` by `y²`, then add over events. It is over a list of events' emissions, since a flat list no longer says where an event ends. `histState`, over the flat list, sums `w²` over fills; it is what kernels compute. Covariances between bins are defined (`HEP.Semantics.Counters`: `Σ y_b y_b′` over events), but no output keeps them.
+
+`HEP.Semantics.PerEvent` proves that the two agree in `Σy` and `Σwx` (`binState-sumw`, `binState-sumwx`), and in `Σy²` where no event fills the bin twice (`binState-checked`). The static check for that, `HEP.Backend.FillsOnce`, is sound and conservative. It also proves that `binState` adds over chunks and ignores event order (`bin-stream-++`, `bin-stream-↭`), is multiplied by `(v, v², v)` when every event weight is multiplied by `v` (`binState-reweight`), is equal for `a ≋ b` (`≋-bin`) and is nominal under a variation that does not reach the histogram (`bin-unreached`).
+
+`HEP.Semantics.Counters` reads a histogram as a family of counters with covariances ([`Categories.md`](Categories.md) §2.5). Where the check passes, every covariance between two bins of a histogram is zero, for every sample (`checked-uncorrelated`), so the `Σy²` per bin are enough to merge bins.
 
 ### Cutflows
 
@@ -69,7 +77,7 @@ A stream of events is evaluated event by event. `evalStream-++` says splitting t
           → observe f (evalStreamUnder vs a es) ≡ observe f (evalStreamUnder vs b es)
 ```
 
-`observe f` sums `f` over fills, so every moment of every bin of every histogram, in every variation, is covered. The list `vs` is a parameter because two equivalent analyses need not mention the same variations (removing dead code can drop one); compare them under the original's. Every constructor respects `≋` (`∥-cong`, `when-cong`, …), so a law may be applied anywhere inside an analysis.
+`observe f` sums `f` over fills, so every such sum, over every histogram in every variation, is covered, including what the kernels compute. `Σy²` per event is not a sum over fills; `≋-bin` covers it, since `≋` permutes the fills of each event separately. The list `vs` is a parameter because two equivalent analyses need not mention the same variations (removing dead code can drop one); compare them under the original's. Every constructor respects `≋` (`∥-cong`, `when-cong`, …), so a law may be applied anywhere inside an analysis.
 
 **Not preserved:** cutflows (fusing or sharing cuts changes which entries are recorded), and the order of histogram slots in a `Plan` (compare compiled outputs by name).
 

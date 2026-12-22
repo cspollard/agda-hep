@@ -6,6 +6,9 @@
 -- over many events is the reduction of all the items (`HEP.Core.Reducer`), so
 -- nothing about chunking or ordering depends on the program. `Analysis` is the
 -- language users write; `HEP.Core.Elaborate` translates it into this one.
+--
+-- A histogram bin keeps the events apart: it is `binState`, which ends each
+-- event before adding. `histState`, the plain reduction, is what kernels do.
 module HEP.Core.Program where
 
 open import Data.Bool.Base using (Bool; true; false; _∧_; if_then_else_)
@@ -25,7 +28,7 @@ open import HEP.DSL.Analysis using (Expr; Exprs)
 open import HEP.DSL.Dependence using (sameHist)
 open import HEP.DSL.Variations using (Universe)
 open import HEP.Backend.Eval using (evalExpr; evalExprs; binOf)
-open import HEP.Category.Fold using (BinMoments; mkMoments)
+open import HEP.Category.Fold using (BinMoments; mkMoments; sumw; sumwx)
 open import HEP.Core.Reducer
 
 -- The kinds of output. Each is a reducer, plus how one item enters it: the
@@ -163,8 +166,30 @@ pickCut : ℕ → Emission → Counts
 pickCut k (emission counts j _ x)  = if j ≡ᵇ k then x else Reducer.ε countsR
 pickCut k (emission moments _ _ _) = Reducer.ε countsR
 
+-- The sum over fills: `(Σw, Σw², Σwx)` with one term for each emission. This is
+-- what the kernels compute. Its `Σw` and `Σwx` are those of the bin; its `Σw²`
+-- is the bin's only if no event fills the bin twice (`HEP.Semantics.PerEvent`).
 histState : String → ℕ → List Emission → BinMoments ℚ
 histState h b = Moments.reduce (pickHist h b)
+
+------------------------------------------------------------------------
+-- Ending an event
+------------------------------------------------------------------------
+
+-- The emissions of each event apart. `runStream` is their concatenation.
+runEvents : Universe → Program Γ → List (Event Γ) → List (List Emission)
+runEvents u p = map (λ e → run u (row e) (weight e) p)
+
+-- What is kept of one event's total in a bin, `y`: `(y, y², Σwx)`. The fills'
+-- own squares are discarded.
+endBin : BinMoments ℚ → BinMoments ℚ
+endBin y = mkMoments (sumw y) (sumw y * sumw y) (sumwx y)
+
+-- THE meaning of a histogram bin: add up what one event puts in it, end the
+-- event, then add over events. It takes events apart, since a flat list of
+-- emissions no longer says where one ends.
+binState : String → ℕ → List (List Emission) → BinMoments ℚ
+binState h b = Moments.reduce (λ es → endBin (histState h b es))
 
 cutState : ℕ → List Emission → Counts
 cutState k = Cuts.reduce (pickCut k)

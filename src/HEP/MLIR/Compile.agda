@@ -13,6 +13,7 @@ open import Data.Bool.Base using (if_then_else_)
 
 open import HEP.DSL.Analysis using (Analysis)
 open import HEP.Backend.Check
+open import HEP.Backend.FillsOnce using (refilled)
 open import HEP.MLIR.LowerAnalysis using (emitAnalysisKernelMLIR; emitBatchKernelMLIR; emitFinalize)
 
 kernelNameProblems : String → List Problem
@@ -29,6 +30,13 @@ private
 
 problems : ∀ {Γ} → Maybe ℕ → String → Analysis Γ → List Problem
 problems b name a = kernelNameProblems name ++ batchProblems b ++ check a
+
+-- The histograms whose `Σw²` the kernel sums per fill where a bin means `Σy²`
+-- per event (`HEP.Semantics.PerEvent`), because one event may fill them twice.
+-- For positive weights the kernel's number is then too small. Not a `Problem`:
+-- yields and `Σwx` are right, and the MLIR is emitted.
+perFillSumw2 : ∀ {Γ} → Analysis Γ → List String
+perFillSumw2 = refilled
 
 -- `compile b name a` is `@name_scalar`, `@name_finalize` and, for `b = just B`,
 -- `@name_batch` with `B` events to a chunk.

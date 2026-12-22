@@ -8,6 +8,7 @@ import HEP.Backend.Check
 import HEP.Backend.CheckProofs
 import HEP.Backend.Cutflow
 import HEP.Backend.Eval
+import HEP.Backend.FillsOnce
 import HEP.Backend.Plan
 import HEP.Backend.PlanProofs
 import HEP.Backend.Static
@@ -42,6 +43,7 @@ import HEP.MLIR.Compile
 import HEP.MLIR.CompileProofs
 import HEP.MLIR.Correct
 import HEP.MLIR.Kernel
+import HEP.MLIR.KernelEvents
 import HEP.MLIR.LowerAnalysis
 import HEP.MLIR.LowerStats
 import HEP.MLIR.Model
@@ -58,9 +60,11 @@ import HEP.Semantics
 import HEP.Semantics.Bridge
 import HEP.Semantics.Bridge.Instances
 import HEP.Semantics.Core
+import HEP.Semantics.Counters
 import HEP.Semantics.Dependence
 import HEP.Semantics.Fold
 import HEP.Semantics.Laws
+import HEP.Semantics.PerEvent
 import HEP.Semantics.Step
 import HEP.Stats.Model
 import HEP.Transform.Optimize

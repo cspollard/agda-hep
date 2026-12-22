@@ -127,6 +127,8 @@ private
 
 ------------------------------------------------------------------------
 -- The reference histogram, laid out like the kernel's tensor
+-- `Σw²` is summed per fill, as the kernel does; a bin's meaning is per event
+-- (`HEP.Semantics.PerEvent`), which this test does not compare against.
 ------------------------------------------------------------------------
 
 private

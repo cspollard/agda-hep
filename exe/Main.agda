@@ -13,7 +13,7 @@ open import Data.Sum.Base using (_⊎_; inj₁; inj₂)
 
 open import HEP hiding (_>>=_; _>>_)
 open import HEP.Backend.Check using (Problem; showProblem)
-open import HEP.MLIR.Compile using (compile)
+open import HEP.MLIR.Compile using (compile; perFillSumw2)
 
 private
   showHists : List (String × Axis) → String
@@ -30,6 +30,11 @@ private
   showDeps : List (String × List ℕ) → String
   showDeps []             = ""
   showDeps ((h , vs) ∷ xs) = "  - " ++ h ++ ": [" ++ showNats vs ++ "]\n" ++ showDeps xs
+
+  showStrings : List String → String
+  showStrings []       = "none"
+  showStrings (x ∷ []) = x
+  showStrings (x ∷ xs) = x ++ ", " ++ showStrings xs
 
   showBool : Bool → String
   showBool true  = "true"
@@ -50,6 +55,8 @@ main = run do
   putStrLn ("Variations reaching the cutflow: [" ++ showNats (cutVariations demoAnalysis) ++ "]")
   putStrLn ("Cutflow rows:\n" ++ unlines (List.map (λ c → "  " ++ proj₁ c ++ " " ++ proj₂ c) (cutSites "" demoAnalysis)))
   putStrLn ("Duplicate SF detected: " ++ showBool (hasDuplicateSF rep))
+  putStrLn ("Histograms whose Σw² the kernel sums per fill: "
+              ++ showStrings (perFillSumw2 demoAnalysis))
   putStrLn ""
   putStrLn "=== Analysis ==="
   putStrLn (showAnalysis demoAnalysis)

@@ -4,7 +4,7 @@ An Agda DSL for HEP analyses with proofs, compiled through MLIR. **The goal is a
 
 ## State
 
-Phases A–C, systematic variations (`varied`) and cutflows (Agda and kernels) are done, as are steps D0 to D3 of Phase D (collection columns with a general `fold`, per-object programs with `forEach`, ragged arrays in kernels): `Analysis` elaborates into a reducer core (`HEP.Core`), which the kernels are lowered from, and `HEP.MLIR.Kernel` proves the lowering against a model of the operations. Compilation is checked (`HEP.MLIR.Compile.compile`, which refuses flagged analyses). Next is the step calculus (`Step`, `⨾`, `via`), then arrows between schemas, collections as values and typed results, before the host interface: the order is in [`docs/roadmap.md`](docs/roadmap.md), "Next steps". A fresh checkout needs `git submodule update --init`.
+Phases A–C, systematic variations (`varied`) and cutflows (Agda and kernels) are done, as are steps D0 to D3 of Phase D (collection columns with a general `fold`, per-object programs with `forEach`, ragged arrays in kernels): `Analysis` elaborates into a reducer core (`HEP.Core`), which the kernels are lowered from, and `HEP.MLIR.Kernel` proves the lowering against a model of the operations. Compilation is checked (`HEP.MLIR.Compile.compile`, which refuses flagged analyses). A histogram bin means `Σy²` per event (`binState`); kernels still square per fill, which is wrong for the histograms `perFillSumw2` lists. Next is ending events in the kernels, then the step calculus (`Step`, `⨾`, `via`), then arrows between schemas, collections as values and typed results, before the host interface: the order is in [`docs/roadmap.md`](docs/roadmap.md), "Next steps". A fresh checkout needs `git submodule update --init`.
 
 ## Commands
 
@@ -20,7 +20,7 @@ make rt-test             # compile kernels with LLVM/MLIR 23 and compare with Ev
 
 - `--without-K --safe` everywhere except the executables. Core directories do not import submodules or `HEP.MLIR` (`make layout`).
 - Do not edit `deps/*`: they are separate repositories.
-- `HEP.Backend.Eval` is the specification. A change to meaning starts there, then the laws, then the core (`HEP.Core`, with `HEP.Semantics.Core`), then the lowering, then `rt-test`.
+- `HEP.Backend.Eval` is the specification of fills and cutflows, and `binState` (`HEP.Core.Program`) of what a histogram bin holds. A change to meaning starts there, then the laws, then the core (`HEP.Core`, with `HEP.Semantics.Core`), then the lowering, then `rt-test`.
 - Say what is proved and what is only tested.
 - A new construct is a pure map, a step or an observation (`docs/Categories.md` §3), and comes with its meaning and its laws. Weights multiply and are never merged by addition (`Σw²`).
 - New test modules are `test/*Tests.agda`; `make check` picks them up. `HEP.Everything` is generated, do not edit it.

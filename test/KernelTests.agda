@@ -22,6 +22,7 @@ open import HEP.Core.Ragged using (objectAt; offset; nthOr; nthOr-map; slice-fla
 open import HEP.Examples.Jets
 open import HEP.MLIR.Correct using (Stores)
 open import HEP.MLIR.Kernel
+open import HEP.MLIR.KernelEvents
 
 private
 
@@ -77,6 +78,9 @@ private
 -- zeroed buffers.
 demo-hist = kernel-hist env stores (batch 8) demoAnalysis nonempty
 demo-cut  = kernel-cut env stores (batch 8) demoAnalysis nonempty
+-- And against the meaning of a bin, which ends each event.
+demo-bin  = kernel-bin env stores (batch 8) demoAnalysis nonempty
+demo-linear = kernel-bin-linear env stores (batch 8) demoAnalysis nonempty
 
 ------------------------------------------------------------------------
 -- Collections: any list of jet events, flattened into ragged arrays

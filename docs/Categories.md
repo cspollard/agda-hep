@@ -159,6 +159,21 @@ So squares are taken per event. This is a matter of correctness and not a conven
 
 Per-bin variances alone cannot be merged, unless no event contributes to both bins. So the operations a result offers depend on what was kept. Adding independent samples (`hadd`) is always allowed.
 
+**A histogram is a family of counters.** A *counter* is a histogram path and a bin. With `y_b(e)` the total weight event `e` puts in bin `b`, a histogram means
+
+```
+N_b  = Σ_e y_b(e)               the counts
+C_bb′ = Σ_e y_b(e) · y_b′(e)     their covariances, one term per event
+```
+
+The diagonal of `C` is the `Σy²` of the bins. A histogram is **uncorrelated** in an analysis if `C_bb′ = 0` for every sample and any `b ≠ b′`. It is a property of the analysis and not of a filled result: with weights of mixed sign, an entry can cancel in one sample by accident. It holds exactly when no event puts a non-zero total in two bins (`uncorrelated⇔oneBin`). The static check of law 10 implies it (`checked-uncorrelated`).
+
+Then merging bins needs only the diagonal: the variance of the merged bin is the sum of the bins' `Σy²` (`uncorrelated-merged`). So keeping `(Σy, Σy², Σwx)` per bin loses nothing. Otherwise the merged variance is the sum of the whole block of `C` (`merged-bins-cov`).
+
+Zero covariance is not law 10. Two fills of one event in the **same** bin leave `C` diagonal, and squaring per fill is still wrong (too small, for positive weights). The check rules out both, because it allows one fill of a histogram per event.
+
+`C` is **statistical** covariance only. Systematic variations move bins together whatever `C` says. Two histograms filled from the same events are correlated in general, though each may be uncorrelated. `C` estimates the covariances for a Poisson number of events. For a sample of fixed size the counts of different bins are weakly anticorrelated.
+
 **Weights after the run.** A cross section can be applied to the result when `R` has an action with `end (w · y) = w · end y`: `(w, w²)` for the second moments.
 
 ### 2.6 Counted steps
@@ -229,7 +244,7 @@ Rewrites and compilation may use these. `=` means equality of effects in `N`: fo
 
 ## 6. Where the current code differs
 
-- **Fills are squared one at a time.** `HEP.Core.Program` gives each emission `(w, w²)` and adds them, so an analysis with `each`, or with one histogram filled from several places, gets wrong uncertainties (§2.5). Yields are right. This is now a theorem about the core (`sumw2-perFill`), and the two agree when each event fills the bin at most once (`variance-one-fill`). The kernel theorem holds, but for the per-fill specification.
+- **The kernels square fills one at a time.** The specification of a bin is now per event (`binState`, §2.5), and the evaluator's fills and `histState` are unchanged. `HEP.Core.Program` still gives each emission `(w, w²)` and the kernels add those, so where one event can fill a histogram twice (`each`, or one path filled from several places) their `Σw²` is not the bin's; for positive weights it is too small. `HEP.Backend.FillsOnce` finds those histograms, `perFillSumw2` lists them for an analysis, and on the others the kernel is proved right (`kernel-bin`). `Σw` and `Σwx` are right everywhere (`kernel-bin-linear`).
 - **The effect is fixed.** Weights and variations are built in, and data is simulation with weight 1. `DataKind` exists but restricts nothing.
 - **`Step` contains `count`**, which its meaning `stepM` ignores. By §2.6 it belongs in counted steps.
 - **`Step` contains `enter`**, so a step can have many results. By §2.3 that is `each`, which belongs to folds.
@@ -261,13 +276,40 @@ Rewrites and compilation may use these. `=` means equality of effects in `N`: fo
 | A step without `enter` is a counted step: `via` is `apply`, `⨾` is counted composition, and `count` only records | `meaning-via`, `meaning-⨾`, `count-record`, `count-step` |
 | `Σw²` in the core is per fill, and equals `Σy²` per event if each event fills the bin at most once | `sumw2-perFill`, `variance-one-fill` |
 
-`test/BridgeTests.agda` runs it on the example analyses, and has an event with two jets in one bin: `Σy² = 4`, and the core gives 2. For an empty stream today's cutflow has no rows, so `cut-cutflowStream` is about streams with at least one event. The translation ignores scale-factor slots and takes the list of variations from the syntax; both are grades (§5).
+**The specification of a bin**, `binState` (`HEP.Core.Program`), ends each event and then adds.
 
-**In self-contained test modules**, for simplified settings rather than the DSL: `PhysObjTests` (weights only, `P X = K × (1 + X)`), `EventTests` (folds and the end of an event) and `CovarianceTests`.
+| Claim | Name |
+|---|---|
+| `Σy` and `Σwx` are those of the sum over fills | `binState-sumw`, `binState-sumwx` |
+| `Σy²` is the bridge's `perEvent` | `binState-sumw2` |
+| It adds over chunks and ignores event order; scaling event weights by `v` scales it by `(v, v², v)` | `bin-stream-++`, `bin-stream-↭`, `binState-reweight` |
+| Equivalent analyses give equal bins; a variation that does not reach a histogram leaves it nominal | `≋-bin`, `bin-unreached` |
+| The check `fillsOnceAt` is sound: if it passes, no event puts two fills in a bin, in any universe | `fillsOnceAt-sound` |
+| Then `binState` is the sum over fills, and the finalized kernel buffer holds it | `binState-checked`, `kernel-bin` |
+
+These are in `HEP.Semantics.PerEvent`, the last also in `HEP.MLIR.KernelEvents`. `test/PerEventTests.agda` has the examples. `make rt-test` compares the compiled kernels with the sum over fills, not with `binState`.
+
+**Covariances between counters**, `C` of §2.5, for the DSL.
 
 | Claim | Name |
 |---|---|
 | `Σ yᵢyⱼ` transforms correctly under any two linear maps | `cov-lin` |
+| The diagonal is the `Σy²` of `binState`; `yieldOf` is the bridge's `yield` | `cov-diagonal`, `yield-bridge` |
+| `C` is symmetric, adds over chunks, ignores event order, and scales by `v²` | `cov-sym`, `cov-stream-++`, `cov-stream-↭`, `cov-reweight` |
+| Equivalent analyses have equal `C`; a variation that reaches neither histogram leaves it nominal | `≋-cov`, `cov-unreached` |
+| Uncorrelated, if and only if no event puts a non-zero total in two bins | `uncorrelated⇔oneBin` |
+| If `fillsOnceAt` passes, one fill of the histogram per event, and uncorrelated | `fillsOnceAt-once`, `checked-uncorrelated` |
+| Merged bins: the variance is the block sum of `C`; the sum of `Σy²` if uncorrelated | `merged-bins-cov`, `uncorrelated-merged` |
+| Where the check passes, the finalized kernel buffer determines `C`, and the variance of merged bins | `kernel-cov`, `kernel-merged` |
+
+These are in `HEP.Semantics.Counters`, with `fillsOnceAt-once` in `PerEvent` and the last row in `HEP.MLIR.KernelEvents`. `test/CountersTests.agda` has the examples. That `C` estimates the covariances of the counts is argued, not proved.
+
+`test/BridgeTests.agda` runs it on the example analyses, and has an event with two jets in one bin: `Σy² = 4`, and the core gives 2. For an empty stream today's cutflow has no rows, so `cut-cutflowStream` is about streams with at least one event. The translation ignores scale-factor slots and takes the list of variations from the syntax; both are grades (§5).
+
+**In self-contained test modules**, for simplified settings rather than the DSL: `PhysObjTests` (weights only, `P X = K × (1 + X)`) and `EventTests` (folds and the end of an event).
+
+| Claim | Name |
+|---|---|
 | **For `N X = K × X`, or as named:** `P` is not commutative | `not-commutative` |
 | Steps act on folds, at each variation | `prebind-⨾`, `prebind-at` |
 | Forgetting failures respects composition; independent steps then commute | `α-bind`, `α-comm` |
@@ -290,7 +332,7 @@ Rewrites and compilation may use these. `=` means equality of effects in `N`: fo
 
 **To decide** (the recommendation comes first):
 
-1. **What is kept by default?** `(y, y²)` per bin, with covariance blocks on request. Merging bins of a result without covariances is then refused for variances, or needs a check that no event fills both.
+1. **What is kept by default?** Settled: the diagonal, `(y, y²)` per bin. Merging bins for variances is allowed when the check passes (`uncorrelated-merged`). Otherwise it needs covariances or is refused. No merge operation exists yet, and no output keeps covariances.
 2. **What is an event in the input?** One row. Samples with correlated rows need a group column, or are refused.
 3. **What does `weigh` do on data?** Nothing, by the map from simulation to data. The alternative is to make it a type error, by recording in a step's type which effects it uses.
 
@@ -301,14 +343,14 @@ Rewrites and compilation may use these. `=` means equality of effects in `N`: fo
 6. **Counted `select`.** Cuts on objects are counted too. Give the counted form of `select` and show that it fuses.
 7. **The grade.** Define "slot used once" for `⨾`, `∥`, `select` and `each`, and prove what it guarantees, as `HEP.Backend.CheckProofs` does today. If effects appear in types (item 3), it is the same mechanism.
 8. **Syntax.** `𝔼` with lists, records and options, and a meaning that takes syntactic composition to composition. Composition must bind, never substitute into a fold body.
-9. **When law 10 applies.** A static check that an analysis fills each bin at most once per event, and its soundness. `each` and repeated histogram paths both break it, and exclusive cuts may restore it.
+9. **When law 10 applies.** Done (§7). `HEP.Backend.FillsOnce` asks, per histogram, that no `each` fills it and that any two leaves that do are under syntactically complementary cuts, `c` and `notB c`. It is sound and not complete: it refuses cuts that exclude each other in other ways, and two fills that can never share a bin.
 
 **To find out**, by experiment:
 
-10. **The cost of ending an event in a kernel.** It needs a per-event buffer, or a list of the bins touched, and covariances cost more. Item 9 says which analyses can avoid it.
+10. **The cost of ending an event in a kernel.** The goal is `kernel-bin` without its hypothesis: the finalized buffer holds `binState` for every analysis. It needs a per-event buffer of `y`, or a list of the bins touched, for each event (each lane, when batched), and covariances cost more. Only the histograms of `perFillSumw2` need it, and only for `Σy²`; the others, and `Σw` and `Σwx`, can be added as they are now.
 
 **Raised by the bridge**, to decide:
 
 11. **What identifies a cutflow row?** Today its position, since names can repeat. Recommended: the channel path and a name, with repeats refused or numbered. Then `∥` is commutative for cutflows too, and results can be merged by key.
 
-After that, the order is: change the specification of `Σw²` and its proofs; move `count` and `enter` out of `Step`; then `let`, collections as values and `select`. The schedule in [`roadmap.md`](roadmap.md) predates this and needs revising.
+The specification of `Σw²` and its proofs are changed. Next: end events in the kernels (item 10); move `count` and `enter` out of `Step`; then `let`, collections as values and `select`. These are steps 1b to 4 of [`roadmap.md`](roadmap.md), and merging bins and keeping covariances are in its step 5.
