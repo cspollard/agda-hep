@@ -123,6 +123,8 @@ A stream of events is evaluated event by event. `evalStream-++` says splitting t
 
 All except `∥-comm` preserve even the order of fills. The laws of steps (`via`), which come from the meaning of a step as a map from rows to weighted rows, are in [`HEP.Semantics.Step`](../src/HEP/Semantics/Step.agda) and listed in [`Categories.md`](Categories.md) §7.
 
+**All the laws of sums at once.** `a ≈ᵗ b` (`HEP.Category.FreePresheaf`) is equality by the laws every meaning has: `∥` is a commutative monoid, and every generator keeps `empty` and `∥`. Then in every universe the specification gives the same fills up to order, equal histogram bins, and the same cutflow rows with equal counts ([`HEP.Semantics.Meaning.Equal`](../src/HEP/Semantics/Meaning/Equal.agda)), and `a ≋ b` (`≈ᵗ-≋`). Only the order of the cutflow rows is not kept, and the variations mentioned are not either (`guard c empty` is `empty`), so they are a parameter. Laws about particular generators, such as fusing cuts, are not among these.
+
 ## 4. Proof-carrying rewrites
 
 A `Rewrite a` is a result, a proof `a ≋ result`, and a trace of laws applied.

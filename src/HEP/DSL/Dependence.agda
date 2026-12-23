@@ -16,6 +16,7 @@ module HEP.DSL.Dependence where
 
 open import Data.Bool.Base using (Bool; false; _∨_; if_then_else_)
 open import Data.Bool.ListAction using (any)
+open import Data.Bool.Properties using (∨-commutativeMonoid)
 open import Data.List.Base using (List; []; _∷_; map; fromMaybe)
 open import Data.List.Membership.Propositional using (_∉_)
 open import Data.Nat.Base using (ℕ; _≡ᵇ_)
@@ -34,8 +35,9 @@ open import HEP.DSL.Generators
 open import HEP.DSL.Uses public using (uses; usesAll)
 open import HEP.DSL.Uses using (unionℕ-∈ˡ; unionℕ-∈ʳ)
 open import HEP.DSL.Variations using (variations)
+import HEP.DSL.PathFold
 
-open FreeAnalyses using (leaf; act)
+open FreeAnalyses using (_≈ᵗ_; leaf; act)
 
 sameHist : String → String → Bool
 sameHist p h = does (p StrP.≟ h)
@@ -44,12 +46,16 @@ sameHist p h = does (p StrP.≟ h)
 pathsˡ : ∀ {Γ} → String → Leaf Γ → List String
 pathsˡ p l = map (joinPath p) (fromMaybe (histNameˡ l))
 
+private
+  module Filling (h : String) =
+    HEP.DSL.PathFold ∨-commutativeMonoid (λ p l → any (λ q → sameHist q h) (pathsˡ p l))
+
 -- Does `a`, placed at channel path `p`, fill the histogram `h` anywhere?
 fills : ∀ {Γ} → String → String → Analysis Γ → Bool
-fills h p empty     = false
-fills h p (a ∥ b)   = fills h p a ∨ fills h p b
-fills h p (leaf l)  = any (λ q → sameHist q h) (pathsˡ p l)
-fills h p (act g a) = fills h (belowᵍ p g) a
+fills h p a = Filling.fold h a p
+
+fills-≈ᵗ : ∀ {Γ} {a b : Analysis Γ} → a ≈ᵗ b → ∀ h p → fills h p a ≡ fills h p b
+fills-≈ᵗ q h = Filling.fold-≈ᵗ h q
 
 -- Does a cut or scale factor anywhere in `a` depend on `v`? These decide which
 -- events are kept and with what weight. A cut may read a bound value, so those

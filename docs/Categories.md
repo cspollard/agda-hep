@@ -386,7 +386,7 @@ These are in `HEP.DSL.Rename`, `HEP.Semantics.Rename` and `HEP.Semantics.Arrow`.
 
 11. **What identifies a cutflow row?** Decided: the channel path and a name, carried by `tally`. `compile` refuses a repeat (`repeatedRow`, `HEP.Backend.Check`), and `checked-rows` proves that what compiles has distinct keys. The cutflow is then a count by key (`HEP.Semantics.Meaning.Cutflow`); it is still listed, and laid out in kernels, in the order written.
 
-The specification of `Σw²`, its proofs and the kernels are changed, and `Step` holds only plain steps. Renamings, arrows, `bind` and `let` are built (§9). Next: collections as values and `select`. These are steps 3 and 4 of [`roadmap.md`](roadmap.md), and merging bins and keeping covariances are in its step 5.
+The specification of `Σw²`, its proofs and the kernels are changed, `Step` is the chains of generators, and what also records is a `Pipeline`. Renamings, arrows, `bind` and `let` are built (§9), and so is one meaning ([`Meaning.md`](Meaning.md)). Next: collections as values and `select`. That is step 4 of [`roadmap.md`](roadmap.md), and merging bins and keeping covariances are in its step 5.
 
 ## 9. Arrows between schemas
 

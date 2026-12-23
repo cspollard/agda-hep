@@ -1,8 +1,8 @@
 # One meaning
 
-This is the plan. For what it is about, read [`Introduction.lagda.md`](Introduction.lagda.md) first.
+This is the plan, now built. For what it is about, read [`Introduction.lagda.md`](Introduction.lagda.md) first.
 
-The plan for step 3′ of the [roadmap](roadmap.md), before collections as values. It makes the categorical meaning of [`Categories.md`](Categories.md) §2 the definition, and everything else a consequence. Stages M0 to M3 are built, and the part of M4 that makes a new construct cheap (§3, §5): the syntax is the free presheaf, steps are the free category, the specification is made of images of its meaning, and the evaluators are proved equal to it.
+The plan for step 3′ of the [roadmap](roadmap.md), before collections as values. It makes the categorical meaning of [`Categories.md`](Categories.md) §2 the definition, and everything else a consequence. Stages M0 to M4 are built (§3, §5): the syntax is the free presheaf, steps are the free category, the specification is made of images of its meaning, the evaluators are proved equal to it, and a new construct is cheap.
 
 ## 1. The problem
 
@@ -84,6 +84,8 @@ A cutflow row is named when the analysis is written: `tally` takes a name, as `h
 | `HEP.Semantics.Expr`, `HEP.Semantics.Output`, `HEP.DSL.Sites` | the values of expressions and arrows, binning and output records, the declared rows: what the specification and the evaluators share |
 | `HEP.Semantics.Specification` | fills, bins and cutflows, as images of `meaning`. Imports no evaluator |
 | `HEP.Semantics.Meaning.Eval`, `…Cutflow`, `…Core` | the evaluators and the core agree with the specification |
+| `HEP.DSL.PathFold` | interpretations in the functions of the channel path: `cutSites`, `fills`, `paths` |
+| `HEP.Semantics.Meaning.Equal` | analyses equal by the laws of the free presheaf give the same outputs |
 | `HEP.Semantics.Meaning.Nominal`, `…Dependence` | what a variation can change in `meaning`, and in bins |
 | `HEP.MLIR.KernelSpec` | the kernel theorems against the specification |
 | `HEP.Semantics.Meaning.Rename` | what a renaming does to `meaning` |
@@ -94,6 +96,8 @@ A cutflow row is named when the analysis is written: `tally` takes a name, as `h
 | Claim | Name |
 |---|---|
 | `meaning` of a chain of generators on `a` is `meaning a` added up over the chain's rows | `transport` |
+| If `a ≈ᵗ b` (the laws of the free presheaf), then in every universe: the same bag for each event, the same fills up to order, equal bins, equal counts in each row, and the same cutflow rows up to their order. The variations to run are a parameter, since the laws do not keep those mentioned | `≈ᵗ-bag`, `≈ᵗ-eventFills`, `≈ᵗ-streamFills`, `≈ᵗ-binContent`, `≈ᵗ-rowContent`, `≈ᵗ-cutTable`, `≈ᵗ-streamCutflow` |
+| The same for the fills of the evaluator, and for what is read off the syntax | `≈ᵗ-≋`; `cutSites-≈ᵗ`, `fills-≈ᵗ`, `paths-≈ᵗ` |
 | Every homomorphism out of bags of records is determined by the leaves | `Image.image` |
 | The fills of `Eval` are those of the specification, in the same order, for events and streams | `embeds`, `embeds-event`, `embeds-stream` |
 | Each entry of the cutflow counts the ticks with its key, in every universe, reached or not. Needs distinct keys; the stream form holds for every stream, the empty one included | `cutflow-meaning`, `cutflow-event`, `cutflow-stream` |
@@ -146,7 +150,7 @@ What is worth taking from `agda-reals` now is the method: say what a thing is by
 | **M2b. Steps are the free category** (done) | `Step` is the category's chains, `via` is the action, and an arrow is one generator. `bind` with a renaming appears only when elaborating to the core. `embed` goes | transport along an arrow is naturality, with no induction on analyses |
 | **M2c. Laws once** (done, with the exceptions of §3) | Transport, renaming and `via` from naturality. Fusing and commuting cuts and weights, from `𝕂`. The old theorems become corollaries, or go | no law of steps has more than one proof by induction on syntax |
 | **M3. The definition** (done) | `meaning` is the specification. The bridge shrinks to the general effect `N` | [`Semantics.md`](Semantics.md) and `CLAUDE.md` name one definition; `rt-test` compares kernels with it |
-| **M4. Cheap constructs** (in part) | What differs between generators is said once for each, and everything else is uniform in them (done). `varsᵍ` proved complete (done); `do`-notation pipelines are syntax with a composition and laws (done); the folds that are left become `interpret` where they are one (left) | a new step needs only the clauses listed below, and none of them can be wrong unnoticed, except `slotsᵍ` (below) |
+| **M4. Cheap constructs** (done) | What differs between generators is said once for each, and everything else is uniform in them (done). `varsᵍ` proved complete (done); `do`-notation pipelines are syntax with a composition and laws (done); the folds that are left are `interpret` where that pays (done) | a new step needs only the clauses listed below, and none of them can be wrong unnoticed, except `slotsᵍ` (below) |
 
 **M3 as built.**
 
@@ -155,18 +159,33 @@ What is worth taking from `agda-reals` now is the method: say what a thing is by
 - The second translation (`Translate` and `Bridge.Instances`) is removed. `HEP.Semantics.Bridge` keeps only what relates the arrows of `Sim` to `𝕄`; the yields and variances of fills moved to `HEP.Semantics.Yields`, stated about `meaning`.
 - `make rt-test` takes its expected values from the specification. The kernels and the values are byte for byte what they were.
 
-**M4, the part that is built: the cost of a new construct.** A definition or proof that treats all generators alike now has four clauses (`empty`, `∥`, a leaf, a generator on an analysis), and what differs is said once for each generator.
+**M4: the cost of a new construct.** A definition or proof that treats all generators alike now has four clauses (`empty`, `∥`, a leaf, a generator on an analysis), and what differs is said once for each generator.
 
 - What the syntax says of a generator is in `HEP.DSL.Generators`: its channel path, the variations it uses and names, its scale-factor slots, how often it repeats a row (`kindᵍ`), its printing and its renaming. A leaf has the same kind of facts.
 - What is proved of it is in `HEP.Semantics.Constructs`: each row is on its path; unused variations change nothing; `kindᵍ` is true; renaming commutes with `gen`; rescaling a slot scales weights once or not at all; the core runs its elaboration over the rows of `gen`.
 - `Eval`, `Cutflow`, the path and fill analyses, the static audit and the rewrites are uniform in the generator. A cut that fails gives no rows, so `Cutflow` starts from the zero rows of `cutSites` and merges the body over the rows of `gen`.
 - The guarantees about variations are proved of `meaning` itself (`HEP.Semantics.Meaning.Nominal`). `ValueAlg` and the theorems through it are gone.
 - `varsᵍ` and `varsˡ` are complete: a variation that is not listed is not used (`usesᵍ-unlisted`, `selectsˡ-unlisted`, `observesˡ-unlisted`, on `uses-unlisted` for expressions). So under a variation that `variations a` does not list, the specification is nominal (`meaning-unlisted`, `binContent-unlisted`, `rowContent-unlisted`): no universe left out of `universes` would have given anything different.
-- What is left of the folds is `AnalysisAlg`, with four fields. `HEP.Semantics.Core` still has inductions of its own where its theorems do not assume distinct keys.
+- What is left of the folds is `AnalysisAlg`, with four fields, and functions with the same four cases. `HEP.Semantics.Core` still has inductions of its own where its theorems do not assume distinct keys.
 
 **Pipelines (M4, built).** `GStep`, which chained functions `Analysis → Analysis`, is gone. A `do` block of `HEP.DSL.Surface` builds a `Pipeline` (`HEP.DSL.Step`): a chain of generators and records, where a record is an analysis put beside what follows (a cutflow row for `require`, a histogram for `fillHist`). It composes associatively, applies to any body, may change the schema (`letStep`, `alongStep`), and means the pair of §2.6 of [`Categories.md`](Categories.md). It is not normalised to that pair, which would copy the cuts in front of every record.
 
-**What is left of M4:** the folds that are left have not been made `interpret` in a presheaf.
+**Which functions on analyses are interpretations (M4, built).** A function with the four cases is `Extend.interpret` in a presheaf of commutative monoids exactly when `empty` goes to the unit, `∥` to a commutative operation, and each generator to a homomorphism, so that `act g empty` is the unit and `act g (a ∥ b)` is the sum. Over a free category nothing more is asked. An interpretation keeps the laws `≈ᵗ`, up to the equality of its monoid.
+
+| Function | Interpretation? | As built |
+|---|---|---|
+| `meaning` | yes, bags of records | defined so |
+| `cutSites`, `FillsOnce.paths` | yes, lists up to order, at a channel path | defined so (`HEP.DSL.PathFold`) |
+| `fills h` | yes, flags under `∨`, at a channel path | defined so |
+| the evaluator (`evalAlg`) | yes, fills up to order | kept: it computes, and is the image of `meaning` (`embeds`), which gives `≈ᵗ-≋` |
+| the cutflow evaluator (`cutflowAlg`) | only with the declared rows beside the counts, and up to order | kept: an image of `meaning` where the keys are distinct (`cutflow-meaning`) |
+| `observes`, `renameᵃ`, `rescale` | yes | kept: the laws of each would not be used (`meaning-rename` covers what a renaming means) |
+| `slice` | into analyses up to `≈ᵗ`, argued and not proved | kept: `reaches` needs the syntax with the other steps removed |
+| `selects`, `variations`, `slots`, `reapplied`, `labels` | no: `act g empty` is not the unit when `g` reads or applies something | kept |
+| `leaves`, `loops` | no: a map of rows makes one leaf of several, and `loops` compares the two sides of `∥` | kept |
+| `showAnalysis` | no: the text has an order | kept |
+| `elaborate` | no: cutflow rows are numbered by position | kept |
+| `fuseCuts`, `share`, `deadBranchElim` and their tests of syntax | no: they look at the syntax under a generator | kept |
 
 ### Adding a generator
 

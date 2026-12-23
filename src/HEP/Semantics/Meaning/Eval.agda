@@ -7,6 +7,8 @@
 module HEP.Semantics.Meaning.Eval where
 
 open import Data.List.Base using (List; []; _∷_; [_]; _++_; map; concatMap; foldl)
+open import Data.List.Relation.Binary.Permutation.Propositional
+  using (↭-reflexive; ↭-sym; ↭-trans)
 import Data.List.Properties as LP
 open import Data.Product.Base using (_,_)
 open import Data.Rational.Base using (ℚ; _*_)
@@ -16,16 +18,17 @@ open import Relation.Binary.PropositionalEquality
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
+open import HEP.Category.Bag using (concatMap⁺)
 open import HEP.Semantics.Generators using (gen)
 open import HEP.Semantics.Output using (fillᵖ; tickᵖ; payloadˡ; place)
 open import HEP.DSL.Variations using (Universe; universes; variations)
 open import HEP.Backend.Eval
-open import HEP.Semantics using (⟦_⟧)
+open import HEP.Semantics using (⟦_⟧; _≋_; mk≋)
 open import HEP.Semantics.Meaning
 open import HEP.Semantics.Specification
 open import HEP.Semantics.Specification public using (at; fills; meaningEvent)
 
-open FreeAnalyses using (leaf; act)
+open FreeAnalyses using (_≈ᵗ_; leaf; act)
 
 private variable
   Γ Δ : Schema
@@ -70,6 +73,14 @@ embeds (act g a) u p w r =
           (gen u g r))
     (trans (sym (concatMap² (fills u) _ (gen u g r)))
            (cong (concatMap (fills u)) (sym (meaning-act u g a (p , w) r))))
+
+-- So analyses equal by the laws of the free presheaf fill the same. (`≋` does
+-- not see cutflows; for those, `HEP.Semantics.Meaning.Equal`.)
+≈ᵗ-≋ : {a b : Analysis Γ} → a ≈ᵗ b → a ≋ b
+≈ᵗ-≋ {a = a} {b} q = mk≋ λ (mkCtx r path w u) →
+  ↭-trans (↭-reflexive (embeds a u [ path ] w r))
+    (↭-trans (concatMap⁺ (fills u) (meaning-≈ᵗ u q ([ path ] , w) r))
+      (↭-sym (↭-reflexive (embeds b u [ path ] w r))))
 
 embeds-event : (a : Analysis Γ) → ∀ vs e
              → evalUnder vs a e ≡ eventFillsUnder vs a e

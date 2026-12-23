@@ -68,6 +68,8 @@ Every generator and leaf is plain syntax, with no host functions, so every backe
 
 What differs between generators is said once for each, in `HEP.DSL.Generators` and `HEP.Semantics.Constructs` ([`Meaning.md`](Meaning.md) §5 lists what a new one needs).
 
+Some functions on the four constructors are more: an *interpretation*, which sends `∥` to a commutative operation and keeps it under every generator. `cutSites`, `fills` and `FillsOnce.paths` are defined as ones (`HEP.DSL.PathFold`), so the laws of analyses keep them; [`Meaning.md`](Meaning.md) §5 lists which others are and are not.
+
 A new backend is a new algebra, or a function on the four constructors; neither the DSL nor user analyses change. `HEP.DSL.Show` (the pretty printer) is the smallest example.
 
 What an analysis means as a whole is stated over `agda-categories` in `HEP.Semantics.Meaning` ([`Meaning.md`](Meaning.md)). The evaluators and the lowering are algebras and do not use it; it is proved that they agree with it.

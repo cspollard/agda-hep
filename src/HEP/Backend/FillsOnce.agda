@@ -14,6 +14,9 @@ module HEP.Backend.FillsOnce where
 open import Data.Bool.Base using (Bool; true; false; _∧_; _∨_; not; if_then_else_)
 open import Data.List.Base
   using (List; []; _∷_; _++_; map; filterᵇ; deduplicateᵇ; null)
+open import Data.List.Relation.Binary.Permutation.Propositional using (_↭_)
+open import Data.List.Relation.Binary.Permutation.Propositional.Properties
+  using (++-commutativeMonoid)
 open import Data.Maybe.Base using (Maybe; just; nothing; is-just)
 open import Data.Product.Base using (Σ; _,_)
 open import Data.String.Base using (String)
@@ -24,8 +27,9 @@ open import HEP.DSL.Analysis
 open import HEP.DSL.Dependence using (sameHist; fills; pathsˡ)
 open import HEP.DSL.Generators using (Kind; filters; maps; repeats; kindᵍ; belowᵍ)
 open import HEP.DSL.Equality using (_≟ᴱ_)
+import HEP.DSL.PathFold
 
-open FreeAnalyses using (leaf; act)
+open FreeAnalyses using (_≈ᵗ_; leaf; act)
 
 private
   variable
@@ -99,12 +103,15 @@ loops h p (act g a) =
 fillsOnceAt : String → Analysis Γ → Bool
 fillsOnceAt h a = not (loops h "" a) ∧ pairwise (leaves h "" a)
 
+private
+  module Paths = HEP.DSL.PathFold (++-commutativeMonoid {A = String}) pathsˡ
+
 -- The histogram paths of `a`, one for each leaf.
 paths : String → Analysis Γ → List String
-paths p empty     = []
-paths p (a ∥ b)   = paths p a ++ paths p b
-paths p (leaf l)  = pathsˡ p l
-paths p (act g a) = paths (belowᵍ p g) a
+paths p a = Paths.fold a p
+
+paths-≈ᵗ : {a b : Analysis Γ} → a ≈ᵗ b → ∀ p → paths p a ↭ paths p b
+paths-≈ᵗ = Paths.fold-≈ᵗ
 
 -- The histograms some event may fill twice.
 refilled : Analysis Γ → List String

@@ -74,7 +74,7 @@ open import HEP.DSL.Arrow using (_⇒_)
 open import HEP.DSL.Variations using (Universe)
 open import HEP.Backend.Eval
 open import HEP.Backend.Cutflow
-open import HEP.Category.Bag using (M; _>>=_; concatMap-++-↭)
+open import HEP.Category.Bag using (M; _>>=_; concatMap-++-↭; concatMap-cong-↭)
 open import HEP.Semantics
 open import HEP.Semantics.Cutflow
 open import HEP.Semantics.Arrow
@@ -131,12 +131,6 @@ via-𝕄 k a (mkCtx r q w u) =
              (LP.concatMap-cong (λ ((p , v) , x) → sym (embeds a u (q ∷ p) (w * v) x)) m)))
   where m = Functor.₁ (𝕄 u) k r
 
-private
-  concatMap-↭ : {A B : Set} {f g : A → List B} → (∀ x → f x ↭ g x)
-              → ∀ xs → concatMap f xs ↭ concatMap g xs
-  concatMap-↭ p []       = refl
-  concatMap-↭ p (x ∷ xs) = ++⁺ (p x) (concatMap-↭ p xs)
-
 -- Steps with the same map have the same fills.
 𝕄-≋ : {k l : Step Γ Δ} → (∀ u r → Functor.₁ (𝕄 u) k r ≡ Functor.₁ (𝕄 u) l r)
     → (a : Analysis Δ) → via k a ≋ via l a
@@ -149,7 +143,7 @@ private
 via-cong : (k : Step Γ Δ) {a b : Analysis Δ} → a ≋ b → via k a ≋ via k b
 via-cong k {a} {b} p = mk≋ λ ctx →
   ↭-trans (↭-reflexive (via-𝕄 k a ctx))
-    (↭-trans (concatMap-↭ (λ _ → at p _) (Functor.₁ (𝕄 (ctxVar ctx)) k (ctxRow ctx)))
+    (↭-trans (concatMap-cong-↭ (λ _ → at p _) (Functor.₁ (𝕄 (ctxVar ctx)) k (ctxRow ctx)))
              (↭-reflexive (sym (via-𝕄 k b ctx))))
 
 private
@@ -627,7 +621,7 @@ private
           → ∀ w r → meaning u (act g a) w r ↭ meaning u (act g b) w r ++ meaning u (act g c) w r
   split-↭ u g {a} {b} {c} p w r =
     ↭-trans (↭-reflexive (meaning-act u g a w r))
-      (↭-trans (concatMap-↭ (λ (v , x) → p (w · v) x) (gen u g r))
+      (↭-trans (concatMap-cong-↭ (λ (v , x) → p (w · v) x) (gen u g r))
         (↭-trans (concatMap-++-↭ _ _ (gen u g r))
                  (↭-reflexive (sym (cong₂ _++_ (meaning-act u g b w r) (meaning-act u g c w r))))))
 

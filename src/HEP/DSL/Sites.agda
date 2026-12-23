@@ -3,7 +3,10 @@
 -- The rows of a cutflow, read off the syntax.
 module HEP.DSL.Sites where
 
-open import Data.List.Base using (List; []; _∷_; _++_; map; foldl)
+open import Data.List.Base using (List; []; _++_; map; foldl)
+open import Data.List.Relation.Binary.Permutation.Propositional using (_↭_)
+open import Data.List.Relation.Binary.Permutation.Propositional.Properties
+  using (++-commutativeMonoid)
 open import Data.Product.Base using (_×_; _,_)
 open import Data.Product.Properties using (≡-dec)
 open import Data.String.Base using (String)
@@ -16,21 +19,27 @@ open import HEP.DSL.Analysis
 open import HEP.DSL.Generators
   using (belowᵍ; rowNamesˡ; renameˡ-rows; renameᵍ; underᵍ; renameᵍ-path)
 open import HEP.DSL.Rename
+import HEP.DSL.PathFold
 
-open FreeAnalyses using (leaf; act)
+open FreeAnalyses using (_≈ᵗ_; leaf; act)
 
 -- A cutflow row is identified by its channel path and name.
 _≟ᵏ_ : DecidableEquality (String × String)
 _≟ᵏ_ = ≡-dec StrP._≟_ StrP._≟_
 
+private
+  module Rows = HEP.DSL.PathFold (++-commutativeMonoid {A = String × String})
+                                 (λ p l → map (p ,_) (rowNamesˡ l))
+
 -- The cuts of `a`, placed at channel path `p`, as (path, name), in the
 -- order of its cutflow (`HEP.Semantics.Dependence.cutflow-sites`). Kernels use
 -- the position in this list as the cut's row.
 cutSites : ∀ {Γ} → String → Analysis Γ → List (String × String)
-cutSites p empty     = []
-cutSites p (a ∥ b)   = cutSites p a ++ cutSites p b
-cutSites p (leaf l)  = map (p ,_) (rowNamesˡ l)
-cutSites p (act g a) = cutSites (belowᵍ p g) a
+cutSites p a = Rows.fold a p
+
+-- The laws of analyses keep the rows, up to order.
+cutSites-≈ᵗ : ∀ {Γ} {a b : Analysis Γ} → a ≈ᵗ b → ∀ p → cutSites p a ↭ cutSites p b
+cutSites-≈ᵗ = Rows.fold-≈ᵗ
 
 private variable
   Γ Δ : Schema

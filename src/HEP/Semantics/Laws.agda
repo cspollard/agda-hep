@@ -10,8 +10,6 @@ open import Data.List.Base using (List; []; _∷_; _++_; concatMap)
 open import Data.List.Properties using (++-assoc; ++-identityʳ)
 open import Data.List.Relation.Binary.Permutation.Propositional.Properties
   using (++-comm)
-open import Data.List.Relation.Binary.Permutation.Propositional
-  using (↭-reflexive) renaming (trans to ↭-trans)
 open import Data.Maybe.Base using (nothing)
 open import Data.Nat.Base using (ℕ)
 open import Data.Rational.Base using (ℚ; _*_)
@@ -24,8 +22,12 @@ open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.Backend.Eval
 open import HEP.Semantics
-open import HEP.Category.Bag using (concatMap-[]; concatMap-++-↭)
+open import HEP.Semantics.Meaning.Eval using (≈ᵗ-≋)
+open import HEP.DSL.Generators using (eachᵍ)
+open import HEP.Category.Bag using (concatMap-[])
 open import Data.List.Base using () renaming (_++_ to _++ˡ_)
+
+open FreeAnalyses using (act-⊕)
 
 private
   variable
@@ -189,10 +191,7 @@ each-empty c es = exact λ (mkCtx r p w u) →
 each-∥ : ∀ {fs vs} (c : Ref Γ (objs fs)) (es : Exprs Γ vs)
            {a b : Analysis (inner fs (vars vs ++ˡ Γ))}
        → each c es (a ∥ b) ≋ (each c es a ∥ each c es b)
-each-∥ c es {a} {b} = mk≋ λ (mkCtx r p w u) →
-  ↭-trans (↭-reflexive (eval-each c es (a ∥ b) r p w u))
-    (↭-trans (concatMap-++-↭ _ _ (lookupRow r c))
-      (↭-reflexive (sym (cong₂ _++_ (eval-each c es a r p w u) (eval-each c es b r p w u)))))
+each-∥ c es {a} {b} = ≈ᵗ-≋ (act-⊕ (eachᵍ c es) a b)
 
 ------------------------------------------------------------------------
 -- Bindings

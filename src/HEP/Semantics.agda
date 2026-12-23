@@ -37,6 +37,7 @@ open import HEP.DSL.Arrow using (_⇒_)
 open import HEP.DSL.Algebra using (foldAnalysis)
 open import HEP.DSL.Variations using (Universe; universes; variations)
 open import HEP.Backend.Eval
+open import HEP.Category.Bag using (concatMap-cong-↭)
 
 open FreeAnalyses using (act)
 
@@ -81,16 +82,10 @@ exact p = mk≋ λ ctx → ↭-reflexive (p ctx)
 ∥-cong : a ≋ a′ → b ≋ b′ → (a ∥ b) ≋ (a′ ∥ b′)
 ∥-cong p q = mk≋ λ ctx → ++⁺ (at p ctx) (at q ctx)
 
-private
-  concatMap-↭ : ∀ {A : Set} {f g : A → List FillRecord} → (∀ x → f x ↭ g x)
-              → ∀ xs → concatMap f xs ↭ concatMap g xs
-  concatMap-↭ p []       = refl
-  concatMap-↭ p (x ∷ xs) = ++⁺ (p x) (concatMap-↭ p xs)
-
 -- Under any generator.
 act-cong : ∀ {Δ} (g : Gen Γ Δ) {a b : Analysis Δ} → a ≋ b → act g a ≋ act g b
 act-cong g p = mk≋ λ ctx →
-  concatMap-↭ (λ y → at p (rowCtx ctx y)) (gen (ctxVar ctx) g (ctxRow ctx))
+  concatMap-cong-↭ (λ y → at p (rowCtx ctx y)) (gen (ctxVar ctx) g (ctxRow ctx))
 
 channel-cong : ∀ s → a ≋ b → channel s a ≋ channel s b
 channel-cong s = act-cong (withinᵍ s)

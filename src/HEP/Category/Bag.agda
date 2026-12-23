@@ -8,7 +8,8 @@ module HEP.Category.Bag where
 open import Data.List.Base using (List; []; _∷_; _++_; map; concatMap)
 import Data.List.Properties as LP
 open import Data.List.Relation.Binary.Permutation.Propositional
-  using (_↭_; refl; ↭-reflexive; module PermutationReasoning)
+  using (_↭_; refl; prep; swap; ↭-reflexive; module PermutationReasoning)
+  renaming (trans to trans↭)
 open import Data.List.Relation.Binary.Permutation.Propositional.Properties
   using (++⁺; ++⁺ˡ; shifts)
 open import Data.Product.Base using (_×_; _,_)
@@ -29,6 +30,18 @@ private variable
 concatMap-[] : (xs : List X) → concatMap (λ _ → [] {A = A}) xs ≡ []
 concatMap-[] []       = refl
 concatMap-[] (_ ∷ xs) = concatMap-[] xs
+
+concatMap-cong-↭ : {f g : X → List A} → (∀ x → f x ↭ g x) → ∀ xs → concatMap f xs ↭ concatMap g xs
+concatMap-cong-↭ p []       = refl
+concatMap-cong-↭ p (x ∷ xs) = ++⁺ (p x) (concatMap-cong-↭ p xs)
+
+-- and in the list looped over.
+concatMap⁺ : (f : X → List A) {xs ys : List X} → xs ↭ ys → concatMap f xs ↭ concatMap f ys
+concatMap⁺ f refl         = refl
+concatMap⁺ f (prep x p)   = ++⁺ˡ (f x) (concatMap⁺ f p)
+concatMap⁺ f (swap x y p) =
+  trans↭ (++⁺ˡ (f x) (++⁺ˡ (f y) (concatMap⁺ f p))) (shifts (f x) (f y))
+concatMap⁺ f (trans↭ p q) = trans↭ (concatMap⁺ f p) (concatMap⁺ f q)
 
 concatMap-++-↭ : (h t : X → List A) (xs : List X)
                → concatMap (λ x → h x ++ t x) xs ↭ concatMap h xs ++ concatMap t xs

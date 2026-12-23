@@ -34,6 +34,7 @@ import HEP.DSL.Equality
 import HEP.DSL.Expr
 import HEP.DSL.Fold
 import HEP.DSL.Generators
+import HEP.DSL.PathFold
 import HEP.DSL.Rename
 import HEP.DSL.Renaming
 import HEP.DSL.Show
@@ -83,6 +84,7 @@ import HEP.Semantics.Meaning
 import HEP.Semantics.Meaning.Core
 import HEP.Semantics.Meaning.Cutflow
 import HEP.Semantics.Meaning.Dependence
+import HEP.Semantics.Meaning.Equal
 import HEP.Semantics.Meaning.Eval
 import HEP.Semantics.Meaning.Nominal
 import HEP.Semantics.Meaning.Rename
