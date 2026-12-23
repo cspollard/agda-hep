@@ -1,9 +1,9 @@
 {-# OPTIONS --without-K --safe #-}
 
 -- The statistical model of `docs/Model.md`, on finite measures with rational
--- weights: `M X` of `HEP.Category.Bag`, read through its integrals. These are
--- proofs, except where a value is computed by `refl`. They are the finite case
--- of the plan and not yet part of the library.
+-- weights: `M X` of `HEP.Category.Bag`, read through its integrals, which are in
+-- `HEP.Stats.Finite` with their laws and the pushing of a step. These are proofs,
+-- except where a value is computed by `refl`.
 module ModelTests where
 
 open import Data.Bool.Base using (Bool; true; false; not; if_then_else_)
@@ -20,7 +20,9 @@ open import Relation.Binary.PropositionalEquality
 open import Algebra.Bundles using (Monoid)
 open import Level using (0ℓ)
 
-open import HEP.Category.Bag using (M; ret; scale; _>>=_)
+open import HEP.Category.Bag using (M; ret; _>>=_)
+open import HEP.Stats.Finite
+  using (∫; mass; ∫-cong; ∫-+; ∫-*; ∫-const; ∫-++; ∫-ret; push-pull; pull; _⊙_; ∫-⊙)
 open +-*-Solver using (solve; _:=_; _:+_; _:*_; :-_; con)
 
 private variable
@@ -30,41 +32,10 @@ private variable
 -- Integrals
 ------------------------------------------------------------------------
 
-∫ : M X → (X → ℚ) → ℚ
-∫ []            f = 0ℚ
-∫ ((w , x) ∷ m) f = w * f x + ∫ m f
-
 -- Equality of measures: the same integrals. Coarser than equality of bags.
 infix 4 _≈_
 _≈_ : M X → M X → Set
 m ≈ n = ∀ f → ∫ m f ≡ ∫ n f
-
-mass : M X → ℚ
-mass m = ∫ m (λ _ → 1ℚ)
-
-∫-cong : ∀ (m : M X) {f g : X → ℚ} → (∀ x → f x ≡ g x) → ∫ m f ≡ ∫ m g
-∫-cong []            p = refl
-∫-cong ((w , x) ∷ m) p = cong₂ _+_ (cong (w *_) (p x)) (∫-cong m p)
-
-∫-+ : ∀ (m : M X) (f g : X → ℚ) → ∫ m (λ x → f x + g x) ≡ ∫ m f + ∫ m g
-∫-+ []            f g = refl
-∫-+ ((w , x) ∷ m) f g =
-  trans (cong (w * (f x + g x) +_) (∫-+ m f g))
-        (solve 5 (λ w a b s t → w :* (a :+ b) :+ (s :+ t) := (w :* a :+ s) :+ (w :* b :+ t))
-               refl w (f x) (g x) (∫ m f) (∫ m g))
-
-∫-* : ∀ (m : M X) c (f : X → ℚ) → ∫ m (λ x → c * f x) ≡ c * ∫ m f
-∫-* []            c f = sym (ℚP.*-zeroʳ c)
-∫-* ((w , x) ∷ m) c f =
-  trans (cong (w * (c * f x) +_) (∫-* m c f))
-        (solve 4 (λ w c a s → w :* (c :* a) :+ c :* s := c :* (w :* a :+ s)) refl w c (f x) (∫ m f))
-
-∫-const : ∀ (m : M X) c → ∫ m (λ _ → c) ≡ c * mass m
-∫-const m c = trans (∫-cong m (λ _ → sym (ℚP.*-identityʳ c))) (∫-* m c (λ _ → 1ℚ))
-
-∫-++ : ∀ (m n : M X) f → ∫ (m ++ n) f ≡ ∫ m f + ∫ n f
-∫-++ []            n f = sym (ℚP.+-identityˡ _)
-∫-++ ((w , x) ∷ m) n f = trans (cong (w * f x +_) (∫-++ m n f)) (sym (ℚP.+-assoc (w * f x) _ _))
 
 -- A constant comes out of an integral over a probability measure.
 ∫-shift : ∀ (m : M X) → mass m ≡ 1ℚ → ∀ c f → ∫ m (λ x → c + f x) ≡ c + ∫ m f
@@ -72,41 +43,12 @@ mass m = ∫ m (λ _ → 1ℚ)
   trans (∫-+ m (λ _ → c) f)
         (cong (_+ ∫ m f) (trans (∫-const m c) (trans (cong (c *_) p) (ℚP.*-identityʳ c))))
 
-∫-scale : ∀ w (m : M X) f → ∫ (scale w m) f ≡ w * ∫ m f
-∫-scale w []            f = sym (ℚP.*-zeroʳ w)
-∫-scale w ((v , x) ∷ m) f =
-  trans (cong (w * v * f x +_) (∫-scale w m f))
-        (solve 4 (λ w v a s → w :* v :* a :+ w :* s := w :* (v :* a :+ s)) refl w v (f x) (∫ m f))
-
-------------------------------------------------------------------------
--- 1. Steps: push the measure forward, or pull the integrand back
-------------------------------------------------------------------------
-
-pull : (X → M Y) → (Y → ℚ) → X → ℚ
-pull k f x = ∫ (k x) f
-
-push-pull : ∀ (μ : M X) (k : X → M Y) f → ∫ (μ >>= k) f ≡ ∫ μ (pull k f)
-push-pull []            k f = refl
-push-pull ((w , x) ∷ μ) k f =
-  trans (∫-++ (scale w (k x)) (μ >>= k) f)
-        (cong₂ _+_ (∫-scale w (k x) f) (push-pull μ k f))
-
 ------------------------------------------------------------------------
 -- 2. Weights: a change of density
 ------------------------------------------------------------------------
 
-weigh : (X → ℚ) → X → M X
-weigh d x = (d x , x) ∷ []
-
 along : (X → Y) → X → M Y
 along h x = ret (h x)
-
-infixr 7 _⊙_
-_⊙_ : (X → ℚ) → M X → M X
-d ⊙ μ = μ >>= weigh d
-
-∫-⊙ : ∀ d (μ : M X) f → ∫ (d ⊙ μ) f ≡ ∫ μ (λ x → d x * f x)
-∫-⊙ d μ f = trans (push-pull μ (weigh d) f) (∫-cong μ (λ x → ℚP.+-identityʳ _))
 
 -- Ratios of densities chain, which is why weights multiply.
 ⊙-chain : ∀ c d (μ : M X) → c ⊙ (d ⊙ μ) ≈ (λ x → c x * d x) ⊙ μ
@@ -176,9 +118,6 @@ pow zero    q = 1ℚ
 pow (suc n) q = q * pow n q
 
 private
-  ∫-ret : ∀ (x : X) f → ∫ (ret x) f ≡ f x
-  ∫-ret x f = solve 1 (λ a → con 1ℚ :* a :+ con 0ℚ := a) refl (f x)
-
   first : ∀ n (P : M E) (F : List E → ℚ)
         → ∫ (draws (suc n) P) F ≡ ∫ P (λ e → ∫ (draws n P) (λ es → F (e ∷ es)))
   first n P F =

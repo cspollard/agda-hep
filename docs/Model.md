@@ -58,7 +58,7 @@ A fold over the *objects* of one event is part of the integrand, and need not be
 
 ## 3. Simulation estimates integrals
 
-A sample is a bag of entries `(w , x)`. If each entry is a draw from `P` with `E_P[w · f x] = ∫ f dμ` for every `f`, which is importance sampling, then sums over the sample are unbiased **[checked]** (`unbiased`, `estimates`):
+A sample is a bag of entries `(w , x)`. If each entry is a draw from `P` with `E_P[w · f x] = ∫ f dμ` for every `f`, which is importance sampling, then sums over the sample are unbiased **[checked]** (`unbiased`, `estimates`), and so is a run of every analysis **[proved]** (`HEP.Stats.Estimate.unbiased`):
 
 ```
 E[Σᵢ wᵢ f(xᵢ)] = n · ∫ f dμ          E[Σᵢ φ(eᵢ)] = n · E_P[φ]
@@ -148,7 +148,7 @@ Rows hold rational data, so every analysis is measurable with nothing to prove *
 | L1e. One example | a counting experiment with a background and one systematic, from model to likelihood. Its simulation runs through an `Analysis` of the DSL |
 
 - *Done when:* the example's likelihood is proved to be the density of its data, given exact `ν`, and its `ν̂` is proved unbiased. Every approximation it uses is a named hypothesis or a named function.
-- *Order:* a sketch of L1e first, to test the interface: [`sketch/Counting.agda`](../sketch/Counting.agda). It is proved, for one selection and assuming the interface. That a bin is a sum over events holds for every analysis (`HEP.Semantics.Meaning.Integrand`); the rest of L1b, moving the sketch's general `sample` and `unbiased` lemmas into the library over the L1a interface, is still to do.
+- *Order:* a sketch of L1e first, to test the interface: [`sketch/Counting.agda`](../sketch/Counting.agda). It is proved, for one selection and assuming the interface. L1a and L1b are now in the library (integrals take values in the interface's numbers, not yet in any commutative monoid): the interface `HEP.Stats.Measures`, its finite instance `HEP.Stats.Finite`, and `HEP.Stats.Estimate.unbiased` for every analysis, through `HEP.Semantics.Meaning.Integrand`. L1c, the likelihood, is next; `Processes` is still only in the sketch.
 - *Risk:* the interface may fit the finite instance and not `qbs`, so L1c should be tried on both.
 
 What follows L1 is in the [roadmap](roadmap.md).

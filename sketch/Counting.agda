@@ -36,30 +36,27 @@
 --   4. data, and its likelihood (L1c)
 --   5. inference: points, interpolation, an answer (L1d)
 --   6. every approximation, by name
---   7. the finite instance of part 0
+--
+-- Parts 0 and 3 are mostly in the library by now: `HEP.Stats` (measures, a finite
+-- instance and `unbiased`) and `HEP.Semantics.Meaning.Integrand`.
 --
 -- One simplification: the parameters are a plain set here. A prior on real
 -- parameters needs `qbs`, and a likelihood that is measurable in `θ`.
 module Counting where
 
-open import Algebra.Bundles using (CommutativeRing; CommutativeSemiring)
+open import Algebra.Bundles using (CommutativeSemiring)
 open import Data.Bool.Base using (Bool; true; false; if_then_else_)
 open import Data.List.Base using (List; []; _∷_; _++_; length; mapMaybe)
 open import Data.Maybe.Base using (Maybe; just; nothing)
 open import Data.Nat.Base using (ℕ; zero; suc)
 open import Data.Product.Base using (_×_; _,_; proj₁; proj₂)
-import Data.Integer.Base as ℤ
-import Data.Integer.Properties as ℤP
-import Data.Nat.Coprimality as Coprime
-open import Data.Rational.Base
-  using (ℚ; 0ℚ; 1ℚ; _+_; _*_; _/_; 1/_; NonNegative; NonZero; Positive)
+open import Data.Rational.Base using (ℚ; 0ℚ; 1ℚ; _+_; _*_; NonNegative)
 import Data.Rational.Properties as ℚP
 open import Data.Unit.Base using (⊤; tt)
-open import Level using (0ℓ) renaming (suc to lsuc)
+open import Level using () renaming (suc to lsuc)
 import Relation.Binary.Reasoning.Setoid as SetoidR
 open import Relation.Binary.PropositionalEquality using (_≡_; refl; sym; trans; cong; cong₂)
 
-import HEP.Category.Bag as Bag
 open import HEP.Category.Fold using (sumw)
 open import HEP.Core.Reducer using (sumℚ; module Reduce)
 open import HEP.DSL.Analysis
@@ -69,10 +66,11 @@ open import HEP.Examples.Toy using (Toy; ptScaled)
 open import HEP.Semantics.Expr using (evalExpr)
 open import HEP.Semantics.Meaning using (meaning-keep; meaning-leaf)
 open import HEP.Semantics.Meaning.Integrand
-  using (total; integrand; binContent-sum)
+  using (total; integrand; binΣw; binContent-sum)
 open import HEP.Semantics.Output using (filled)
-open import HEP.Semantics.Specification using (binContent; binOfBags)
-import ModelTests as T
+open import HEP.Semantics.Specification using (binContent)
+open import HEP.Stats.Measures using (Measures)
+import HEP.Stats.Estimate as Estimate
 
 private variable
   A X Y Z : Set
@@ -81,107 +79,8 @@ private variable
 -- 0. What we assume
 ------------------------------------------------------------------------
 
--- Measures. Spaces are plain sets: rows, lists and bins are discrete, and in
--- `qbs` every function out of a discrete space is a morphism.
---
--- There are two integrals. `∫` takes a density, with values in `W` (`[0,∞]` in
--- `qbs`), and always exists. `Expect μ f v` takes a rational function of any sign,
--- as weighted samples need, and says that its integral exists and is `v`.
-record Measures ℓ : Set (lsuc ℓ) where
-  infixr 7 _⊙_
-  infixl 6 _⊕_
-  infixl 5 _>>=_
-  infixr 6 _⊗_
-  infix 4 _≈ᴹ_
-  field
-    numbers : CommutativeSemiring ℓ ℓ
-
-  open CommutativeSemiring numbers public
-    using (_≈_) renaming (Carrier to W; _+_ to _+ᵂ_; _*_ to _*ᵂ_; 0# to 0ᵂ; 1# to 1ᵂ)
-
-  field
-    M      : Set → Set ℓ
-    ∫      : M X → (X → W) → W
-    Expect : M X → (X → ℚ) → W → Set ℓ
-    Finite : W → Set ℓ
-    ⌜_⌝    : (q : ℚ) → .{{NonNegative q}} → W
-
-    ret    : X → M X
-    _>>=_  : M X → (X → M Y) → M Y
-    _⊙_    : (X → W) → M X → M X                 -- change of density
-    _⊕_    : M X → M X → M X                     -- both processes happen
-    none   : M X                                 -- nothing happens
-
-  _≈ᴹ_ : M X → M X → Set ℓ
-  μ ≈ᴹ ν = ∀ f → ∫ μ f ≈ ∫ ν f
-
-  field
-    ∫-cong : ∀ (μ : M X) {f g} → (∀ x → f x ≈ g x) → ∫ μ f ≈ ∫ μ g
-    ∫-ret  : ∀ (x : X) f → ∫ (ret x) f ≈ f x
-    ∫->>=  : ∀ (μ : M X) (k : X → M Y) f → ∫ (μ >>= k) f ≈ ∫ μ (λ x → ∫ (k x) f)
-    ∫-⊙    : ∀ d (μ : M X) f → ∫ (d ⊙ μ) f ≈ ∫ μ (λ x → d x *ᵂ f x)
-    ∫-⊕    : ∀ (μ ν : M X) f → ∫ (μ ⊕ ν) f ≈ ∫ μ f +ᵂ ∫ ν f
-    ∫-none : ∀ (f : X → W) → ∫ none f ≈ 0ᵂ
-    ∫-*    : ∀ (μ : M X) c f → ∫ μ (λ x → c *ᵂ f x) ≈ c *ᵂ ∫ μ f
-    ∫-swap : ∀ (μ : M X) (ν : M Y) (f : X → Y → W)
-           → ∫ μ (λ x → ∫ ν (f x)) ≈ ∫ ν (λ y → ∫ μ (λ x → f x y))
-
-    -- Laws of the two integrals: those that are used below.
-    ⌜0⌝    : ⌜ 0ℚ ⌝ ≈ 0ᵂ
-    ⌜1⌝    : ⌜ 1ℚ ⌝ ≈ 1ᵂ
-    Finite-resp : ∀ {v w} → v ≈ w → Finite v → Finite w
-    Expect-cong : ∀ (μ : M X) {f g v w} → (∀ x → f x ≡ g x) → v ≈ w
-                → Expect μ f v → Expect μ g w
-    Expect-unique : ∀ {μ : M X} {f v w} → Expect μ f v → Expect μ f w → v ≈ w
-    Expect-+  : ∀ {μ : M X} {f g v w} → Expect μ f v → Expect μ g w
-              → Expect μ (λ x → f x + g x) (v +ᵂ w)
-    Expect-*  : ∀ {μ : M X} {f v} q .{{_ : NonNegative q}} → Expect μ f v
-              → Expect μ (λ x → q * f x) (⌜ q ⌝ *ᵂ v)
-    -- For a function that is nowhere negative, the two integrals agree.
-    Expect-∫  : ∀ (μ : M X) (f : X → ℚ) (nn : ∀ x → NonNegative (f x))
-              → Finite (∫ μ (λ x → ⌜ f x ⌝ {{nn x}}))
-              → Expect μ f (∫ μ (λ x → ⌜ f x ⌝ {{nn x}}))
-
-  mass : M X → W
-  mass μ = ∫ μ (λ _ → 1ᵂ)
-
-  map : (X → Y) → M X → M Y
-  map h μ = μ >>= λ x → ret (h x)
-
-  field
-    Expect-≈ᴹ   : ∀ {μ ν : M X} {f v} → μ ≈ᴹ ν → Expect μ f v → Expect ν f v
-    Expect-map  : ∀ (μ : M X) (h : X → Y) f {v}
-                → Expect μ (λ x → f (h x)) v → Expect (map h μ) f v
-    Expect-map⁻ : ∀ (μ : M X) (h : X → Y) f {v}
-                → Expect (map h μ) f v → Expect μ (λ x → f (h x)) v
-
-  _⊗_ : M X → M Y → M (X × Y)
-  μ ⊗ ν = μ >>= λ x → ν >>= λ y → ret (x , y)
-
-  constantly : W → M X → M X
-  constantly c μ = (λ _ → c) ⊙ μ
-
-  -- An event gives at most one `y`.
-  maybe-ret : Maybe Y → M Y
-  maybe-ret (just y) = ret y
-  maybe-ret nothing  = none
-
-  -- `n` independent draws.
-  draws : ℕ → M X → M (List X)
-  draws zero    P = ret []
-  draws (suc n) P = P >>= λ x → draws n P >>= λ xs → ret (x ∷ xs)
-
-  ∏ : (X → W) → List X → W
-  ∏ g []       = 1ᵂ
-  ∏ g (x ∷ xs) = g x *ᵂ ∏ g xs
-
-  -- `P` is the
-  -- law of one generated event. `n` of them represent `μ` if the weighted mean of
-  -- every `f` is its integral. This is importance sampling, with the
-  -- normalisation (cross section, luminosity) inside the weight.
-  Represents : ℕ → M (Event Toy) → M (Row Toy) → Set ℓ
-  Represents n P μ =
-    ∀ f v → Expect μ f v → Expect P (λ e → fromℕℚ n * (weight e * f (row e))) v
+-- Measures are in the library: the interface `HEP.Stats.Measures`, what follows
+-- from it (`HEP.Stats.Estimate`) and a finite instance (`HEP.Stats.Finite`).
 
 -- Poisson processes, as a second interface: it needs `exp`, which the finite
 -- instance does not have.
@@ -270,10 +169,10 @@ passes-shift up      (pt ∷ rest) = refl
 
 -- One event of weight 1 counts if the shifted row is kept.
 integrand-counting : ∀ p r
-  → integrand (universe p) counting "n" 0 r
+  → integrand (binΣw "n" 0) (universe p) counting r
     ≡ indicator (keep (calibrate (shiftAt p) r))
 integrand-counting p r =
-  trans (cong (λ m → sumw (binOfBags "n" 0 (m ∷ [])))
+  trans (cong (total (binΣw "n" 0))
           (trans (meaning-keep (universe p) passes _ ([] , 1ℚ) r)
                  (cong₂ (if_then_else [])
                         (passes-shift p r)
@@ -283,16 +182,16 @@ integrand-counting p r =
     record′ = filled [] "n" (axis 1 0 1) (evalExpr (universe p) r (litN 0)) 1ℚ
 
     selected : ∀ b
-      → sumw (binOfBags "n" 0 ((if b then record′ ∷ [] else []) ∷ []))
+      → total (binΣw "n" 0) (if b then record′ ∷ [] else [])
         ≡ indicator (if b then just tt else nothing)
-    selected true  = trans (ℚP.+-identityʳ _) (ℚP.+-identityʳ _)
+    selected true  = ℚP.+-identityʳ _
     selected false = refl
 
 -- The two readings of the analysis agree. A variation in the DSL is the
 -- selection of data, on an event from the model shifted to that point. That a run
--- is a sum over events of an integrand holds for every analysis (`binContent-sum`,
--- L1b); what is particular to this one is its integrand, and that its variation
--- is the model's shift.
+-- is a sum over events of an integrand holds for every analysis (`run-sum`); what
+-- is particular to this one is its integrand, and that its variation is the
+-- model's shift.
 count-is-a-sum : ∀ p es
   → count (universe p) es
     ≡ total (λ e → weight e * indicator (keep (calibrate (shiftAt p) (row e)))) es
@@ -322,6 +221,7 @@ module Experiment
   where
 
   private module N = CommutativeSemiring numbers
+  open Estimate 𝕄 using (Represents; unbiased-bin)
 
   data Process : Set where
     sig bkg : Process
@@ -361,129 +261,6 @@ module Experiment
   -- 3. Simulation
   ----------------------------------------------------------------------
 
-  -- First, sums over independent draws. The result is `sample`.
-  private
-    ∫-map : ∀ (h : X → Y) (μ : M X) f → ∫ (map h μ) f ≈ ∫ μ (λ x → f (h x))
-    ∫-map h μ f = N.trans (∫->>= μ _ f) (∫-cong μ (λ x → ∫-ret (h x) f))
-
-    ∫-⊗ : ∀ (μ : M X) (ρ : M Y) f → ∫ (μ ⊗ ρ) f ≈ ∫ μ (λ x → ∫ ρ (λ y → f (x , y)))
-    ∫-⊗ μ ρ f = N.trans (∫->>= μ _ f) (∫-cong μ (λ x →
-      N.trans (∫->>= ρ _ f) (∫-cong ρ (λ y → ∫-ret (x , y) f))))
-
-    -- A constant, under a probability measure.
-    ∫-prob : ∀ (μ : M X) → mass μ ≈ 1ᵂ → ∀ c → ∫ μ (λ _ → c) ≈ c
-    ∫-prob μ p c = N.trans (∫-cong μ (λ _ → N.sym (N.*-identityʳ c)))
-      (N.trans (∫-* μ c _) (N.trans (N.*-congˡ p) (N.*-identityʳ c)))
-
-    -- Each factor of a product with a probability measure is a marginal.
-    marginal₁ : ∀ (μ : M X) (ρ : M Y) → mass ρ ≈ 1ᵂ → map proj₁ (μ ⊗ ρ) ≈ᴹ μ
-    marginal₁ μ ρ p f = N.trans (∫-map proj₁ (μ ⊗ ρ) f)
-      (N.trans (∫-⊗ μ ρ _) (∫-cong μ (λ x → ∫-prob ρ p (f x))))
-
-    marginal₂ : ∀ (μ : M X) (ρ : M Y) → mass μ ≈ 1ᵂ → map proj₂ (μ ⊗ ρ) ≈ᴹ ρ
-    marginal₂ μ ρ p f = N.trans (∫-map proj₂ (μ ⊗ ρ) f)
-      (N.trans (∫-⊗ μ ρ _) (∫-prob μ p (∫ ρ f)))
-
-    -- One more draw is an independent pair.
-    draws-suc : ∀ n (P : M X)
-              → map (λ (x , xs) → x ∷ xs) (P ⊗ draws n P) ≈ᴹ draws (suc n) P
-    draws-suc n P f = N.trans (∫-map _ (P ⊗ draws n P) f)
-      (N.trans (∫-⊗ P (draws n P) _)
-        (N.sym (N.trans (∫->>= P _ f) (∫-cong P (λ x →
-          N.trans (∫->>= (draws n P) _ f)
-                  (∫-cong (draws n P) (λ xs → ∫-ret (x ∷ xs) f)))))))
-
-    mass-draws : ∀ n (P : M X) → mass P ≈ 1ᵂ → mass (draws n P) ≈ 1ᵂ
-    mass-draws zero    P p = ∫-ret [] _
-    mass-draws (suc n) P p =
-      N.trans (N.sym (draws-suc n P _))
-        (N.trans (∫-map _ (P ⊗ draws n P) _)
-          (N.trans (∫-⊗ P (draws n P) _)
-            (N.trans (∫-cong P (λ _ → mass-draws n P p)) p)))
-
-    times : ℕ → W → W
-    times zero    v = 0ᵂ
-    times (suc n) v = v +ᵂ times n v
-
-    Expect-zero : ∀ {μ : M X} {f v} → Expect μ f v → Expect μ (λ _ → 0ℚ) 0ᵂ
-    Expect-zero {f = f} {v} h =
-      Expect-cong _ (λ x → ℚP.*-zeroˡ (f x)) (N.trans (N.*-congʳ ⌜0⌝) (N.zeroˡ v))
-        (Expect-* 0ℚ h)
-
-    -- No draws: the sum is zero. `g` is any function whose integral exists.
-    Expect-none : ∀ {P : M X} {g w} (φ : X → ℚ) → mass P ≈ 1ᵂ → Expect P g w
-                → Expect (draws 0 P) (total φ) 0ᵂ
-    Expect-none {P = P} φ p h =
-      Expect-≈ᴹ (λ f → N.trans (∫-map (λ _ → []) P f)
-                  (N.trans (∫-prob P p (f [])) (N.sym (∫-ret [] f))))
-        (Expect-map P (λ _ → []) (total φ) (Expect-zero h))
-
-    -- A sum over `n` draws has `n` times the value of one.
-    Expect-total : ∀ n {P : M X} {φ u} → mass P ≈ 1ᵂ → Expect P φ u
-                 → Expect (draws n P) (total φ) (times n u)
-    Expect-total zero    {φ = φ} p h = Expect-none φ p h
-    Expect-total (suc n) {P} {φ} p h =
-      Expect-≈ᴹ (draws-suc n P)
-        (Expect-map (P ⊗ draws n P) (λ (x , xs) → x ∷ xs) (total φ)
-          (Expect-+
-            (Expect-map⁻ (P ⊗ draws n P) proj₁ φ
-              (Expect-≈ᴹ (λ f → N.sym (marginal₁ P (draws n P) (mass-draws n P p) f)) h))
-            (Expect-map⁻ (P ⊗ draws n P) proj₂ (total φ)
-              (Expect-≈ᴹ (λ f → N.sym (marginal₂ P (draws n P) p f)) (Expect-total n p h)))))
-
-    fromℕℚ-suc : ∀ n → fromℕℚ (suc n) ≡ 1ℚ + fromℕℚ n
-    fromℕℚ-suc n = trans
-      (cong (λ z → (ℤ.+ 1 ℤ.+ z) / 1) (sym (ℤP.*-identityʳ (ℤ.+ n))))
-      (cong (1ℚ +_) (sym (ℚP.normalize-coprime (Coprime.sym (Coprime.1-coprimeTo n)))))
-
-    repeat : ℕ → ℚ → ℚ
-    repeat zero    a = 0ℚ
-    repeat (suc n) a = a + repeat n a
-
-    repeat-* : ∀ n a → repeat n a ≡ fromℕℚ n * a
-    repeat-* zero    a = sym (ℚP.*-zeroˡ a)
-    repeat-* (suc n) a =
-      trans (cong₂ _+_ (sym (ℚP.*-identityˡ a)) (repeat-* n a))
-        (trans (sym (ℚP.*-distribʳ-+ a 1ℚ (fromℕℚ n)))
-               (cong (_* a) (sym (fromℕℚ-suc n))))
-
-    Expect-repeat : ∀ n {μ : M X} {f v} → Expect μ f v
-                  → Expect μ (λ x → repeat n (f x)) (times n v)
-    Expect-repeat zero    h = Expect-zero h
-    Expect-repeat (suc n) h = Expect-+ h (Expect-repeat n h)
-
-    -- `n` draws, each weighted by `n`, stand for the sum over the sample.
-    sample : ∀ n {P : M X} {φ v} → mass P ≈ 1ᵂ → Expect P (λ x → fromℕℚ n * φ x) v
-           → Expect (draws n P) (total φ) v
-    sample zero    {P} {φ} p h =
-      Expect-cong _ (λ _ → refl)
-        (Expect-unique (Expect-cong _ (λ x → sym (ℚP.*-zeroˡ (φ x))) N.refl (Expect-zero h)) h)
-        (Expect-none φ p h)
-    sample (suc m) {P} {φ} {v} p h =
-      Expect-cong _ (λ _ → refl) (N.sym v-sum) (Expect-total n p one-draw)
-      where
-        n = suc m
-        instance
-          n-pos : Positive (fromℕℚ n)
-          n-pos = ℚP.normalize-pos n 1
-          n-nonZero : NonZero (fromℕℚ n)
-          n-nonZero = ℚP.pos⇒nonZero (fromℕℚ n)
-        q = 1/ fromℕℚ n
-        instance
-          q-nonNeg : NonNegative q
-          q-nonNeg = ℚP.pos⇒nonNeg q {{ℚP.1/pos⇒pos (fromℕℚ n)}}
-
-        cancel : ∀ x → q * (fromℕℚ n * φ x) ≡ φ x
-        cancel x = trans (sym (ℚP.*-assoc q (fromℕℚ n) (φ x)))
-          (trans (cong (_* φ x) (ℚP.*-inverseˡ (fromℕℚ n))) (ℚP.*-identityˡ (φ x)))
-
-        one-draw : Expect P φ (⌜ q ⌝ *ᵂ v)
-        one-draw = Expect-cong _ cancel N.refl (Expect-* q h)
-
-        v-sum : v ≈ times n (⌜ q ⌝ *ᵂ v)
-        v-sum = Expect-unique h
-          (Expect-cong _ (λ x → repeat-* n (φ x)) N.refl (Expect-repeat n one-draw))
-
   -- One sample for each process, generated at the nominal point. The shift is
   -- varied in each event, by the analysis.
   module Simulated
@@ -497,8 +274,8 @@ module Experiment
     unbiased : ∀ s p → Finite (rate s (shiftAt p))
              → Expect (draws (size s) (law s)) (count (universe p)) (rate s (shiftAt p))
     unbiased s p fin =
-      Expect-cong _ (λ es → sym (count-is-a-sum p es)) N.refl
-        (sample (size s) (law-prob s) (represents s f _ expect-f))
+      unbiased-bin (universe p) counting "n" 0 (size s) (law-prob s) (represents s)
+        (Expect-cong _ (λ r → sym (integrand-counting p r)) N.refl expect-f)
       where
         f : Row Toy → ℚ
         f r = indicator (keep (calibrate (shiftAt p) r))
@@ -687,55 +464,3 @@ module Experiment
               → (∀ s p → NonNegative (count (universe p) (samples s)))
               → {Answer : Set} → ((Θ → W) → Answer) → Counts → Answer
   measurement I samples ok method d = method (λ θ → L-from I (estimate samples ok) θ d)
-
-------------------------------------------------------------------------
--- 7. The finite instance of part 0
-------------------------------------------------------------------------
-
--- Bags of points with rational weights. `ModelTests` has the proofs, so part 0
--- is not empty. The other instance is `qbs`, which also has `Processes`.
-finite : Measures 0ℓ
-finite = record
-  { numbers = CommutativeRing.commutativeSemiring ℚP.+-*-commutativeRing
-  ; M       = Bag.M
-  ; ∫       = T.∫
-  ; Expect  = λ μ f v → T.∫ μ f ≡ v
-  ; Finite  = λ _ → ⊤
-  ; ⌜_⌝     = λ q → q
-  ; ret     = Bag.ret
-  ; _>>=_   = Bag._>>=_
-  ; _⊙_     = T._⊙_
-  ; _⊕_     = _++_
-  ; none    = []
-  ; ∫-cong  = T.∫-cong
-  ; ∫-ret   = λ x f → trans (ℚP.+-identityʳ _) (ℚP.*-identityˡ (f x))
-  ; ∫->>=   = T.push-pull
-  ; ∫-⊙     = T.∫-⊙
-  ; ∫-⊕     = T.∫-++
-  ; ∫-none  = λ _ → refl
-  ; ∫-*     = T.∫-*
-  ; ∫-swap  = swap
-  ; ⌜0⌝     = refl
-  ; ⌜1⌝     = refl
-  ; Finite-resp   = λ _ _ → tt
-  ; Expect-cong   = λ μ f≡g v≡w h → trans (sym (T.∫-cong μ f≡g)) (trans h v≡w)
-  ; Expect-unique = λ h k → trans (sym h) k
-  ; Expect-+      = λ {_} {μ} {f} {g} h k → trans (T.∫-+ μ f g) (cong₂ _+_ h k)
-  ; Expect-*      = λ {_} {μ} {f} q h → trans (T.∫-* μ q f) (cong (q *_) h)
-  ; Expect-∫      = λ μ f _ _ → refl
-  ; Expect-≈ᴹ     = λ {_} {_} {_} {f} μ≈ν h → trans (sym (μ≈ν f)) h
-  ; Expect-map    = λ μ h f p → trans (∫-map h μ f) p
-  ; Expect-map⁻   = λ μ h f p → trans (sym (∫-map h μ f)) p
-  }
-  where
-    ∫-map : ∀ {X Y : Set} (h : X → Y) (μ : Bag.M X) f
-          → T.∫ (Bag._>>=_ μ (λ x → Bag.ret (h x))) f ≡ T.∫ μ (λ x → f (h x))
-    ∫-map h μ f = trans (T.push-pull μ (λ x → Bag.ret (h x)) f)
-      (T.∫-cong μ (λ x → trans (ℚP.+-identityʳ _) (ℚP.*-identityˡ (f (h x)))))
-
-    swap : ∀ {X Y : Set} (μ : Bag.M X) (ν : Bag.M Y) (f : X → Y → ℚ)
-         → T.∫ μ (λ x → T.∫ ν (f x)) ≡ T.∫ ν (λ y → T.∫ μ (λ x → f x y))
-    swap []            ν f = sym (trans (T.∫-const ν 0ℚ) (ℚP.*-zeroˡ (T.mass ν)))
-    swap ((w , x) ∷ μ) ν f =
-      trans (cong₂ _+_ (sym (T.∫-* ν w (f x))) (swap μ ν f))
-            (sym (T.∫-+ ν (λ y → w * f x y) (λ y → T.∫ μ (λ x′ → f x′ y))))

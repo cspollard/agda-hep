@@ -102,6 +102,9 @@ import HEP.Semantics.Transport
 import HEP.Semantics.Unused
 import HEP.Semantics.Weighted
 import HEP.Semantics.Yields
+import HEP.Stats.Estimate
+import HEP.Stats.Finite
+import HEP.Stats.Measures
 import HEP.Stats.Model
 import HEP.Transform.Optimize
 import HEP.Transform.Rewrite
