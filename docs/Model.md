@@ -148,7 +148,7 @@ Rows hold rational data, so every analysis is measurable with nothing to prove *
 | L1e. One example | a counting experiment with a background and one systematic, from model to likelihood. Its simulation runs through an `Analysis` of the DSL |
 
 - *Done when:* the example's likelihood is proved to be the density of its data, given exact `ν`, and its `ν̂` is proved unbiased. Every approximation it uses is a named hypothesis or a named function.
-- *Order:* a sketch of L1e with holes first, to test the interface before the rest is proved.
+- *Order:* a sketch of L1e with holes first, to test the interface before the rest is proved: [`sketch/Counting.agda`](../sketch/Counting.agda).
 - *Risk:* the interface may fit the finite instance and not `qbs`, so L1c should be tried on both.
 
 What follows L1 is in the [roadmap](roadmap.md).
