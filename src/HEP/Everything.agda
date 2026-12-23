@@ -29,6 +29,7 @@ import HEP.Core.Resolve
 import HEP.DSL.Algebra
 import HEP.DSL.Analysis
 import HEP.DSL.Arrow
+import HEP.DSL.Collection
 import HEP.DSL.Dependence
 import HEP.DSL.Equality
 import HEP.DSL.Expr
@@ -71,6 +72,7 @@ import HEP.ScaleFactor
 import HEP.Semantics
 import HEP.Semantics.Arrow
 import HEP.Semantics.Bridge
+import HEP.Semantics.Collection
 import HEP.Semantics.Constructs
 import HEP.Semantics.Core
 import HEP.Semantics.Counters

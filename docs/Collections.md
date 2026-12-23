@@ -1,6 +1,6 @@
 # Collections as values: the design
 
-**Status: accepted 2026-12-23, not built yet.** The recommendations of §6 are adopted, and stage 1 is next. Nothing here is in the library. It is step 4 of the [roadmap](roadmap.md), and starts with selecting and calibrating one collection.
+**Status: accepted 2026-12-23; stage 1 is built, stages 2 to 5 are not.** The recommendations of §6 are adopted. It is step 4 of the [roadmap](roadmap.md), and starts with selecting and calibrating one collection. Stage 1 is `HEP.DSL.Collection` and `HEP.Semantics.Collection` ([`Semantics.md`](Semantics.md), "Collections as values"). The marks below are as they were for the design, so **[checked]** and **[tested]** refer to the sketch.
 
 An analyst should define "good jets" once and use them in several analyses: count them, sum over them, loop over them, take the leading one. Today a fold or a `forEach` runs on an input collection only, so each use repeats the cut and the calibration.
 
@@ -76,26 +76,28 @@ A selection of a collection is an arrow of the category of records and pure maps
 ```agda
 data Coll (Γ : Schema) : Fields → Set where
   whole  : Ref Γ (objs fs) → Coll Γ fs
-  select : Ref Γ (objs fs) → Expr (inner fs Γ) bool → Exprs (inner fs Γ) gs → Coll Γ gs
+  selectRef : Ref Γ (objs fs) → Expr (inner fs Γ) bool → Exprs (inner fs Γ) gs → Coll Γ gs
+
+select : (name : String) → …   -- `selectRef`, by the source's name; `from` is `whole`
 
 refine : Coll Γ fs → Expr (inner fs Γ) bool → Exprs (inner fs Γ) gs → Coll Γ gs
 foldᶜ  : Coll Γ gs → Exprs (inner gs Γ) I → Fold I τ → Expr Γ τ
-eachᶜ  : Coll Γ gs → Analysis (inner gs Γ) → Analysis Γ
+forEachIn : Coll Γ gs → Analysis (inner gs Γ) → Analysis Γ
 ```
 
-`refine` is a function, not a constructor: selections compose into one, so `select` is a normal form. `whole` is kept apart from `select c (litB true) …`, which means the same, so that existing arrows print the kernels they print now.
+`refine` is a function, not a constructor: selections compose into one, so `selectRef` is a normal form. `whole` is kept apart from `selectRef c (litB true) …`, which means the same, so that existing arrows print the kernels they print now.
 
-`foldᶜ` and `eachᶜ` take any fold and any analysis:
+`foldᶜ` and `forEachIn` take any fold and any analysis:
 
-- `foldᶜ (select c k es) items f` folds over `c`, with `items` read through `es`, and with the *step* of `f` guarded: `ite keep new old` on each component of the state. `Fold.prefilter` and `Fold.premap` do this today.
-- `eachᶜ (select c k es) a` is `each c done (guard k (bind es a))`, with `a` moved by a renaming.
+- `foldᶜ (selectRef c k es) items f` folds over `c`, with `items` read through `es`, and with the *step* of `f` guarded: `ite keep new old` on each component of the state. `Fold.prefilter` and `Fold.premap` do this today.
+- `forEachIn (selectRef c k es) a` is `each c done (guard k (bind es a))`, with `a` moved by a renaming.
 
 ### Meaning
 
 ```agda
 elems : Universe → Row Γ → Coll Γ gs → List (ORow gs)
 elems u r (whole c)       = lookupRow r c
-elems u r (select c k es) = map (λ o → evalExprs u (innerRow o r) es)
+elems u r (selectRef c k es) = map (λ o → evalExprs u (innerRow o r) es)
                                 (filterᵇ (λ o → evalExpr u (innerRow o r) k) (lookupRow r c))
 ```
 
@@ -109,10 +111,10 @@ The universe is an argument, so a variation in the cut changes *which* objects t
 
 | Law | Statement | Status |
 |---|---|---|
-| Identity | `elems (select c true (all fields)) = elems (whole c)` | new, **[checked]** `select-id` |
+| Identity | `elems (selectRef c true (all fields)) = elems (whole c)` | new, **[checked]** `select-id` |
 | Fusion of selections (law 6, no weights) | `elems (refine C k f) = map f (filter k (elems C))` | new, **[checked]** `select-fuse` |
 | Fold | `foldᶜ C items f` = `f` run on `map items (elems C)`: every fold, tuple state and universe | new, **[checked]** `foldᶜ-eval` |
-| Loop over a selection = loop, then cut (law 7, no weights) | `meaning u (eachᶜ C a) w r ≡ concatMap (λ o → meaning u a w (innerRow o r)) (elems u r C)`, the same list in the same order | new, **[checked]** `eachᶜ-meaning` |
+| Loop over a selection = loop, then cut (law 7, no weights) | `meaning u (forEachIn C a) w r ≡ concatMap (λ o → meaning u a w (innerRow o r)) (elems u r C)`, the same list in the same order | new, **[checked]** `forEachIn-meaning` |
 | Renaming | `elems` of a renamed collection reads the renamed row | new, **[checked]** `elems-rename` |
 | Transport | `along f a` at `r` is `a` at `⟦ f ⟧ r` | `meaning-arr`, once arrows have the new entry |
 | Identity and associativity of steps, `via` over `∥` | | from `𝕄` being a functor, unchanged |
@@ -220,7 +222,7 @@ countObjects "good jets" goodJets        -- each jet: passed or failed
 
 It is `each` over the source with a `tally`, so it needs nothing new, and gives one row that counts objects, with one copy per variation **[checked]**, **[tested]**. In a pipeline it is recorded once, before the uses. The name is given, not printed from the cut. Written twice in one channel it is refused, as cuts are **[checked]**.
 
-The row of a `refine`d definition counts from the *source*. A row relative to the previous definition is `eachᶜ previous (tally name k)`, by the same means.
+The row of a `refine`d definition counts from the *source*. A row relative to the previous definition is `forEachIn previous (tally name k)`, by the same means.
 
 ### e. Scope
 
@@ -249,7 +251,7 @@ Both come from today's treatment of arrows, not from collections, but good jets 
 
 Each stage ends with `make check` and `make rt-test` passing.
 
-**Stage 1. Values, folds and loops.** Useful alone: it covers the use case.
+**Stage 1. Values, folds and loops.** ✅ Built. Useful alone: it covers the use case. Built as described, with these names: the constructor is `selectRef` and `select` takes the source's name; the loop is `forEachIn`; the fold `product` is in `HEP.DSL.Fold`. The test analysis in `rt-test` is `good`.
 - *Deliverable:* `Coll`, `select`, `refine`, `countIn`, `sumIn`, `leadingIn`, `foldᶜ`, `forEachIn`, `countObjects`, `weighAll`; their laws; an example with good jets and a scale factor.
 - *Files:* new `HEP/DSL/Collection.agda` and `HEP/Semantics/Collection.agda`; exports in `HEP.agda`; new `test/CollectionTests.agda`; one new analysis in `exe/Emit.agda` and `runtime/test_kernel.c`; `Semantics.md`, `Categories.md`.
 - *Done when:* the laws of §2 are in the library, the counterexamples of §3c are tests, and the example is in `rt-test`.
@@ -287,7 +289,7 @@ All four were answered as recommended.
 
 ## 7. The sketch
 
-Three modules (about 1000 lines), which import the library and change nothing in it. They were written in a scratch directory and are not in the repository. Stage 1 would start from them.
+Three modules (about 1000 lines), which import the library and change nothing in it. They were written in a scratch directory and are not in the repository. Stage 1 started from them; the arrows with selections in `Collections` are still only there.
 
 | Module | Contents |
 |---|---|

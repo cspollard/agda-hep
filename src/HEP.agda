@@ -10,6 +10,7 @@ open import HEP.Category.Fold      public
 open import HEP.DSL.Types          public
 open import HEP.DSL.Analysis       public
 open import HEP.DSL.Surface        public
+open import HEP.DSL.Collection     public
 open import HEP.DSL.Algebra        public
 open import HEP.DSL.Variations     public
 open import HEP.DSL.Dependence     public

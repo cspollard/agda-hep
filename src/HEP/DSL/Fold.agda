@@ -160,6 +160,11 @@ count = mkFold ("n" ≔ litN 0 ⨾ done)
                ("n" ≔ add (col here) (litN 1) ⨾ done)
                (col here)
 
+product : Fold (("x" , num) ∷ []) num
+product = mkFold ("p" ≔ litN 1 ⨾ done)
+                 ("p" ≔ mul (col here) (col (there here)) ⨾ done)
+                 (col here)
+
 -- The largest input, or `z` if there is no larger one.
 maximum : Decimal → Fold (("x" , num) ∷ []) num
 maximum z =

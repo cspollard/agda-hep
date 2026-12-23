@@ -44,6 +44,39 @@ An `Analysis` is a term of the free presheaf of commutative monoids over the ste
 
 The one expression form that looks at the active variation is `varied v nominal shifted`: it is `shifted` when `v` is active and `nominal` otherwise. It can appear in any cut, weight or observable, including inside the items, start or step of a `fold` over a collection, where it shifts every object that reads it.
 
+### Collections as values
+
+A `Coll Γ gs` ([`HEP.DSL.Collection`](../src/HEP/DSL/Collection.agda)) is a collection computed from a source column: the objects that pass one cut, in order, each with computed fields. `select "jets" cut fields` makes one, `from "jets"` is the source itself and `refine` selects from a value. It is a pure map with no weights and no records. Its meaning on a row is the list `elems u r C` ([`HEP.Semantics.Collection`](../src/HEP/Semantics/Collection.agda)), so in a universe a variation in the cut changes which objects there are, and one in a field their values.
+
+Folds and loops over it are **derived forms**: they expand to `fold`, `each`, `guard` and `bind`, so there is no new generator or leaf, and the core, the kernels and their proofs are unchanged.
+
+| Form | Expands to |
+|---|---|
+| `foldᶜ C items f` | a fold over the source, with the items read through the fields and the step skipping the objects that fail |
+| `countIn`, `sumIn`, `leadingIn` | `foldᶜ` with `count`, `sum`, `leading` |
+| `forEachIn C a` | `each` over the source, the cut (silent), the fields bound, and `a` renamed |
+| `countObjects name C` | `each` over the source with a `tally`: one cutflow row that counts objects |
+| `weighAll s C w` | `weighˢ s` of the product of `w` over `C` |
+
+These are proved, each in every universe:
+
+| Law | Statement | Name |
+|---|---|---|
+| Identity | keeping every object with its own fields is the source | `select-id` |
+| Fusion of selections | `elems (refine C k f)` is `map f (filter k (elems C))`, so two selections are one pass | `select-fuse` |
+| Fold | `foldᶜ C items f` is `f` run on `map items (elems C)`, for every fold | `foldᶜ-eval` |
+| Loop | the meaning of `forEachIn C a` is that of `a` for each object of `elems C`, the same records in the same order | `forEachIn-meaning` |
+| Renaming | a renamed collection reads the renamed row | `elems-rename` |
+| Joint weight | the factor of `weighAll` is the product over `elems C` | `weighAll-factor` |
+
+A step is guarded and not its items: items set to zero are wrong for `count` and `leading` ([`CollectionTests`](../test/CollectionTests.agda)).
+
+**Weights of objects are fields.** `withSF s (# "sf")` inside `forEachIn` weighs each object's fills by its own factor. `weighAll s C (# "sf")` weighs the event by the product. **`weighAll` over a selection leaves out the objects that failed**, so an inefficiency factor needs the product over the source: `weighAll s (from "jets") (ite keep sf ineff)`. A slot of `weighAll` is counted once per application, not once per object. The duplicate check refuses one slot in a joint and then a per-object weight, also for disjoint selections, and does not see one field used under two slots.
+
+**Cutflows.** Object cuts record nothing. `countObjects` is written where the row is wanted, and twice in one channel `compile` refuses it, as for cuts.
+
+**Tested, not proved:** that `countObjects` counts as said (by evaluation, on a few events), and that the compiled kernels of an analysis with these forms give what the specification gives (`rt-test`, analysis `good`). The specification there is that of the expanded syntax, so `rt-test` checks the lowering, not the expansion; the laws above are what check the expansion.
+
 ### Variations
 
 An event is evaluated once nominally and once for each variation the analysis mentions (`HEP.DSL.Variations.variations`), with only that variation active:

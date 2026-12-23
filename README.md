@@ -30,7 +30,7 @@ Per-module detail lives in the rendered HTML (`make html`); this is only the lay
 | Layer | Where | What |
 | --- | --- | --- |
 | Foundations | `HEP/Variation`, `HEP/ScaleFactor`, `HEP/Category/*` | Variation families, SF slot bitmasks, `Selective`, dense histograms; the category of commutative monoids and the free presheaf of them on leaves. |
-| DSL | `HEP/DSL/*` | Column schemas, the typed `Expr`, `Analysis` (the free presheaf of commutative monoids over the generators of `HEP.DSL.Generators`, with the usual names as notation), steps (chains of generators) and pipelines (steps that record on the way, built by `do`-notation), renamings and arrows between schemas, surface combinators, algebras, pretty printer. |
+| DSL | `HEP/DSL/*` | Column schemas, the typed `Expr`, `Analysis` (the free presheaf of commutative monoids over the generators of `HEP.DSL.Generators`, with the usual names as notation), steps (chains of generators) and pipelines (steps that record on the way, built by `do`-notation), renamings and arrows between schemas, selections of collections as values, surface combinators, algebras, pretty printer. |
 | Backends | `HEP/Backend/*`, `HEP/Transform/*` | `Static` (+ proofs), `Check` (what must hold before compiling), `Plan` (tensor layout), `Eval` and `Cutflow` evaluators, `Optimize` (proved `deadBranchElim`). |
 | Examples | `HEP/Examples/*` | A toy schema of scalar columns and one with jets, each with a demo analysis. |
 | Semantics | `HEP/Semantics*`, `HEP/Transform/Rewrite` | Equivalence of analyses, proven laws, and proof-carrying rewrites (see `docs/Semantics.md`). `HEP/Semantics/Meaning*`: one meaning of an analysis, a natural transformation, with the evaluators proved to be its images (see `docs/Meaning.md`). |

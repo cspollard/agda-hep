@@ -1,0 +1,236 @@
+{-# OPTIONS --without-K --safe #-}
+
+-- Collections as values (`HEP.DSL.Collection`): the examples of
+-- `docs/Collections.md` over `Jets`, what goes wrong without them, the weights
+-- and the cutflow rows. All by evaluation, so these are tests on a few events;
+-- the laws are in `HEP.Semantics.Collection`.
+module CollectionTests where
+
+open import Data.Bool.Base using (Bool; true; false)
+open import Data.List.Base using (List; []; _∷_; map)
+open import Data.Maybe.Base using (Maybe; just; nothing)
+open import Data.Nat.Base using (ℕ)
+open import Data.Product.Base using (_×_; _,_)
+open import Data.Rational.Base using (ℚ; 1ℚ)
+open import Data.String.Base using (String)
+open import Relation.Binary.PropositionalEquality using (_≡_; refl)
+
+open import HEP.DSL.Types
+open import HEP.DSL.Analysis
+open import HEP.DSL.Collection
+open import HEP.DSL.Fold as F using ()
+open import HEP.DSL.Step using (via; Pipeline; recordᶜ; idᶜ; applyᶜ)
+open import HEP.DSL.Dependence using (reaches)
+open import HEP.Backend.Eval using (evalStream; FillRecord; varId; fillWgt; value; histPath)
+open import HEP.Backend.Cutflow using (cutflowStream)
+open import HEP.Backend.Static using (reapplied)
+open import HEP.Backend.Check using (check; repeatedRow; duplicateSF)
+open import HEP.Core.Reducer using (mkCounts)
+open import HEP.Semantics.Core using (rows)
+open import HEP.Semantics.Expr using (evalExpr)
+open import HEP.Semantics.Collection using (elems)
+open import HEP.Examples.Jets
+
+private
+  q : ℕ → ℚ
+  q = fromℕℚ
+
+------------------------------------------------------------------------
+-- The definition
+------------------------------------------------------------------------
+
+GoodFields : Fields
+GoodFields = ("pt" , num) ∷ ("btag" , bool) ∷ ("sf" , num) ∷ []
+
+-- `pt` calibrated, 25% higher in variation 1. The cut is on the calibrated one.
+-- (Its schema has to be written: `inner fs Γ` does not determine `Γ`.)
+pt′ : Expr (inner JetFields Jets) num
+pt′ = varied 1 (col here) (mul (col here) (lit (dec 125 2)))
+
+goodJets : Coll Jets GoodFields
+goodJets = select "jets" (ge pt′ (litN 40))
+             (  "pt"   ≔ pt′
+              ⨾ "btag" ≔ # "btag"
+              ⨾ "sf"   ≔ ite (# "btag") (lit (dec 5 1)) (litN 2)
+              ⨾ done)
+
+nGood htGood leadGood : Expr Jets num
+nGood    = countIn goodJets
+htGood   = sumIn goodJets (# "pt")
+leadGood = leadingIn goodJets (# "pt") (# "sf") (negD 1 0)
+
+-- A definition from a definition.
+goodB : Coll Jets (("pt" , num) ∷ [])
+goodB = refine goodJets (# "btag") ("pt" ≔ # "pt" ⨾ done)
+
+-- 60 (tagged), 35, 30 (tagged): one is good, and two in variation 1, where 35
+-- becomes 43.75.
+event₁ : Event Jets
+event₁ = jetEvent 1 50 ((35 , false) ∷ (60 , true) ∷ (30 , true) ∷ []) true
+
+at : ∀ {τ} → Maybe ℕ → Expr Jets τ → ⟦ τ ⟧ᵀ
+at u e = evalExpr u (row event₁) e
+
+_ : at nothing nGood ≡ q 1
+_ = refl
+_ : at (just 1) nGood ≡ q 2
+_ = refl
+_ : at nothing htGood ≡ q 60
+_ = refl
+_ : at (just 1) htGood ≡ toℚ (dec 11875 2)      -- 43.75 + 75
+_ = refl
+_ : at nothing leadGood ≡ toℚ (dec 5 1)
+_ = refl
+_ : elems nothing (row event₁) goodB ≡ (q 60 ∷ []) ∷ []
+_ = refl
+
+------------------------------------------------------------------------
+-- One definition, several uses
+------------------------------------------------------------------------
+
+goodAnalysis : Analysis Jets
+goodAnalysis =
+    hist1D "met" metAxis (# "met")
+  ∥ channel "two" (when (ge nGood (litN 2)) (hist1D "ht" htAxis htGood))
+  ∥ channel "jet" (forEachIn goodJets
+      (hist1D "pt" htAxis (# "pt") ∥ withSF 4 (# "sf") (hist1D "wpt" htAxis (# "pt"))))
+  ∥ channel "b" (forEachIn goodB (hist1D "pt" htAxis (# "pt")))
+
+shown : List FillRecord → List (String × Maybe ℕ × ℚ × ℚ)
+shown = map (λ f → histPath f , varId f , value f , fillWgt f)
+
+_ : shown (evalStream goodAnalysis (event₁ ∷ []))
+    ≡ ("met"    , nothing , q 50 , q 1)
+    ∷ ("jet/pt"  , nothing , q 60 , q 1) ∷ ("jet/wpt" , nothing , q 60 , toℚ (dec 5 1))
+    ∷ ("b/pt"    , nothing , q 60 , q 1)
+    ∷ ("met"    , just 1  , q 50 , q 1)
+    ∷ ("two/ht"  , just 1  , toℚ (dec 11875 2) , q 1)
+    ∷ ("jet/pt"  , just 1  , toℚ (dec 4375 2) , q 1) ∷ ("jet/wpt" , just 1 , toℚ (dec 4375 2) , q 2)
+    ∷ ("jet/pt"  , just 1  , q 75 , q 1) ∷ ("jet/wpt" , just 1 , q 75 , toℚ (dec 5 1))
+    ∷ ("b/pt"    , just 1  , q 75 , q 1)
+    ∷ []
+_ = refl
+
+-- It passes every check of `compile`.
+_ : check goodAnalysis ≡ []
+_ = refl
+
+-- The variation reaches what reads the collection, and not `met`.
+_ : reaches goodAnalysis 1 "met" ≡ false
+_ = refl
+_ : reaches goodAnalysis 1 "b/pt" ≡ true
+_ = refl
+
+------------------------------------------------------------------------
+-- What does not work
+------------------------------------------------------------------------
+
+-- Only changing the items of the objects that fail is not enough. `count` does
+-- not read its items: whatever they are, it counts all three jets.
+_ : ∀ {I} (items : Exprs (inner JetFields Jets) I)
+  → at nothing (foldᶜ (from "jets") items F.count) ≡ q 3
+_ = λ items → refl
+
+-- And `leading` notices them. No jet here is good, so the answer is the default,
+-- -1. With the failing jets' key and value set to zero it is 0.
+none-good : Event Jets
+none-good = jetEvent 1 50 ((35 , false) ∷ []) true
+
+zeroed : Expr Jets num
+zeroed = foldᶜ (from "jets") (  "k" ≔ ite (ge pt′ (litN 40)) pt′ (litN 0)
+                        ⨾ "v" ≔ ite (ge pt′ (litN 40)) pt′ (litN 0) ⨾ done)
+                (F.leading (negD 1 0))
+
+_ : evalExpr nothing (row none-good) leadGood ≡ toℚ (negD 1 0)
+_ = refl
+_ : evalExpr nothing (row none-good) zeroed ≡ q 0
+_ = refl
+
+------------------------------------------------------------------------
+-- Weights: joint or apart
+------------------------------------------------------------------------
+
+twoGood : Event Jets
+twoGood = jetEvent 1 50 ((60 , true) ∷ (30 , true) ∷ (80 , false) ∷ []) true
+
+hpt : Analysis (inner GoodFields Jets)
+hpt = hist1D "pt" htAxis (# "pt")
+
+joint-loop apart-loop : Analysis Jets
+joint-loop = via (weighAll 3 goodJets (# "sf")) (forEachIn goodJets hpt)
+apart-loop = forEachIn goodJets (withSF 3 (# "sf") hpt)
+
+nominal : Analysis Jets → List (ℚ × ℚ)
+nominal a = go (evalStream a (twoGood ∷ []))
+  where
+    go : List FillRecord → List (ℚ × ℚ)
+    go [] = []
+    go (f ∷ fs) with varId f
+    ... | nothing = (value f , fillWgt f) ∷ go fs
+    ... | just _  = go fs
+
+-- Each jet has the product of both factors, 0.5 · 2, or its own.
+_ : nominal joint-loop ≡ (q 60 , q 1) ∷ (q 80 , q 1) ∷ []
+_ = refl
+_ : nominal apart-loop ≡ (q 60 , toℚ (dec 5 1)) ∷ (q 80 , q 2) ∷ []
+_ = refl
+
+-- A joint weight that counts the jets that failed: over the source.
+withFailed : Analysis Jets
+withFailed = via (weighAll 3 (from "jets")
+                           (ite (ge pt′ (litN 40)) (ite (# "btag") (lit (dec 5 1)) (litN 2)) (litN 3)))
+                 (hist1D "met" metAxis (# "met"))
+_ : nominal withFailed ≡ (q 50 , q 3) ∷ []
+_ = refl
+
+-- Over the good jets the same factor leaves the failing one's 3 out: 0.5 · 2.
+_ : nominal (via (weighAll 3 goodJets (ite (ge (# "pt") (litN 40)) (# "sf") (litN 3)))
+                 (hist1D "met" metAxis (# "met")))
+    ≡ (q 50 , q 1) ∷ []
+_ = refl
+
+-- The slot is seen, once for the product and once for the loop. Both at once is
+-- refused, and side by side is not.
+_ : reapplied [] (via (weighAll 3 goodJets (# "sf")) apart-loop) ≡ 3 ∷ []
+_ = refl
+_ : reapplied [] (joint-loop ∥ apart-loop) ≡ []
+_ = refl
+_ : check (via (weighAll 3 goodJets (# "sf")) apart-loop) ≡ duplicateSF 3 ∷ []
+_ = refl
+
+-- What it does not see: one factor under two slots. True of any column today.
+_ : reapplied [] (forEachIn goodJets (withSF 3 (# "sf") (withSF 4 (# "sf") hpt))) ≡ []
+_ = refl
+
+-- It is also strict: the same slot for two disjoint selections of the jets, one
+-- after the other, is refused, though no jet is weighed twice.
+goodL : Coll Jets GoodFields
+goodL = refine goodJets (notB (# "btag")) (allFields GoodFields {Jets})
+goodBsf : Coll Jets GoodFields
+goodBsf = refine goodJets (# "btag") (allFields GoodFields {Jets})
+
+_ : reapplied [] (via (weighAll 3 goodL (# "sf")) (via (weighAll 3 goodBsf (# "sf")) (hist1D "met" metAxis (# "met"))))
+    ≡ 3 ∷ []
+_ = refl
+
+------------------------------------------------------------------------
+-- Cutflow rows
+------------------------------------------------------------------------
+
+-- One row for the definition: how many of the source's objects it keeps, with
+-- one copy for each variation.
+_ : rows (cutflowStream (countObjects "good jets" goodJets) (event₁ ∷ []))
+    ≡ mkCounts 1 2 (q 1) (q 2) ∷ mkCounts 2 1 (q 2) (q 1) ∷ []
+_ = refl
+
+-- As a pipeline it is recorded once, however many uses follow.
+defined : Pipeline Jets Jets
+defined = recordᶜ (countObjects "good jets" goodJets) idᶜ
+
+_ : check (applyᶜ defined goodAnalysis) ≡ []
+_ = refl
+
+-- Counted at each use, two uses in one channel are refused.
+_ : check (countObjects "good jets" goodJets ∥ countObjects "good jets" goodJets)
+    ≡ repeatedRow "" "good jets" ∷ []
+_ = refl

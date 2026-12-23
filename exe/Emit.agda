@@ -32,6 +32,9 @@ open import HEP.DSL.Arrow using (_⇒_; []; _∷ᵉ_; _∷ᶜ_)
 open import HEP.DSL.Step using (along; via; arrˢ; letˢ; whereˢ; weighˢ; _⨾_)
 open import HEP.DSL.Rename using (renameᵃ; byNameWith)
 open import HEP.DSL.Fold using (sumOver)
+open import HEP.DSL.Collection
+  using (Coll; from; select; refine; countIn; sumIn; leadingIn; forEachIn
+        ; countObjects; weighAll)
 open import HEP.Backend.Plan
 open import HEP.Category.Fold using (sumw; sumw2; sumwx)
 open import HEP.DSL.Sites using (cutSites)
@@ -184,6 +187,67 @@ smallAnalysis =
 movedAnalysis : Analysis Jets
 movedAnalysis =
   renameᵃ (byNameWith (("clusters" , "jets") ∷ ("energy" , "met") ∷ [])) smallAnalysis
+
+------------------------------------------------------------------------
+-- Good jets, defined once (`HEP.DSL.Collection`)
+------------------------------------------------------------------------
+
+-- `pt` calibrated, and 25% higher in variation 1, so the cut on it lets other
+-- jets through. The factors multiply exactly in f64.
+goodJets : Coll Jets (("pt" , num) ∷ ("sf" , num) ∷ ("btag" , bool) ∷ [])
+goodJets =
+  select "jets" (ge calibrated (litN 40))
+    (  "pt"   ≔ calibrated
+     ⨾ "sf"   ≔ ite (# "btag") (varied 2 (lit (dec 5 1)) (lit (dec 25 2))) (litN 2)
+     ⨾ "btag" ≔ # "btag"
+     ⨾ done)
+  where
+    calibrated : Expr (inner JetFields Jets) num
+    calibrated = varied 1 (# "pt") (mul (# "pt") (lit (dec 125 2)))
+
+goodB : Coll Jets (("pt" , num) ∷ [])
+goodB = refine goodJets (# "btag") ("pt" ≔ # "pt" ⨾ done)
+
+-- Every derived form, several uses of one definition, and a definition whose cut
+-- reads a value of the event, bound first: its fold and its loop read it.
+goodAnalysis : Analysis Jets
+goodAnalysis =
+    hist1D "met" metAxis (# "met")
+  ∥ channel "obs"
+      (  hist1D "n" countAxis (countIn goodJets)
+       ∥ hist1D "nb" countAxis (countIn goodB)
+       ∥ hist1D "ht" htAxis (sumIn goodJets (# "pt"))
+       ∥ hist1D "lead" htAxis (leadingIn goodJets (# "pt") (# "pt") (negD 1 0))
+       ∥ hist1D "leadsf" countAxis (leadingIn goodJets (# "pt") (# "sf") (negD 1 0)))
+  ∥ channel "two"
+      (whenAs "two good" (ge (countIn goodJets) (litN 2))
+        (hist1D "ht" htAxis (sumIn goodJets (# "pt"))))
+  ∥ channel "count" (countObjects "good jets" goodJets ∥ countObjects "good b" goodB)
+  ∥ channel "jet"
+      (forEachIn goodJets
+        (  hist1D "pt" htAxis (# "pt")
+         ∥ withSF 4 (# "sf") (hist1D "wpt" htAxis (# "pt"))
+         ∥ whenAs "hard" (ge (# "pt") (# "met")) (hist1D "hard" htAxis (# "pt"))))
+  ∥ channel "b" (forEachIn goodB (hist1D "pt" htAxis (# "pt")))
+  ∥ channel "joint"
+      (via (weighAll 3 goodJets (# "sf"))
+        (  hist1D "met" metAxis (# "met")
+         ∥ forEachIn goodB (hist1D "pt" htAxis (# "pt"))))
+  -- The jets that fail have a factor too, so over the source.
+  ∥ channel "ineff"
+      (via (weighAll 6 (from "jets")
+             (ite (ge (varied 1 (# "pt") (mul (# "pt") (lit (dec 125 2)))) (litN 40))
+                  (ite (# "btag") (lit (dec 5 1)) (litN 2))
+                  (lit (dec 5 1))))
+        (hist1D "met" metAxis (# "met")))
+  ∥ channel "rel"
+      (via (letˢ "soft" (mul (sumIn goodJets (# "pt")) (lit (dec 25 2))))
+        (  hist1D "n" countAxis (countIn relJets)
+         ∥ hist1D "sum" htAxis (sumIn relJets (add (# "pt") (# "soft")))
+         ∥ forEachIn relJets (hist1D "pt" htAxis (add (# "pt") (# "soft")))))
+  where
+    relJets : Coll ("soft" ∶ num ∷ Jets) (("pt" , num) ∷ [])
+    relJets = select "jets" (ge (# "pt") (# "soft")) ("pt" ≔ # "pt" ⨾ done)
 
 ------------------------------------------------------------------------
 -- Pseudo-random events. All values are multiples of 0.25, so exact in f64,
@@ -377,6 +441,9 @@ private
     ++ cShape "MOVED" movedAnalysis
     ++ cArray "double" "moved_expected" (map cNum (reference movedAnalysis es))
     ++ cutArray "moved" movedAnalysis es
+    ++ cShape "GOOD" goodAnalysis
+    ++ cArray "double" "good_expected" (map cNum (reference goodAnalysis es))
+    ++ cutArray "good" goodAnalysis es
 
   header : String
   header =
@@ -407,6 +474,7 @@ private
     and compile (just 8) "calib" calibratedAnalysis
     and compile (just 8) "bound" boundAnalysis
     and compile (just 8) "moved" movedAnalysis
+    and compile (just 8) "good" goodAnalysis
 
 main : Main
 main = run (write kernels)

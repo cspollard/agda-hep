@@ -82,6 +82,8 @@ Read as an arrow `X → N (1 + Y)`, `k` never fails, so an object that fails is 
 
 Traversing in `P` is not a substitute. There a failing object fails the event, and two passes do not fuse into one.
 
+**A selection as a value.** Without weights, `select k` needs no effect but failure, so it is a **pure map** `List X → List Y` of `𝔼`: keep by one cut, then compute fields. This is `Coll` (`HEP.DSL.Collection`). It is not a new primitive: folds and loops over it are derived from `fold`, `each`, `where` and `let`, by laws 6 and 7 without weights (`select-fuse`, `forEachIn-meaning`, `foldᶜ-eval` in `HEP.Semantics.Collection`). The weights of the objects are fields, and multiplying them into the event is a step written apart (`weighAll`), which takes its product over the value and so not over the objects that failed.
+
 **Apart.** Each object contributes on its own, carrying the event's weight. This is `each`, and it belongs to folds: from a contribution `f : X → Y` it makes `List X → Y` by adding over the list, before the effect is read (§2.5). It is used only at the end, to fill once per object.
 
 At a single variation this is the same as `split : P (List X) → List (P X)` followed by adding, and `split` is `collapsePO`. For a general `N` there is no `split`: the length of the list may depend on the effect, as it does on the variation.
@@ -199,12 +201,13 @@ In the DSL these are the **pipelines** (`Pipeline`, `HEP.DSL.Step`). The syntax 
 | operations, `let` | composition | observables, derived quantities | expressions; `bind` |
 | renaming, projection | a column for each column | run an analysis on another schema | `renameᵃ` with `byName`, `byNameWith` (§9.3) |
 | `over f` | a fold run on a list | `HT`, counts, `leading` | `fold`, `HEP.DSL.Fold` |
+| selections of a list | filter, then compute fields | good jets, defined once | derived: `Coll`, `foldᶜ`, `forEachIn` (`HEP.DSL.Collection`) |
 | records, options, pairs | products, coproducts, lists | candidates, overlap removal | missing |
 | **Steps, `Kl(P)`** | | | |
 | `let`, `arr f` | a pure arrow | calibrate, define, project | `letˢ`, `arrˢ` (§9) |
 | `where p` | succeed or fail | a cut, a trigger | `whereˢ` |
 | `weigh s w` | a weight, in slot `s` | a scale factor | `weighˢ` |
-| `select k` | §2.3, joint | object definitions, with their scale factors | missing |
+| `select k` | §2.3, joint | object definitions, with their scale factors | missing as a step; `weighAll` over a `Coll` gives the weights |
 | `⨾` | Kleisli composition | chain, name and reuse steps | `⨾`, on `Step`; `⨾ᶜ`, on `Pipeline` |
 | **Folds** | | | |
 | `hist`, `tally` | a leaf | histograms, cutflow rows | `hist1D`, `tally` |
@@ -250,7 +253,7 @@ Rewrites and compilation may use these. `=` means equality of effects in `N`: fo
 - **`Σy²` has two forms in the code.** The specification of a bin is per event (`binState`, §2.5), and the kernels compute it for every analysis (`kernel-bin`). `HEP.Core.Program` still gives each emission `(w, w²)`, whose sum over fills, `histState`, is a bin's only if no event fills it twice. `HEP.Backend.FillsOnce` finds the histograms where that is certain. Kernels add `w²` per fill there, by law 10, and end each event in the others (`needScratch` lists them).
 - **The effect is fixed.** Weights and variations are built in, and data is simulation with weight 1. `DataKind` exists but restricts nothing.
 - **A failed cut is an empty bag** in `stepM`, so its weight is lost there. `HEP.Backend.Cutflow` keeps it separately.
-- **No expression has a collection as its value**, and `inner` drops collections inside loops, so `select`, pairs and overlap removal cannot be written.
+- **No expression has a collection as its value**, and `inner` drops collections inside loops, so pairs and overlap removal cannot be written. A selection of one collection is a value outside the expressions (`Coll`, [`Collections.md`](Collections.md)), used by folds and loops directly and not yet by arrows.
 - **Arrows change only scalar columns.** A collection is passed on whole (§9), so a jet calibration cannot be written as a step.
 
 ## 7. What is checked
@@ -260,6 +263,7 @@ Rewrites and compilation may use these. `=` means equality of effects in `N`: fo
 | Claim | Where |
 |---|---|
 | Laws 1 to 5 of §4 for the DSL, below | `HEP.DSL.Step`, `HEP.Semantics.Step` |
+| Laws 6 and 7 of §4 without weights, for selections as values (`Coll`) | `HEP.Semantics.Collection` |
 | Weighted bags are a monad, commutative up to order | `HEP.Category.Bag` |
 | Commutative reducers: chunks, order, homomorphisms | `HEP.Core.Reducer` |
 | Folds over objects: `map`, `zipWith`, `premap`, `prefilter` | `HEP.Semantics.Fold` |
