@@ -6,6 +6,7 @@
 module HEP.Stats.Measures where
 
 open import Algebra.Bundles using (CommutativeSemiring)
+open import Data.Bool.Base using (Bool; true; false; if_then_else_)
 open import Data.List.Base using (List; []; _∷_)
 open import Data.Maybe.Base using (Maybe; just; nothing)
 open import Data.Nat.Base using (ℕ; zero; suc)
@@ -138,14 +139,35 @@ record Measures ℓ : Set (lsuc ℓ) where
   marginal₂ μ ρ p f = N.trans (∫-map proj₂ (μ ⊗ ρ) f)
     (N.trans (∫-⊗ μ ρ _) (∫-prob μ p (∫ ρ f)))
 
+  -- The integral is additive in its integrand: swap with a measure on two points.
+  ∫-+ : ∀ (μ : M X) f g → ∫ μ (λ x → f x +ᵂ g x) ≈ ∫ μ f +ᵂ ∫ μ g
+  ∫-+ μ f g = N.trans (∫-cong μ (λ x → N.sym (both (λ b → if b then f x else g x))))
+    (N.trans (∫-swap μ two (λ x b → if b then f x else g x)) (both _))
+    where
+      two : M Bool
+      two = ret true ⊕ ret false
+
+      both : ∀ h → ∫ two h ≈ h true +ᵂ h false
+      both h = N.trans (∫-⊕ _ _ h) (N.+-cong (∫-ret true h) (∫-ret false h))
+
+  ∫-0 : ∀ (μ : M X) → ∫ μ (λ _ → 0ᵂ) ≈ 0ᵂ
+  ∫-0 μ = N.trans (∫-cong μ (λ _ → N.sym (N.zeroˡ 0ᵂ))) (N.trans (∫-* μ 0ᵂ _) (N.zeroˡ _))
+
+  ∏-cong : ∀ {f g : X → W} → (∀ x → f x ≈ g x) → ∀ xs → ∏ f xs ≈ ∏ g xs
+  ∏-cong p []       = N.refl
+  ∏-cong p (x ∷ xs) = N.*-cong (p x) (∏-cong p xs)
+
+  -- The first of the draws, then the others.
+  ∫-draws-suc : ∀ n (P : M X) f
+              → ∫ (draws (suc n) P) f ≈ ∫ P (λ x → ∫ (draws n P) (λ xs → f (x ∷ xs)))
+  ∫-draws-suc n P f = N.trans (∫->>= P _ f) (∫-cong P (λ x →
+    N.trans (∫->>= (draws n P) _ f) (∫-cong (draws n P) (λ xs → ∫-ret (x ∷ xs) f))))
+
   -- One more draw is an independent pair.
   draws-suc : ∀ n (P : M X)
             → map (λ (x , xs) → x ∷ xs) (P ⊗ draws n P) ≈ᴹ draws (suc n) P
   draws-suc n P f = N.trans (∫-map _ (P ⊗ draws n P) f)
-    (N.trans (∫-⊗ P (draws n P) _)
-      (N.sym (N.trans (∫->>= P _ f) (∫-cong P (λ x →
-        N.trans (∫->>= (draws n P) _ f)
-                (∫-cong (draws n P) (λ xs → ∫-ret (x ∷ xs) f)))))))
+    (N.trans (∫-⊗ P (draws n P) _) (N.sym (∫-draws-suc n P f)))
 
   mass-draws : ∀ n (P : M X) → mass P ≈ 1ᵂ → mass (draws n P) ≈ 1ᵂ
   mass-draws zero    P p = ∫-ret [] _

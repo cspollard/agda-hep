@@ -11,11 +11,12 @@ The loop over simulated events, from a typed schema to a kernel.
 | The language: analyses, steps, pipelines, arrows between schemas, systematic variations, collections with folds and loops, selections as values | `HEP.DSL.*`; [tutorial](Tutorial.lagda.md) |
 | One meaning, a specification made of its images, and laws | `HEP.Semantics.*`; [`Semantics.md`](Semantics.md) |
 | Results: histograms with the variance of event totals, covariances between bins, cutflows | `HEP.Semantics.{PerEvent,Counters}` |
+| From simulation to a likelihood, over an interface to measures: unbiased estimates for every analysis, likelihoods in general, Poisson, binned and shape-only data | `HEP.Stats.*`; [`Model.md`](Model.md) |
 | Checked compilation to kernels, proved in a model of MLIR and tested against the specification | `HEP.MLIR.*`; [`backends.md`](backends.md) |
 
 ## Next: L1, the pipeline end to end
 
-From a model to a likelihood, on one worked example, with every approximation named ([`Model.md`](Model.md), "Plan"). A [sketch of that example](../sketch/Counting.agda) is proved, assuming the interface to measures and Poisson processes; the general results come next. Nothing else starts before it is right.
+From a model to a likelihood, on one worked example, with every approximation named ([`Model.md`](Model.md), "Plan"). A [sketch of that example](../sketch/Counting.agda) is proved, and L1a to L1c are in `HEP.Stats`, assuming the laws of Poisson processes. What is open is listed in the plan. Nothing else starts before it is right.
 
 ## After L1
 
@@ -49,7 +50,7 @@ The order is to be decided when L1 is done. Each new construct is a pure map, a 
 - **Only tested, not proved:** the printed MLIR, the toolchain, and rounding. That accepted names give unambiguous MLIR is not proved, and kernels do not check the offsets they are given.
 - **Rewrites** (`HEP.Transform.*`) are not proved to keep cutflows or the static report, and `compile` does not apply them.
 - **Kernels** always fill the cutflow, and redo the binning for variations that change only a weight.
-- **`HEP.Stats` is a toy:** linear interpolation only, no term for finite simulation, and nothing minimises. Its kernels do not link.
+- **`HEP.Stats.Model` is a toy**, apart from the rest of `HEP.Stats`: linear interpolation only, no term for finite simulation, and nothing minimises. Its kernels do not link.
 - **Not used by the pipeline:** `Category.Selective`, `ScaleFactor`, the dense histograms of `Category.Fold`, `Physics`, `Reals`, `Jet`, `QBS.Adapter`. `HEP.agda` still exports some of them. Connect them or move them out.
 
 ## Submodules
@@ -58,6 +59,6 @@ The order is to be decided when L1 is done. Each new construct is a pure map, a 
 |---|---|
 | [`agda-mlir`](https://github.com/cspollard/agda-mlir) | the kernels (`HEP.MLIR.*`) |
 | [`agda-reals`](https://github.com/cspollard/agda-reals), [`agda-jet`](https://github.com/cspollard/agda-jet) | adapters for kinematics and jet clustering, not connected to the language |
-| [`qbs`](https://github.com/cspollard/qbs) | nothing yet; planned as the general instance of [`Model.md`](Model.md) |
+| [`qbs`](https://github.com/cspollard/qbs) | nothing yet; planned as the general instance of `HEP.Stats.Measures` and of Poisson processes, for [`Model.md`](Model.md) |
 
 The core is `--without-K --safe` and imports no submodule (`make layout`). Proofs are over exact numbers and kernels are `f64`: keep the two claims apart.

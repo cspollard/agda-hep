@@ -104,8 +104,10 @@ import HEP.Semantics.Weighted
 import HEP.Semantics.Yields
 import HEP.Stats.Estimate
 import HEP.Stats.Finite
+import HEP.Stats.Likelihood
 import HEP.Stats.Measures
 import HEP.Stats.Model
+import HEP.Stats.Poisson
 import HEP.Transform.Optimize
 import HEP.Transform.Rewrite
 import HEP.Variation

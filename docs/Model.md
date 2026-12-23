@@ -81,7 +81,9 @@ dμ_data/dq  =  dμ_sim/dq  ·  dμ_data/dμ_sim
 
 ## 4. The likelihood
 
-**Data is a Poisson process**, `PPP μ = e^(−μ(X)) · Σₙ μⁿ / n!` on finite sequences of events. If `ν_θ = g_θ ⊙ ρ` for one reference measure `ρ` on `Y`, then **[qbs]** (`PPP-likelihood`)
+In general, a likelihood is the density of a model's data against one reference measure, for each value of the parameters ([`HEP.Stats.Likelihood`](../src/HEP/Stats/Likelihood.agda)). Poisson data ([`HEP.Stats.Poisson`](../src/HEP/Stats/Poisson.agda): unbinned, binned, and a count times a shape) and a fixed number of events with a normalised shape are cases of it.
+
+**Data is a Poisson process**, `PPP μ = e^(−μ(X)) · Σₙ μⁿ / n!` on finite sequences of events. If `ν_θ = g_θ ⊙ ρ` for one reference measure `ρ` on `Y`, then **[proved]** from the interface (`extended`), **[qbs]** (`PPP-likelihood`)
 
 ```
 PPP ν_θ = L(θ, –) ⊙ Exp ρ          L(θ; y₁ … yₙ) = e^(−ν_θ(Y)) · ∏ᵢ g_θ(yᵢ)          Exp ρ = Σₙ ρⁿ / n!
@@ -89,7 +91,7 @@ PPP ν_θ = L(θ, –) ⊙ Exp ρ          L(θ; y₁ … yₙ) = e^(−ν_θ(Y)
 
 So the extended likelihood is derived, not chosen. For `n` events it is also **[checked]** (`likelihood`). Every method of §1 supplies `g_θ`:
 
-- **Binned:** `ρ` counts bins and `g_θ` is the histogram. This is the product of Poisson terms, up to a factor without `θ`.
+- **Binned:** `ρ` counts bins and `g_θ` is the histogram. This is the product of Poisson terms, up to a factor without `θ` **[proved]** (`bins`).
 - **Learned:** `ρ = ν_{θ₀}` and `g_θ` is the learned ratio. The yield `ν_θ(Y)` is still an integral.
 
 **An event must give at most one `y`.** If one event can fill two bins, the counts are not independent and neither formula holds. This is where disjoint bins matter. `fillsOnceAt` finds the safe case.
@@ -139,16 +141,15 @@ Rows hold rational data, so every analysis is measurable with nothing to prove *
 
 **L1. The pipeline, end to end.** The first stage, and the one to get right. It adds no construct to the DSL and changes no kernel.
 
-| Part | Deliverable |
-|---|---|
-| L1a. Interface | measures, integrals, kernels, densities, and results in a commutative monoid; the finite instance |
-| L1b. Folds | §§2, 3 for *every* `Analysis`, through `meaning`: one run estimates its family of integrals |
-| L1c. Likelihood | `PPP` as a second interface; the likelihood derived from it, binned and unbinned, with "at most one `y` per event" as a hypothesis that `fillsOnceAt` discharges |
-| L1d. Inference | results at points, any interpolation, the homomorphism criterion; the likelihood as a function of `θ` |
-| L1e. One example | a counting experiment with a background and one systematic, from model to likelihood. Its simulation runs through an `Analysis` of the DSL |
+| Part | Deliverable | State |
+|---|---|---|
+| L1a. Interface | measures, integrals, kernels, densities; a finite instance | proved: `HEP.Stats.{Measures,Finite}` |
+| L1b. Folds | one run of *any* analysis estimates its integrals, without bias | proved: `HEP.Semantics.Meaning.Integrand`, `HEP.Stats.Estimate` |
+| L1c. Likelihood | in general; for Poisson data, unbinned and binned; for a shape alone | proved: `HEP.Stats.Likelihood`, and `HEP.Stats.Poisson` assuming the laws of Poisson processes. Open: those laws from `qbs`; DSL histograms, where `fillsOnceAt` gives "at most one `y` per event" |
+| L1d. Inference | results at points, any interpolation, the homomorphism criterion | open; the last is **[checked]** |
+| L1e. One example | a counting experiment with a background and one systematic, from model to likelihood, simulated through the DSL | proved, assuming the same: [`sketch/Counting.agda`](../sketch/Counting.agda) |
 
 - *Done when:* the example's likelihood is proved to be the density of its data, given exact `ν`, and its `ν̂` is proved unbiased. Every approximation it uses is a named hypothesis or a named function.
-- *Order:* a sketch of L1e first, to test the interface: [`sketch/Counting.agda`](../sketch/Counting.agda). It is proved, for one selection and assuming the interface. L1a and L1b are now in the library (integrals take values in the interface's numbers, not yet in any commutative monoid): the interface `HEP.Stats.Measures`, its finite instance `HEP.Stats.Finite`, and `HEP.Stats.Estimate.unbiased` for every analysis, through `HEP.Semantics.Meaning.Integrand`. L1c, the likelihood, is next; `Processes` is still only in the sketch.
 - *Risk:* the interface may fit the finite instance and not `qbs`, so L1c should be tried on both.
 
 What follows L1 is in the [roadmap](roadmap.md).
