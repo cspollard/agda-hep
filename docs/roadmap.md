@@ -15,7 +15,7 @@ The loop over simulated events, from a typed schema to a kernel.
 
 ## Next: L1, the pipeline end to end
 
-From a model to a likelihood, on one worked example, with every approximation named ([`Model.md`](Model.md), "Plan"). It starts with a sketch of that example with holes. Nothing else starts before it is right.
+From a model to a likelihood, on one worked example, with every approximation named ([`Model.md`](Model.md), "Plan"). A [sketch of that example](../sketch/Counting.agda) is proved, assuming the interface to measures and Poisson processes; the general results come next. Nothing else starts before it is right.
 
 ## After L1
 

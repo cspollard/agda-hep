@@ -1,18 +1,33 @@
 {-# OPTIONS --without-K #-}
 
--- A SKETCH, with holes: stage L1e of `docs/Model.md`. One counting experiment,
--- from a model to a likelihood, to test whether the big picture fits together
--- before the rest is proved. It is not part of the build. To check it:
+-- A SKETCH: stage L1e of `docs/Model.md`. One counting experiment, from a model
+-- to a likelihood, to test whether the big picture fits together. What it takes
+-- from measures and Poisson processes is an interface, and `Processes` has no
+-- instance here. It is not part of the build. To check it:
 --
 --   agda --library-file=libraries -i src -i test -i sketch sketch/Counting.agda
 --
---   Θ ──nature──▶ M Row ──analysis──▶ M ⊤ ──Poisson──▶ data ──likelihood──▶ answer
---                   ▲
---                   └── simulation estimates its integrals, through the DSL
+-- The goal: build an approximate likelihood from simulation, and use it with the
+-- observed data to infer the parameters `θ`. First, what we assume of the world,
+-- which defines the exact likelihood:
 --
--- Read the types. A hole `{! !}` is a proof still owed. The main theorem,
--- `likelihood`, is proved from part 0 alone: so the interface says enough. The
--- parts:
+--   θ ──nature──▶ M Row ──selection──▶ M ⊤, the yield ν(θ) ──Poisson──▶ count n
+--
+--   L(θ ; n) = e^(−ν(θ)) ν(θ)ⁿ     (up to n!, which has no θ in it)
+--
+-- `ν(θ)` integrates over all that can happen in an event, detector included, so we
+-- cannot compute it. In practice, then:
+--
+--   simulated events ──DSL──▶ ν at a few θ ──interpolate──▶ ν̂(θ) ──▶ L̂(θ ; n)
+--   L̂ and the observed n ──inference──▶ a statement about θ
+--
+-- `M X` is a measure on `X`: a way to integrate functions on `X`. Its total need
+-- not be 1; here it is an expected number of events. A `Row` is the record of one
+-- event, the values of its columns. `⊤` has one element, "kept", so a measure on
+-- it is a number. The full `L` below has a second factor, from a calibration.
+--
+-- Read the types. The main theorem, `likelihood`, is proved from part 0 alone:
+-- so the interface says enough. The parts:
 --
 --   0. what we assume of measures and of Poisson processes (L1a, L1c)
 --   1. nature: signal and background, a detector, one systematic
@@ -33,21 +48,30 @@ open import Data.List.Base using (List; []; _∷_; _++_; length; mapMaybe)
 open import Data.Maybe.Base using (Maybe; just; nothing)
 open import Data.Nat.Base using (ℕ; zero; suc)
 open import Data.Product.Base using (_×_; _,_; proj₁; proj₂)
-open import Data.Rational.Base using (ℚ; 0ℚ; 1ℚ; _+_; _*_; NonNegative)
+import Data.Integer.Base as ℤ
+import Data.Integer.Properties as ℤP
+import Data.Nat.Coprimality as Coprime
+open import Data.Rational.Base
+  using (ℚ; 0ℚ; 1ℚ; _+_; _*_; _/_; 1/_; NonNegative; NonZero; Positive)
 import Data.Rational.Properties as ℚP
 open import Data.Unit.Base using (⊤; tt)
 open import Level using (0ℓ) renaming (suc to lsuc)
 import Relation.Binary.Reasoning.Setoid as SetoidR
-open import Relation.Binary.PropositionalEquality using (_≡_; refl; trans)
+open import Relation.Binary.PropositionalEquality using (_≡_; refl; sym; trans; cong; cong₂)
 
 import HEP.Category.Bag as Bag
+open import HEP.Category.CMon using (⟦_⟧ʰ)
 open import HEP.Category.Fold using (sumw)
+open import HEP.Core.Reducer using (endBin)
 open import HEP.DSL.Analysis
 open import HEP.DSL.Types
 open import HEP.DSL.Variations using (Universe)
 open import HEP.Examples.Toy using (Toy; ptScaled)
 open import HEP.Semantics.Expr using (evalExpr)
-open import HEP.Semantics.Specification using (binContent)
+open import HEP.Semantics.Meaning using (meaning-keep; meaning-leaf)
+open import HEP.Semantics.Output using (filled)
+open import HEP.Semantics.Specification
+  using (binContent; binOfBags; binTotal; meaningEvent)
 import ModelTests as T
 
 private variable
@@ -101,13 +125,35 @@ record Measures ℓ : Set (lsuc ℓ) where
     ∫-*    : ∀ (μ : M X) c f → ∫ μ (λ x → c *ᵂ f x) ≈ c *ᵂ ∫ μ f
     ∫-swap : ∀ (μ : M X) (ν : M Y) (f : X → Y → W)
            → ∫ μ (λ x → ∫ ν (f x)) ≈ ∫ ν (λ y → ∫ μ (λ x → f x y))
-    -- The laws of `Expect` are left open: filling the holes will say which.
+
+    -- Laws of the two integrals: those that are used below.
+    ⌜0⌝    : ⌜ 0ℚ ⌝ ≈ 0ᵂ
+    ⌜1⌝    : ⌜ 1ℚ ⌝ ≈ 1ᵂ
+    Finite-resp : ∀ {v w} → v ≈ w → Finite v → Finite w
+    Expect-cong : ∀ (μ : M X) {f g v w} → (∀ x → f x ≡ g x) → v ≈ w
+                → Expect μ f v → Expect μ g w
+    Expect-unique : ∀ {μ : M X} {f v w} → Expect μ f v → Expect μ f w → v ≈ w
+    Expect-+  : ∀ {μ : M X} {f g v w} → Expect μ f v → Expect μ g w
+              → Expect μ (λ x → f x + g x) (v +ᵂ w)
+    Expect-*  : ∀ {μ : M X} {f v} q .{{_ : NonNegative q}} → Expect μ f v
+              → Expect μ (λ x → q * f x) (⌜ q ⌝ *ᵂ v)
+    -- For a function that is nowhere negative, the two integrals agree.
+    Expect-∫  : ∀ (μ : M X) (f : X → ℚ) (nn : ∀ x → NonNegative (f x))
+              → Finite (∫ μ (λ x → ⌜ f x ⌝ {{nn x}}))
+              → Expect μ f (∫ μ (λ x → ⌜ f x ⌝ {{nn x}}))
 
   mass : M X → W
   mass μ = ∫ μ (λ _ → 1ᵂ)
 
   map : (X → Y) → M X → M Y
   map h μ = μ >>= λ x → ret (h x)
+
+  field
+    Expect-≈ᴹ   : ∀ {μ ν : M X} {f v} → μ ≈ᴹ ν → Expect μ f v → Expect ν f v
+    Expect-map  : ∀ (μ : M X) (h : X → Y) f {v}
+                → Expect μ (λ x → f (h x)) v → Expect (map h μ) f v
+    Expect-map⁻ : ∀ (μ : M X) (h : X → Y) f {v}
+                → Expect (map h μ) f v → Expect μ (λ x → f (h x)) v
 
   _⊗_ : M X → M Y → M (X × Y)
   μ ⊗ ν = μ >>= λ x → ν >>= λ y → ret (x , y)
@@ -215,6 +261,44 @@ total : (A → ℚ) → List A → ℚ
 total φ []       = 0ℚ
 total φ (e ∷ es) = φ e + total φ es
 
+indicator-nn : ∀ m → NonNegative (indicator m)
+indicator-nn (just _) = _
+indicator-nn nothing  = _
+
+-- A variation of the analysis selects as the nominal one does on a shifted row.
+passes-shift : ∀ p r
+  → evalExpr (universe p) r passes ≡ evalExpr nothing (calibrate (shiftAt p) r) passes
+passes-shift nominal (pt ∷ rest) =
+  cong (λ x → evalExpr nothing (x ∷ rest) passes) (sym (ℚP.*-identityʳ pt))
+passes-shift up      (pt ∷ rest) = refl
+
+private
+  one-event : ∀ p (e : Event Toy)
+    → count (universe p) (e ∷ [])
+      ≡ weight e * indicator (keep (calibrate (shiftAt p) (row e)))
+  one-event p e =
+    trans (cong (λ m → sumw (binOfBags "n" 0 (m ∷ [])))
+            (trans (meaning-keep (universe p) passes _ ([] , weight e) (row e))
+                   (cong₂ (if_then_else [])
+                          (passes-shift p (row e))
+                          (meaning-leaf (universe p) _ ([] , weight e) (row e)))))
+          (selected (evalExpr nothing (calibrate (shiftAt p) (row e)) passes))
+    where
+      record′ = filled [] "n" (axis 1 0 1) (evalExpr (universe p) (row e) (litN 0)) (weight e)
+
+      selected : ∀ b
+        → sumw (binOfBags "n" 0 ((if b then record′ ∷ [] else []) ∷ []))
+          ≡ weight e * indicator (if b then just tt else nothing)
+      selected true  = trans (ℚP.+-identityʳ _) (ℚP.+-identityʳ _)
+      selected false = sym (ℚP.*-zeroʳ (weight e))
+
+  -- The run on a sample is the sum of the runs on its events.
+  count-cons : ∀ u e es → count u (e ∷ es) ≡ count u (e ∷ []) + count u es
+  count-cons u e es =
+    cong (_+ count u es)
+         (sym (ℚP.+-identityʳ
+           (sumw (endBin (⟦ binTotal "n" 0 ⟧ʰ (meaningEvent u counting e))))))
+
 -- The two readings of the analysis agree. A variation in the DSL is the
 -- selection of data, on an event from the model shifted to that point. The run
 -- is a sum over events of this integrand (L1b: from `meaning`, for every
@@ -222,7 +306,10 @@ total φ (e ∷ es) = φ e + total φ es
 count-is-a-sum : ∀ p es
   → count (universe p) es
     ≡ total (λ e → weight e * indicator (keep (calibrate (shiftAt p) (row e)))) es
-count-is-a-sum p es = {! !}
+count-is-a-sum p []       = refl
+count-is-a-sum p (e ∷ es) =
+  trans (count-cons (universe p) e es)
+        (cong₂ _+_ (one-event p e) (count-is-a-sum p es))
 
 ------------------------------------------------------------------------
 -- The experiment
@@ -284,6 +371,129 @@ module Experiment
   -- 3. Simulation
   ----------------------------------------------------------------------
 
+  -- First, sums over independent draws. The result is `sample`.
+  private
+    ∫-map : ∀ (h : X → Y) (μ : M X) f → ∫ (map h μ) f ≈ ∫ μ (λ x → f (h x))
+    ∫-map h μ f = N.trans (∫->>= μ _ f) (∫-cong μ (λ x → ∫-ret (h x) f))
+
+    ∫-⊗ : ∀ (μ : M X) (ρ : M Y) f → ∫ (μ ⊗ ρ) f ≈ ∫ μ (λ x → ∫ ρ (λ y → f (x , y)))
+    ∫-⊗ μ ρ f = N.trans (∫->>= μ _ f) (∫-cong μ (λ x →
+      N.trans (∫->>= ρ _ f) (∫-cong ρ (λ y → ∫-ret (x , y) f))))
+
+    -- A constant, under a probability measure.
+    ∫-prob : ∀ (μ : M X) → mass μ ≈ 1ᵂ → ∀ c → ∫ μ (λ _ → c) ≈ c
+    ∫-prob μ p c = N.trans (∫-cong μ (λ _ → N.sym (N.*-identityʳ c)))
+      (N.trans (∫-* μ c _) (N.trans (N.*-congˡ p) (N.*-identityʳ c)))
+
+    -- Each factor of a product with a probability measure is a marginal.
+    marginal₁ : ∀ (μ : M X) (ρ : M Y) → mass ρ ≈ 1ᵂ → map proj₁ (μ ⊗ ρ) ≈ᴹ μ
+    marginal₁ μ ρ p f = N.trans (∫-map proj₁ (μ ⊗ ρ) f)
+      (N.trans (∫-⊗ μ ρ _) (∫-cong μ (λ x → ∫-prob ρ p (f x))))
+
+    marginal₂ : ∀ (μ : M X) (ρ : M Y) → mass μ ≈ 1ᵂ → map proj₂ (μ ⊗ ρ) ≈ᴹ ρ
+    marginal₂ μ ρ p f = N.trans (∫-map proj₂ (μ ⊗ ρ) f)
+      (N.trans (∫-⊗ μ ρ _) (∫-prob μ p (∫ ρ f)))
+
+    -- One more draw is an independent pair.
+    draws-suc : ∀ n (P : M X)
+              → map (λ (x , xs) → x ∷ xs) (P ⊗ draws n P) ≈ᴹ draws (suc n) P
+    draws-suc n P f = N.trans (∫-map _ (P ⊗ draws n P) f)
+      (N.trans (∫-⊗ P (draws n P) _)
+        (N.sym (N.trans (∫->>= P _ f) (∫-cong P (λ x →
+          N.trans (∫->>= (draws n P) _ f)
+                  (∫-cong (draws n P) (λ xs → ∫-ret (x ∷ xs) f)))))))
+
+    mass-draws : ∀ n (P : M X) → mass P ≈ 1ᵂ → mass (draws n P) ≈ 1ᵂ
+    mass-draws zero    P p = ∫-ret [] _
+    mass-draws (suc n) P p =
+      N.trans (N.sym (draws-suc n P _))
+        (N.trans (∫-map _ (P ⊗ draws n P) _)
+          (N.trans (∫-⊗ P (draws n P) _)
+            (N.trans (∫-cong P (λ _ → mass-draws n P p)) p)))
+
+    times : ℕ → W → W
+    times zero    v = 0ᵂ
+    times (suc n) v = v +ᵂ times n v
+
+    Expect-zero : ∀ {μ : M X} {f v} → Expect μ f v → Expect μ (λ _ → 0ℚ) 0ᵂ
+    Expect-zero {f = f} {v} h =
+      Expect-cong _ (λ x → ℚP.*-zeroˡ (f x)) (N.trans (N.*-congʳ ⌜0⌝) (N.zeroˡ v))
+        (Expect-* 0ℚ h)
+
+    -- No draws: the sum is zero. `g` is any function whose integral exists.
+    Expect-none : ∀ {P : M X} {g w} (φ : X → ℚ) → mass P ≈ 1ᵂ → Expect P g w
+                → Expect (draws 0 P) (total φ) 0ᵂ
+    Expect-none {P = P} φ p h =
+      Expect-≈ᴹ (λ f → N.trans (∫-map (λ _ → []) P f)
+                  (N.trans (∫-prob P p (f [])) (N.sym (∫-ret [] f))))
+        (Expect-map P (λ _ → []) (total φ) (Expect-zero h))
+
+    -- A sum over `n` draws has `n` times the value of one.
+    Expect-total : ∀ n {P : M X} {φ u} → mass P ≈ 1ᵂ → Expect P φ u
+                 → Expect (draws n P) (total φ) (times n u)
+    Expect-total zero    {φ = φ} p h = Expect-none φ p h
+    Expect-total (suc n) {P} {φ} p h =
+      Expect-≈ᴹ (draws-suc n P)
+        (Expect-map (P ⊗ draws n P) (λ (x , xs) → x ∷ xs) (total φ)
+          (Expect-+
+            (Expect-map⁻ (P ⊗ draws n P) proj₁ φ
+              (Expect-≈ᴹ (λ f → N.sym (marginal₁ P (draws n P) (mass-draws n P p) f)) h))
+            (Expect-map⁻ (P ⊗ draws n P) proj₂ (total φ)
+              (Expect-≈ᴹ (λ f → N.sym (marginal₂ P (draws n P) p f)) (Expect-total n p h)))))
+
+    fromℕℚ-suc : ∀ n → fromℕℚ (suc n) ≡ 1ℚ + fromℕℚ n
+    fromℕℚ-suc n = trans
+      (cong (λ z → (ℤ.+ 1 ℤ.+ z) / 1) (sym (ℤP.*-identityʳ (ℤ.+ n))))
+      (cong (1ℚ +_) (sym (ℚP.normalize-coprime (Coprime.sym (Coprime.1-coprimeTo n)))))
+
+    repeat : ℕ → ℚ → ℚ
+    repeat zero    a = 0ℚ
+    repeat (suc n) a = a + repeat n a
+
+    repeat-* : ∀ n a → repeat n a ≡ fromℕℚ n * a
+    repeat-* zero    a = sym (ℚP.*-zeroˡ a)
+    repeat-* (suc n) a =
+      trans (cong₂ _+_ (sym (ℚP.*-identityˡ a)) (repeat-* n a))
+        (trans (sym (ℚP.*-distribʳ-+ a 1ℚ (fromℕℚ n)))
+               (cong (_* a) (sym (fromℕℚ-suc n))))
+
+    Expect-repeat : ∀ n {μ : M X} {f v} → Expect μ f v
+                  → Expect μ (λ x → repeat n (f x)) (times n v)
+    Expect-repeat zero    h = Expect-zero h
+    Expect-repeat (suc n) h = Expect-+ h (Expect-repeat n h)
+
+    -- `n` draws, each weighted by `n`, stand for the sum over the sample.
+    sample : ∀ n {P : M X} {φ v} → mass P ≈ 1ᵂ → Expect P (λ x → fromℕℚ n * φ x) v
+           → Expect (draws n P) (total φ) v
+    sample zero    {P} {φ} p h =
+      Expect-cong _ (λ _ → refl)
+        (Expect-unique (Expect-cong _ (λ x → sym (ℚP.*-zeroˡ (φ x))) N.refl (Expect-zero h)) h)
+        (Expect-none φ p h)
+    sample (suc m) {P} {φ} {v} p h =
+      Expect-cong _ (λ _ → refl) (N.sym v-sum) (Expect-total n p one-draw)
+      where
+        n = suc m
+        instance
+          n-pos : Positive (fromℕℚ n)
+          n-pos = ℚP.normalize-pos n 1
+          n-nonZero : NonZero (fromℕℚ n)
+          n-nonZero = ℚP.pos⇒nonZero (fromℕℚ n)
+        q = 1/ fromℕℚ n
+        instance
+          q-nonNeg : NonNegative q
+          q-nonNeg = ℚP.pos⇒nonNeg q {{ℚP.1/pos⇒pos (fromℕℚ n)}}
+
+        cancel : ∀ x → q * (fromℕℚ n * φ x) ≡ φ x
+        cancel x = trans (sym (ℚP.*-assoc q (fromℕℚ n) (φ x)))
+          (trans (cong (_* φ x) (ℚP.*-inverseˡ (fromℕℚ n))) (ℚP.*-identityˡ (φ x)))
+
+        one-draw : Expect P φ (⌜ q ⌝ *ᵂ v)
+        one-draw = Expect-cong _ cancel N.refl (Expect-* q h)
+
+        v-sum : v ≈ times n (⌜ q ⌝ *ᵂ v)
+        v-sum = Expect-unique h
+          (Expect-cong _ (λ x → repeat-* n (φ x)) N.refl (Expect-repeat n one-draw))
+
   -- One sample for each process, generated at the nominal point. The shift is
   -- varied in each event, by the analysis.
   module Simulated
@@ -296,7 +506,29 @@ module Experiment
     -- Runs of the DSL, averaged over samples, give the rates at each point.
     unbiased : ∀ s p → Finite (rate s (shiftAt p))
              → Expect (draws (size s) (law s)) (count (universe p)) (rate s (shiftAt p))
-    unbiased s p fin = {! !}
+    unbiased s p fin =
+      Expect-cong _ (λ es → sym (count-is-a-sum p es)) N.refl
+        (sample (size s) (law-prob s) (represents s f _ expect-f))
+      where
+        f : Row Toy → ℚ
+        f r = indicator (keep (calibrate (shiftAt p) r))
+
+        nn : ∀ r → NonNegative (f r)
+        nn r = indicator-nn (keep (calibrate (shiftAt p) r))
+
+        indicator-mass : ∀ m → ⌜ indicator m ⌝ {{indicator-nn m}} ≈ mass (maybe-ret m)
+        indicator-mass (just y) = N.trans ⌜1⌝ (N.sym (∫-ret y _))
+        indicator-mass nothing  = N.trans ⌜0⌝ (N.sym (∫-none _))
+
+        integral : ∫ (truth s >>= detector) (λ r → ⌜ f r ⌝ {{nn r}}) ≈ rate s (shiftAt p)
+        integral = N.sym (N.trans (∫->>= (recorded s (shiftAt p)) _ _)
+          (N.trans (∫-map (calibrate (shiftAt p)) (truth s >>= detector) _)
+            (∫-cong (truth s >>= detector)
+              (λ r → N.sym (indicator-mass (keep (calibrate (shiftAt p) r)))))))
+
+        expect-f : Expect (truth s >>= detector) f (rate s (shiftAt p))
+        expect-f = Expect-cong _ (λ _ → refl) integral
+          (Expect-∫ _ f nn (Finite-resp (N.sym integral) fin))
 
   ----------------------------------------------------------------------
   -- 4. Data, and its likelihood
@@ -334,6 +566,13 @@ module Experiment
   private
     open SetoidR N.setoid
 
+    pow-cong : ∀ {a b} → a ≈ b → ∀ n → pow a n ≈ pow b n
+    pow-cong q zero    = N.refl
+    pow-cong q (suc n) = N.*-cong q (pow-cong q n)
+
+    poisson-cong : ∀ {a b} → a ≈ b → ∀ n → poisson a n ≈ poisson b n
+    poisson-cong q n = N.*-cong (exp⁻-cong q) (pow-cong q n)
+
     -- Every measure on one point is a number.
     on-one : ∀ (μ : M ⊤) → μ ≈ᴹ constantly (mass μ) one
     on-one μ f = begin
@@ -366,14 +605,6 @@ module Experiment
       ∫ (Exp one) (λ xs → poisson v (length xs) *ᵂ f xs)
         ≈⟨ ∫-⊙ _ (Exp one) f ⟨
       ∫ ((λ xs → poisson v (length xs)) ⊙ Exp one) f ∎
-      where
-        pow-cong : ∀ {a b} → a ≈ b → ∀ n → pow a n ≈ pow b n
-        pow-cong q zero    = N.refl
-        pow-cong q (suc n) = N.*-cong q (pow-cong q n)
-
-    ∫-⊗ : ∀ (μ : M X) (ρ : M Y) f → ∫ (μ ⊗ ρ) f ≈ ∫ μ (λ x → ∫ ρ (λ y → f (x , y)))
-    ∫-⊗ μ ρ f = N.trans (∫->>= μ _ f) (∫-cong μ (λ x →
-      N.trans (∫->>= ρ _ f) (∫-cong ρ (λ y → ∫-ret (x , y) f))))
 
     -- Independent measurements multiply.
     product : ∀ {μ α : M X} {ρ β : M Y} d e → μ ≈ᴹ d ⊙ α → ρ ≈ᴹ e ⊙ β
@@ -414,7 +645,20 @@ module Experiment
   bayes : ∀ (π : M Θ) → (∀ θ → Finite (mass (nature θ))) → ∀ (F : Θ × Counts → W)
         → ∫ (π >>= λ θ → map (θ ,_) (observed θ)) F
           ≈ ∫ (reference >>= λ d → map (_, d) (posterior π d)) F
-  bayes π fin F = {! !}
+  bayes π fin F = begin
+    ∫ (π >>= λ θ → map (θ ,_) (observed θ)) F
+      ≈⟨ ∫->>= π _ F ⟩
+    ∫ π (λ θ → ∫ (map (θ ,_) (observed θ)) F)
+      ≈⟨ ∫-cong π (λ θ → N.trans (∫-map (θ ,_) (observed θ) F)
+           (N.trans (likelihood θ (fin θ) _) (∫-⊙ (L θ) reference _))) ⟩
+    ∫ π (λ θ → ∫ reference (λ d → L θ d *ᵂ F (θ , d)))
+      ≈⟨ ∫-swap π reference _ ⟩
+    ∫ reference (λ d → ∫ π (λ θ → L θ d *ᵂ F (θ , d)))
+      ≈⟨ ∫-cong reference (λ d → N.trans (∫-map (_, d) (posterior π d) F)
+           (∫-⊙ (λ θ → L θ d) π _)) ⟨
+    ∫ reference (λ d → ∫ (map (_, d) (posterior π d)) F)
+      ≈⟨ ∫->>= reference _ F ⟨
+    ∫ (reference >>= λ d → map (_, d) (posterior π d)) F ∎
 
   -- Between the points that are run: any function at all.
   Interpolation : Set ℓ
@@ -435,7 +679,9 @@ module Experiment
   Interpolates I = ∀ s α → I (λ p → rate s (shiftAt p)) α ≈ rate s α
 
   L-exact : ∀ I → Interpolates I → ∀ θ d → L-from I (λ s p → rate s (shiftAt p)) θ d ≈ L θ d
-  L-exact I exact θ d = {! !}
+  L-exact I exact θ (xs , cs) =
+    N.*-congʳ (poisson-cong (N.+-cong (N.*-congˡ (exact sig (shift θ))) (exact bkg (shift θ)))
+                            (length xs))
 
   -- (b) The sums of a finite sample stand for the rates. A sum may be negative,
   -- and then it is no rate: the type of `⌜_⌝` asks for a proof that it is not.
@@ -478,5 +724,28 @@ finite = record
   ; ∫-⊕     = T.∫-++
   ; ∫-none  = λ _ → refl
   ; ∫-*     = T.∫-*
-  ; ∫-swap  = {! !}
+  ; ∫-swap  = swap
+  ; ⌜0⌝     = refl
+  ; ⌜1⌝     = refl
+  ; Finite-resp   = λ _ _ → tt
+  ; Expect-cong   = λ μ f≡g v≡w h → trans (sym (T.∫-cong μ f≡g)) (trans h v≡w)
+  ; Expect-unique = λ h k → trans (sym h) k
+  ; Expect-+      = λ {_} {μ} {f} {g} h k → trans (T.∫-+ μ f g) (cong₂ _+_ h k)
+  ; Expect-*      = λ {_} {μ} {f} q h → trans (T.∫-* μ q f) (cong (q *_) h)
+  ; Expect-∫      = λ μ f _ _ → refl
+  ; Expect-≈ᴹ     = λ {_} {_} {_} {f} μ≈ν h → trans (sym (μ≈ν f)) h
+  ; Expect-map    = λ μ h f p → trans (∫-map h μ f) p
+  ; Expect-map⁻   = λ μ h f p → trans (sym (∫-map h μ f)) p
   }
+  where
+    ∫-map : ∀ {X Y : Set} (h : X → Y) (μ : Bag.M X) f
+          → T.∫ (Bag._>>=_ μ (λ x → Bag.ret (h x))) f ≡ T.∫ μ (λ x → f (h x))
+    ∫-map h μ f = trans (T.push-pull μ (λ x → Bag.ret (h x)) f)
+      (T.∫-cong μ (λ x → trans (ℚP.+-identityʳ _) (ℚP.*-identityˡ (f (h x)))))
+
+    swap : ∀ {X Y : Set} (μ : Bag.M X) (ν : Bag.M Y) (f : X → Y → ℚ)
+         → T.∫ μ (λ x → T.∫ ν (f x)) ≡ T.∫ ν (λ y → T.∫ μ (λ x → f x y))
+    swap []            ν f = sym (trans (T.∫-const ν 0ℚ) (ℚP.*-zeroˡ (T.mass ν)))
+    swap ((w , x) ∷ μ) ν f =
+      trans (cong₂ _+_ (sym (T.∫-* ν w (f x))) (swap μ ν f))
+            (sym (T.∫-+ ν (λ y → w * f x y) (λ y → T.∫ μ (λ x′ → f x′ y))))
