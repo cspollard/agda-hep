@@ -2,8 +2,8 @@ name: agda-hep
 depend:
   standard-library-2.3
   agda-categories
-  agda-reals
-  agda-mlir
-  JetAlg
 include:
   src
+  deps/agda-reals/src
+  deps/agda-mlir/src
+  deps/agda-jet/src

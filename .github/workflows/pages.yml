@@ -52,8 +52,12 @@ jobs:
           curl -fsSL -o /tmp/pandoc.deb https://github.com/jgm/pandoc/releases/download/2.19.2/pandoc-2.19.2-1-amd64.deb
           sudo dpkg -i /tmp/pandoc.deb
 
-      - name: Write libraries
-        run: make libraries STDLIB="$HOME/agda-stdlib" CATEGORIES="$HOME/agda-categories"
+      - name: Tell Agda where they are
+        run: |
+          dir="$(agda --print-agda-app-dir)"
+          mkdir -p "$dir"
+          { echo "$HOME/agda-stdlib/standard-library.agda-lib"
+            echo "$HOME/agda-categories/agda-categories.agda-lib"; } > "$dir/libraries"
 
       - name: Render html/
         run: make html RAMLIMIT=0

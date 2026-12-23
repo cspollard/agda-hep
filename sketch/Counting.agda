@@ -5,7 +5,7 @@
 -- from measures and Poisson processes is an interface, and `Processes` has no
 -- instance here. It is not part of the build. To check it:
 --
---   agda --library-file=libraries -i src -i test -i sketch sketch/Counting.agda
+--   agda -i src -i test -i sketch sketch/Counting.agda
 --
 -- The goal: build an approximate likelihood from simulation, and use it with the
 -- observed data to infer the parameters `θ`. First, what we assume of the world,

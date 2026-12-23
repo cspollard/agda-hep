@@ -42,14 +42,11 @@ Per-module detail lives in the rendered HTML (`make html`); this is only the lay
 
 ## Quick Start
 
-Requires Agda 2.7.0.1, `agda-stdlib` v2.3, `agda-categories`, and the submodules:
+Requires Agda 2.7.0.1, with `agda-stdlib` v2.3 and `agda-categories` (tested at `02be9337`) listed in `~/.agda/libraries`. The other libraries are submodules (in an existing clone, `git submodule update --init`):
 
 ```bash
 git clone --recurse-submodules https://github.com/cspollard/agda-hep.git
 cd agda-hep
-
-# One-off: write the machine-specific `libraries` file (it is git-ignored)
-make libraries STDLIB=/path/to/agda-stdlib CATEGORIES=/path/to/agda-categories
 
 # Check layout, library, tests and tutorial (--safe), and the executables
 make RAMLIMIT=4G check
@@ -66,7 +63,7 @@ make htmlserve
 To invoke Agda directly:
 
 ```bash
-agda --library-file=libraries -i src -i test -i exe test/Tests.agda
+agda -i src -i test -i exe test/Tests.agda
 ```
 
 ## Documentation

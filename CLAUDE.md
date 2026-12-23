@@ -15,12 +15,11 @@ The loop over events is built:
 - A selection of a collection is a value (`HEP.DSL.Collection`), with folds and loops as derived forms.
 - `HEP.MLIR.Compile.compile` is the only way to a kernel, and refuses flagged analyses.
 
-A fresh checkout needs `git submodule update --init`.
+A fresh checkout needs `git submodule update --init`. Agda finds the standard library and `agda-categories` through `~/.agda/libraries`; `agda-hep.agda-lib` includes the submodules.
 
 ## Commands
 
 ```bash
-make libraries STDLIB=<agda-stdlib v2.3> CATEGORIES=<agda-categories>   # once
 make RAMLIMIT=4G check   # layout rule, library, tests, tutorial, executables (~30 s incremental)
 make rt-test             # compile kernels with LLVM/MLIR 23 and compare with the specification
 ```

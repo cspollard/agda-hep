@@ -47,8 +47,12 @@ jobs:
           key: agdai-2.7.0.1-${{ github.sha }}
           restore-keys: agdai-2.7.0.1-
 
-      - name: Write libraries
-        run: make libraries STDLIB="$HOME/agda-stdlib" CATEGORIES="$HOME/agda-categories"
+      - name: Tell Agda where they are
+        run: |
+          dir="$(agda --print-agda-app-dir)"
+          mkdir -p "$dir"
+          { echo "$HOME/agda-stdlib/standard-library.agda-lib"
+            echo "$HOME/agda-categories/agda-categories.agda-lib"; } > "$dir/libraries"
 
       - name: Typecheck
         run: make check RAMLIMIT=0
