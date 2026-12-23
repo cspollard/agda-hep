@@ -1,10 +1,31 @@
 # Semantics and equational theory
 
-Code: [`HEP.Semantics`](../src/HEP/Semantics.agda), [`HEP.Semantics.Laws`](../src/HEP/Semantics/Laws.agda), [`HEP.Transform.Rewrite`](../src/HEP/Transform/Rewrite.agda).
+Code: [`HEP.Semantics.Specification`](../src/HEP/Semantics/Specification.agda), [`HEP.Semantics.Meaning`](../src/HEP/Semantics/Meaning.agda), [`HEP.Semantics`](../src/HEP/Semantics.agda), [`HEP.Semantics.Laws`](../src/HEP/Semantics/Laws.agda), [`HEP.Transform.Rewrite`](../src/HEP/Transform/Rewrite.agda).
 
 ## 1. Meaning
 
-The **reference evaluator is the specification.** `⟦ a ⟧ ctx` is the list of fills `a` produces for one event, given a context (row, channel path, weight, active variation).
+**The specification is [`HEP.Semantics.Specification`](../src/HEP/Semantics/Specification.agda).** Each output in it is an image of `meaning` (`HEP.Semantics.Meaning`), the bag of records of one event in one universe: a record is a fill (channel path, histogram name, axis, value, weight) or a tick of a cutflow row (path, name, whether the event passed, weight).
+
+| Output | Definition | Name |
+|---|---|---|
+| Fills of an event, of a stream | the fill records, for the nominal universe and then each variation the analysis mentions | `eventFills`, `streamFills` |
+| A histogram bin | reduce each event's bag to the bin, replace its `Σw²` by the square of the event's total, add over events | `binContent` |
+| The cutflow | for each universe, the rows the analysis declares (`cutSites`, in that order), each counting the ticks with its key, added over events | `streamCutflow` |
+
+The rows are read off the syntax, so **the cutflow of no events is the declared rows, all zero**.
+
+`meaning` is the interpretation of the free presheaf of commutative monoids on leaves ([`Meaning.md`](Meaning.md)), so it commutes with steps by construction. The evaluators are fast algorithms for it, and are proved equal to the specification:
+
+| Claim | Name |
+|---|---|
+| The fills of `HEP.Backend.Eval` are those of the specification, in the same order | `embeds-event`, `embeds-stream` |
+| The cutflow of `HEP.Backend.Cutflow` is that of the specification, if the rows have distinct keys (`compile` checks this) | `cutflow-event`, `cutflow-stream` |
+| The core's bins and cutflow cells are those of the specification (the cutflow ones need distinct keys) | `binState-content`, `cutState-content` |
+| The finalized kernel buffers hold them, for an analysis that compiles, in a model of the MLIR operations | `kernel-bin-spec`, `kernel-cut-spec` (`HEP.MLIR.KernelSpec`) |
+
+`make rt-test` computes its expected values from the specification. That the printed MLIR and the compiled code agree with them is tested, not proved.
+
+As an event's fills, `⟦ a ⟧ ctx` of the evaluator reads:
 
 | Construct | Meaning |
 |---|---|
@@ -22,10 +43,6 @@ The **reference evaluator is the specification.** `⟦ a ⟧ ctx` is the list of
 An `Analysis` is a term of the free presheaf of commutative monoids over the steps; the names in the table are notation for its leaves and generators (`HEP.DSL.Generators`).
 
 The one expression form that looks at the active variation is `varied v nominal shifted`: it is `shifted` when `v` is active and `nominal` otherwise. It can appear in any cut, weight or observable, including inside the items, start or step of a `fold` over a collection, where it shifts every object that reads it.
-
-### The same meaning as a natural transformation
-
-[`HEP.Semantics.Meaning`](../src/HEP/Semantics/Meaning.agda) gives, for an event and a universe, the bag of records of an analysis: fills and cutflow ticks, holding values. It is the interpretation of the free presheaf of commutative monoids on leaves ([`Meaning.md`](Meaning.md)), so it commutes with steps by construction. It is proved that the fills of `⟦_⟧` are its fills, in the same order; that the cutflow counts its ticks by row; that the core emits its records one for one; and that a histogram bin is a sum of them, ended per event. `⟦_⟧` remains the specification.
 
 ### Variations
 
@@ -54,9 +71,11 @@ Both of the repository's event folds are instances, up to the variation tag each
 - **Histograms.** `slice h "" a` is the part of `a` that fills `h`, and `fills-slice` says it alone determines `h`. `reaches a v h` is `mentions v` of that slice, and `unreached-is-nominal` says an unreached copy equals nominal, fill for fill.
 - **Cutflows.** They ignore observables, so `cutflow-unselected` says a variation that no cut or scale factor depends on leaves the cutflow nominal. `HEP.Backend.Plan.cutVariations` lists the others.
 
+The specification has the same guarantees, since `meaning` is equal to a `ValueAlg` (`meaning-is-fold`, `HEP.Semantics.Meaning.Dependence`): `meaning-unmentioned`, `binContent-unreached` and `rowContent-unselected`.
+
 A new fold gets the same guarantees by being written as a `ValueAlg`, or by proving it equal to one. A syntactic fold (printing, the static audit, lowering) never sees an event, so these statements do not apply to it.
 
-The tests are sufficient, not necessary: a `v`-dependent expression whose value happens not to change (`varied v x x`) still counts. A variation the analysis never mentions passes them. Kernels use `reaches` to skip work ([`backends.md`](backends.md)); the evaluator does not, and remains the specification.
+The tests are sufficient, not necessary: a `v`-dependent expression whose value happens not to change (`varied v x x`) still counts. A variation the analysis never mentions passes them. Kernels use `reaches` to skip work ([`backends.md`](backends.md)); neither the specification nor the evaluator does.
 
 ### The core
 
@@ -64,7 +83,7 @@ The tests are sufficient, not necessary: a `v`-dependent expression whose value 
 
 ### Histogram bins
 
-A bin holds `(Σy, Σy², Σwx)`, where `y` is the total weight **one event** puts in it and one input row is one event. That is `binState` (`HEP.Core.Program`): reduce one event's emissions to the bin, replace its `Σw²` by `y²`, then add over events. It is over a list of events' emissions, since a flat list no longer says where an event ends. `histState`, over the flat list, sums `w²` over fills. Kernels compute `binState` (`HEP.MLIR.Kernel.kernel-bin`). Covariances between bins are defined (`HEP.Semantics.Counters`: `Σ y_b y_b′` over events), but no output keeps them.
+A bin holds `(Σy, Σy², Σwx)`, where `y` is the total weight **one event** puts in it and one input row is one event. That is `binContent`, and on the core's emissions `binState` (`HEP.Core.Program`): reduce one event's emissions to the bin, replace its `Σw²` by `y²`, then add over events. It is over a list of events' emissions, since a flat list no longer says where an event ends. `histState`, over the flat list, sums `w²` over fills. Kernels compute `binState` (`HEP.MLIR.Kernel.kernel-bin`). Covariances between bins are defined (`HEP.Semantics.Counters`: `Σ y_b y_b′` over events), but no output keeps them.
 
 `HEP.Semantics.PerEvent` proves that the two agree in `Σy` and `Σwx` (`binState-sumw`, `binState-sumwx`), and in `Σy²` where no event fills the bin twice (`binState-checked`). The static check for that, `HEP.Backend.FillsOnce`, is sound and conservative. It also proves that `binState` adds over chunks and ignores event order (`bin-stream-++`, `bin-stream-↭`), is multiplied by `(v, v², v)` when every event weight is multiplied by `v` (`binState-reweight`), is equal for `a ≋ b` (`≋-bin`) and is nominal under a variation that does not reach the histogram (`bin-unreached`).
 

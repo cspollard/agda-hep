@@ -44,7 +44,7 @@ open import HEP.DSL.Analysis hiding (tally)
 open import HEP.DSL.Arrow
 open import HEP.DSL.Generators
 open import HEP.DSL.Step using (Step; via; _⨾_; whereˢ; arrˢ)
-open import HEP.Backend.Eval using (⟦_⟧⇒)
+open import HEP.Semantics.Expr using (⟦_⟧⇒)
 open import HEP.Examples.Jets using (Jets; JetFields; jet; jetEvent; htAxis; metAxis)
 open import HEP.Semantics using (_≋_)
 open import HEP.Semantics.Generators
@@ -53,7 +53,7 @@ open import HEP.Semantics.Observe using (module Output; module Post)
 open import HEP.Semantics.Step using (via-fuse; arr-where)
 open import HEP.Semantics.Weighted using (extend)
 open import HEP.Semantics.Meaning.Cutflow using (count)
-open import HEP.Semantics.Meaning.Eval using (meaningEvent)
+open import HEP.Semantics.Specification using (meaningEvent)
 open FreeAnalyses using (act)
 ```
 
@@ -339,7 +339,7 @@ This is worth having when the calibration is expensive and the cut removes most 
 
 Suppose there are ten kinds of step and five kinds of output. If each pair can interact, there are fifty cases to get right, and a new step adds five more. Here a step is described once, by the rows it gives, and an output once, by how it adds, and the naturality above covers every pair.
 
-That is the state of the mathematics. The code is part of the way there: a new step still needs a case in each evaluator, and a proof that the case agrees with `meaning`. Removing those is what is left of the [plan](Meaning.md).
+That is the state of the mathematics. The code is part of the way there: a new step still needs a case in each evaluator, and a proof that the case agrees with `meaning`, which is the specification. Removing those is what is left of the [plan](Meaning.md).
 
 ## 8. From here to a kernel
 
@@ -351,14 +351,15 @@ DSL = terms  ──meaning──▶  bag of records  ──homomorphisms──�
 
 | Claim | Status |
 |---|---|
-| The fills are the fill records of `meaning`, in the same order | proved: `embeds` |
-| Each cutflow entry counts the ticks with its key. The keys must be distinct, which `compile` checks | proved: `cutflow-event`, `cutflow-stream` |
-| Each bin is the sum of the event's records, ended per event | proved: `binState-meaning` |
+| Fills, bins and the cutflow are *defined* from `meaning` | `HEP.Semantics.Specification` |
+| The evaluator's fills are those, in the same order | proved: `embeds-event`, `embeds-stream` |
+| The cutflow evaluator agrees. The keys must be distinct, which `compile` checks | proved: `cutflow-event`, `cutflow-stream` |
+| The core's bins agree | proved: `binState-content` |
 | The core emits the records of `meaning`, in order, if the keys are distinct | proved: `core-meaning` |
-| The kernel fills what the core says | proved, in a model of the MLIR operations: `kernel-bin` |
+| The kernel fills what the specification says, for an analysis that compiles | proved, in a model of the MLIR operations: `kernel-bin-spec`, `kernel-cut-spec` |
 | The printed MLIR and the compiled code do the same | tested: `make rt-test` |
 
-**What is still in the way.** The evaluator [`HEP.Backend.Eval`](../src/HEP/Backend/Eval.agda) is still the specification, and `meaning` is proved to agree with it: `meaning` is not yet the definition. [`Meaning.md`](Meaning.md) is the plan for changing this.
+**What is the definition.** [`HEP.Semantics.Specification`](../src/HEP/Semantics/Specification.agda): each output is an image of `meaning`. The evaluator [`HEP.Backend.Eval`](../src/HEP/Backend/Eval.agda) is a fast way to compute the same, and is proved to. What is left of the plan is in [`Meaning.md`](Meaning.md).
 
 **What is missing.** "The good jets" cannot yet be a value that an analysis passes on. Results are not yet typed, so ratios, efficiencies and merged bins are outside the library.
 

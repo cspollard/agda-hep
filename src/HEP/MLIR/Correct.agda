@@ -33,7 +33,8 @@ open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.DSL.Variations using (Universe; universes)
 open import HEP.DSL.Dependence using (reaches; selects)
-open import HEP.Backend.Eval using (evalExpr; evalExprs; binOf; active)
+open import HEP.Semantics.Expr using (evalExpr; evalExprs; active)
+open import HEP.Semantics.Output using (binOf)
 open import HEP.Backend.Plan
 open import HEP.Category.Fold using (BinMoments; mkMoments; sumw)
 open import HEP.Core.Ragged

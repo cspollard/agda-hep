@@ -1,6 +1,6 @@
 {-# OPTIONS --without-K --safe #-}
 
--- Collections: what the reference evaluator and cutflow say for them.
+-- Collections: what the evaluator and cutflow say for them.
 module JetTests where
 
 open import Data.List.Base using (List; []; _∷_; map; take; filterᵇ; head; drop)

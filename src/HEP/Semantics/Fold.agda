@@ -22,7 +22,7 @@ open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.DSL.Fold as F using (Fold)
 open import HEP.DSL.Variations using (Universe)
-open import HEP.Backend.Eval using (evalExpr; evalExprs; active)
+open import HEP.Semantics.Expr using (evalExpr; evalExprs; active)
 open import HEP.Core.Algebra
 open import HEP.Core.Reducer using (sumℚ; module Reduce)
 

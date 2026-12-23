@@ -4,7 +4,7 @@
 -- `Δ`, how to get it from `Γ`. A scalar column is an expression. A collection
 -- is only passed on, whole. An arrow is one generator of the steps
 -- (`HEP.DSL.Generators`); what it means on a row is `⟦_⟧⇒`
--- (`HEP.Backend.Eval`).
+-- (`HEP.Semantics.Expr`).
 --
 --   * A renaming acts on an arrow by renaming its columns' sources
 --     (`renameArr`), and that action is one (`renameArr-id`, `renameArr-∘`).

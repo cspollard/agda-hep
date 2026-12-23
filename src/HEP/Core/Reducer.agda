@@ -30,7 +30,7 @@ open import Relation.Binary.PropositionalEquality
   renaming (trans to ≡-trans)
 
 open import HEP.Category.Fold
-  using (BinMoments; mkMoments; NumOps; addMoments; scaleMoments; emptyMoments)
+  using (BinMoments; mkMoments; NumOps; addMoments; scaleMoments; emptyMoments; sumw; sumwx)
 
 record Reducer : Set₁ where
   infixr 5 _∙_
@@ -250,6 +250,11 @@ momentsR = record
       (squares v w (sumw2 a))
       (sym (ℚP.*-assoc v w (sumwx a)))
   }
+
+-- What is kept of one event's total in a bin, `y`: `(y, y², Σwx)`. The fills'
+-- own squares are discarded.
+endBin : BinMoments ℚ → BinMoments ℚ
+endBin y = mkMoments (sumw y) (sumw y * sumw y) (sumwx y)
 
 ------------------------------------------------------------------------
 -- Cut counts: `(passN, failN, passW, failW)`

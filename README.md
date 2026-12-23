@@ -4,7 +4,7 @@ A prototype Agda library (`--without-K --safe`) exploring a **categorical, stati
 
 **The goal is an algebra of analyses**: steps that are combined, composed and transported by operations with laws, from which the compiled code follows. That is only partly built. Fan-out, cuts, folds, the composition of steps, the renaming of columns and moving an analysis along a calibration of scalar columns have laws; defining objects does not exist yet. **Start with [What an analysis means](docs/Introduction.lagda.md)** (or [on the web](https://cspollard.github.io/agda-hep/), with every name linked to its definition), which follows one event through the mathematics and says what the categorical view buys an analyst. The full design is in [`docs/Categories.md`](docs/Categories.md) and the order of work in the [roadmap](docs/roadmap.md).
 
-> **Current status:** a working prototype. Analyses over a typed column schema are statically audited, evaluated by an exact reference evaluator, rewritten by proven-equivalent passes, and compiled through `agda-mlir` to native scalar and batched kernels (performance is not yet tuned: the batched ones are mostly slower, see the [audit](Audit.md)). The kernel term is proved, in a model of the MLIR operations, to fill what the evaluator says; the printed MLIR and the compiled code are differentially tested against it. Systematic variations are expressions (`varied`) that can shift cuts, weights and observables, each filling its own copy of every histogram and cutflow. A schema can hold collections such as jets, passed to kernels as ragged arrays; and folded over (sums, maxima, the leading object, or any fixed tuple of state). See [`docs/Tutorial.lagda.md`](docs/Tutorial.lagda.md) for a walkthrough, [`docs/roadmap.md`](docs/roadmap.md) for what is next, and [`CLAUDE.md`](CLAUDE.md) for working on the repository.
+> **Current status:** a working prototype. Analyses over a typed column schema are statically audited, given an exact specification and an evaluator proved equal to it, rewritten by proven-equivalent passes, and compiled through `agda-mlir` to native scalar and batched kernels (performance is not yet tuned: the batched ones are mostly slower, see the [audit](Audit.md)). The kernel term is proved, in a model of the MLIR operations, to fill what the specification says; the printed MLIR and the compiled code are differentially tested against it. Systematic variations are expressions (`varied`) that can shift cuts, weights and observables, each filling its own copy of every histogram and cutflow. A schema can hold collections such as jets, passed to kernels as ragged arrays; and folded over (sums, maxima, the leading object, or any fixed tuple of state). See [`docs/Tutorial.lagda.md`](docs/Tutorial.lagda.md) for a walkthrough, [`docs/roadmap.md`](docs/roadmap.md) for what is next, and [`CLAUDE.md`](CLAUDE.md) for working on the repository.
 
 It is inspired by `haskell-atlas` and replaces dynamic hash-map monad transformer stacks (`MaybeT (WriterT SF (Variation (StrictMap T.Text)))`) with a deep-embedded DSL with inspectable branching and **backends modeled as algebras** (catamorphisms out of it).
 
@@ -14,11 +14,11 @@ It is inspired by `haskell-atlas` and replaces dynamic hash-map monad transforme
 flowchart LR
   DSL["Analysis DSL\n(HEP.DSL.Analysis)"] --> ALG["AnalysisAlg R\nfoldAnalysis"]
   ALG --> STATIC["Static: schema & SF audit"]
-  ALG --> EVAL["Eval: reference oracle"]
+  ALG --> EVAL["Specification; Eval proved equal"]
   ALG --> CUT["Cutflow"]
   ALG --> CORE["HEP.Core\n(reducers)"]
   CORE --> MLIR["HEP.MLIR.LowerAnalysis\n(agda-mlir)"]
-  MLIR --> C["native kernels\n(differential test vs Eval)"]
+  MLIR --> C["native kernels\n(differential test vs the specification)"]
   ALG --> SHOW["Show: pretty printer"]
 ```
 
@@ -30,10 +30,10 @@ Per-module detail lives in the rendered HTML (`make html`); this is only the lay
 | --- | --- | --- |
 | Foundations | `HEP/Variation`, `HEP/ScaleFactor`, `HEP/Category/*` | Variation families, SF slot bitmasks, `Selective`, dense histograms; the category of commutative monoids and the free presheaf of them on leaves. |
 | DSL | `HEP/DSL/*` | Column schemas, the typed `Expr`, `Analysis` (the free presheaf of commutative monoids over the generators of `HEP.DSL.Generators`, with the usual names as notation), steps (chains of generators) and counted steps, renamings and arrows between schemas, surface combinators, algebras, pretty printer. |
-| Backends | `HEP/Backend/*`, `HEP/Transform/*` | `Static` (+ proofs), `Check` (what must hold before compiling), `Plan` (tensor layout), `Eval` oracle, `Cutflow`, `Optimize` (proved `deadBranchElim`). |
+| Backends | `HEP/Backend/*`, `HEP/Transform/*` | `Static` (+ proofs), `Check` (what must hold before compiling), `Plan` (tensor layout), `Eval` and `Cutflow` evaluators, `Optimize` (proved `deadBranchElim`). |
 | Examples | `HEP/Examples/*` | A toy schema of scalar columns and one with jets, each with a demo analysis. |
 | Semantics | `HEP/Semantics*`, `HEP/Transform/Rewrite` | Equivalence of analyses, proven laws, and proof-carrying rewrites (see `docs/Semantics.md`). `HEP/Semantics/Meaning*`: one meaning of an analysis, a natural transformation, with the evaluators proved to be its images (see `docs/Meaning.md`). |
-| Core | `HEP/Core/*` | Reducers, fold algebras, and the core program an analysis elaborates into (proved against `Eval` and `Cutflow`). |
+| Core | `HEP/Core/*` | Reducers, fold algebras, and the core program an analysis elaborates into (proved against the specification). |
 | MLIR lowering | `HEP/MLIR/*`, `runtime/` | `Compile` (checked entry point), lowerings through `agda-mlir` (the analysis one proved against a model), stats AD, the kernels' C header and differential test. |
 | Physics / stats | `HEP/Physics/*`, `HEP/Stats/*`, `HEP/Reals/*`, `HEP/Jet/*` | Kinematics, IRC-safety interface, `profileNLL`; adapters to `agda-reals` and `agda-jet`. |
 | Interface stubs | `HEP/QBS/Adapter` | `QBSStatsKernel` record only; nothing from `qbs` is imported yet. |
@@ -53,7 +53,7 @@ make libraries STDLIB=/path/to/agda-stdlib CATEGORIES=/path/to/agda-categories
 # Check layout, library, tests and tutorial (--safe), and the executables
 make RAMLIMIT=4G check
 
-# Compile the MLIR kernels and compare them with the Eval oracle
+# Compile the MLIR kernels and compare them with the specification
 # (needs LLVM with MLIR, e.g. `brew install llvm`; override with LLVM_BIN=...)
 make rt-test
 

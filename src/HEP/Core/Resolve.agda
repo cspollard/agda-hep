@@ -15,7 +15,7 @@ open import Relation.Nullary.Decidable.Core using (does)
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.DSL.Variations using (Universe)
-open import HEP.Backend.Eval using (evalExpr; evalExprs; active)
+open import HEP.Semantics.Expr using (evalExpr; evalExprs; active)
 open import HEP.Core.Algebra using (cata-cong)
 
 resolve  : ∀ {Γ τ} → Universe → Expr Γ τ → Expr Γ τ

@@ -3,7 +3,7 @@
 -- Elaboration is correct, and what follows for runs over many events.
 --
 --   * `core-fills`: the histogram emissions of `elaborate a` are the fills of
---     the reference evaluator, one for one and in order.
+--     the evaluator, one for one and in order.
 --   * `core-rows`: what it adds to cutflow row `k` is line `k` of the reference
 --     cutflow.
 --   * `stream-++`, `stream-↭`: every output of every program merges across

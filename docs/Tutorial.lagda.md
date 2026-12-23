@@ -4,7 +4,7 @@ This literate Agda tutorial walks through a single end-to-end example in `agda-h
 
 1. Define a declarative, statically inspectable physics analysis.
 2. Audit its histogram schema and scale-factor (SF) disjointness **without running any events**.
-3. Evaluate it on a synthetic 8-event batch with the pure-Agda reference oracle (`HEP.Backend.Eval`).
+3. Evaluate it on a synthetic 8-event batch with the pure-Agda evaluator (`HEP.Backend.Eval`).
 4. Lower it to MLIR kernels, scalar and width-8 batched, via `deps/agda-mlir`.
 5. Compile them and compare with the evaluator (`make rt-test`).
 
@@ -109,7 +109,9 @@ _ = refl
 
 ---
 
-## 3. Reference Oracle Evaluation (`HEP.Backend.Eval`)
+## 3. Evaluation (`HEP.Backend.Eval`)
+
+What an analysis means is [`HEP.Semantics.Specification`](../src/HEP/Semantics/Specification.agda). The evaluator used here computes its fills directly, and is proved to give the same ones (`embeds-stream`).
 
 Next we construct an 8-event synthetic batch:
 
@@ -204,8 +206,8 @@ cd agda-hep
 # Typecheck everything, including this tutorial
 make RAMLIMIT=4G check
 
-# Compile the emitted kernels with MLIR/LLVM and compare them with `Eval`
+# Compile the emitted kernels with MLIR/LLVM and compare them with the specification
 make rt-test
 ```
 
-`make rt-test` runs [`exe/Emit.agda`](../exe/Emit.agda), which writes the kernels and the oracle's histograms, then compiles and runs them from [`runtime/test_kernel.c`](../runtime/test_kernel.c). See [`backends.md`](backends.md) for the kernel's calling convention and what the test does and does not show.
+`make rt-test` runs [`exe/Emit.agda`](../exe/Emit.agda), which writes the kernels and what the specification gives, then compiles and runs them from [`runtime/test_kernel.c`](../runtime/test_kernel.c). See [`backends.md`](backends.md) for the kernel's calling convention and what the test does and does not show.

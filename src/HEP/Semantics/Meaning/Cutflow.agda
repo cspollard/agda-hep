@@ -1,17 +1,18 @@
 {-# OPTIONS --without-K --safe #-}
 
--- The cutflow of `HEP.Backend.Cutflow` is an image of `meaning`: in every
--- universe, the entry at each site of `cutSites` counts the ticks with that
--- site's key, a channel path and a name. The sites come from the syntax, so a
--- row that no event reaches is there and counts nothing.
+-- The evaluator `HEP.Backend.Cutflow` gives the cutflow of the specification
+-- (`HEP.Semantics.Specification`): in every universe, the entry at each site of
+-- `cutSites` counts the ticks of `meaning` with that site's key, a channel path
+-- and a name. The sites come from the syntax, so a row that no event reaches is
+-- there and counts nothing.
 --
 -- The keys must be distinct, as `compile` requires
 -- (`HEP.MLIR.CompileProofs.checked-rows`). Two rows with one key would both get
 -- the sum (`test/MeaningTests.agda`).
 --
 --   * `cutflow-meaning`: in any context, reached or not;
---   * `cutflow-event`, `cutflow-stream`: for events and non-empty streams. (The
---     cutflow of no events has no entries.)
+--   * `cutflow-event`, `cutflow-stream`: for events and streams, the empty one
+--     included.
 --
 -- Keys are compared after joining paths, so nothing needs `joinPath` to be
 -- injective.
@@ -49,10 +50,12 @@ open import HEP.DSL.Generators using (histᵍ; tallyᵍ)
 open import HEP.DSL.Variations using (Universe; universes; variations)
 open import HEP.Backend.Eval
 open import HEP.Backend.Cutflow
-open import HEP.Backend.Check using (_≟ᵏ_)
+open import HEP.DSL.Sites using (_≟ᵏ_)
 open import HEP.Semantics.Cutflow using (cutflow)
 open import HEP.Semantics.Meaning
-open import HEP.Semantics.Meaning.Eval using (at; at-within; meaningEvent)
+open import HEP.Semantics.Specification
+open import HEP.Semantics.Specification public using (Key; count; countAt; entryOf)
+open import HEP.Semantics.Meaning.Eval using (at-within)
 
 private
   variable
@@ -67,29 +70,8 @@ private
   _∙_ = Reducer._∙_ countsR
 
 ------------------------------------------------------------------------
--- Counting the ticks with one key
+-- Counting the ticks with one key (`count`, in the specification)
 ------------------------------------------------------------------------
-
--- A row: a joined channel path and a name.
-Key : Set
-Key = String × String
-
-tick : Bool → ℚ → Counts
-tick true  w = mkCounts 1 0 w 0ℚ
-tick false w = mkCounts 0 1 0ℚ w
-
-pick : Key → Record → Counts
-pick K (filled _ _ _ _ _) = 0#
-pick K (ticked p n b w)   = if does ((at p , n) ≟ᵏ K) then tick b w else 0#
-
-countAt : Key → Category._⇒_ CMon Bag Cn.commutativeMonoid
-countAt K = reducing countsR (pick K)
-
-count : Key → List Record → Counts
-count K = ⟦ countAt K ⟧ʰ
-
-entryOf : Universe → Key → Counts → CutEntry
-entryOf u (path , name) (mkCounts pn fn pw fw) = mkCutEntry u path name pn fn pw fw
 
 private
   count-++ : ∀ K xs ys → count K (xs ++ ys) ≡ count K xs ∙ count K ys
@@ -324,25 +306,40 @@ private
       go []       = merge-tables f g ks us
       go (K ∷ xs) = cong (_ ∷_) (go xs)
 
+private
+  -- Counting the ticks of the bags of some events, added up, is counting them
+  -- in all the bags together.
+  row-concat : ∀ u (a : Analysis Γ) K es
+             → count K (concatMap (meaningEvent u a) es) ≡ rowContent u a K es
+  row-concat u a K es =
+    trans (Cn.reduce-concatMap (pick K) (meaningEvent u a) es)
+          (sym (Cn.reduce-map (count K) (meaningEvent u a) es))
+
+  row-one : ∀ u (a : Analysis Γ) K e → count K (meaningEvent u a e) ≡ rowContent u a K (e ∷ [])
+  row-one u a K e = sym (Cn.identityʳ _)
+
 cutflow-event
   : (a : Analysis Γ) → Unique (cutSites "" a) → ∀ vs e
-  → cutflowUnder vs a e
-    ≡ concatMap (λ u → map (λ K → entryOf u K (count K (meaningEvent u a e))) (cutSites "" a))
-                (universes vs)
+  → cutflowUnder vs a e ≡ streamCutflowUnder vs a (e ∷ [])
 cutflow-event a distinct vs e =
-  LP.concatMap-cong (λ u → cutflow-meaning a u [] (weight e) (row e) true distinct) (universes vs)
+  LP.concatMap-cong
+    (λ u → trans (cutflow-meaning a u [] (weight e) (row e) true distinct)
+                 (table-cong u (cutSites "" a) λ {K} _ → row-one u a K e))
+    (universes vs)
 
 cutflow-stream
-  : (a : Analysis Γ) → Unique (cutSites "" a) → ∀ e es
-  → cutflowStream a (e ∷ es)
-    ≡ concatMap (λ u → map (λ K → entryOf u K (count K (concatMap (meaningEvent u a) (e ∷ es))))
-                           (cutSites "" a))
-                (universes (variations a))
-cutflow-stream {Γ = Γ} a distinct e es =
+  : (a : Analysis Γ) → Unique (cutSites "" a) → ∀ es
+  → cutflowStream a es ≡ streamCutflow a es
+cutflow-stream a distinct [] =
+  LP.concatMap-cong
+    (λ u → LP.map-cong (λ (p , n) → refl) (cutSites "" a))
+    (universes (variations a))
+cutflow-stream {Γ = Γ} a distinct (e ∷ es) =
   trans (cong (λ t → foldl step t es) (one e))
     (trans (loop es (λ u K → count K (meaningEvent u a e)))
       (LP.concatMap-cong
-        (λ u → table-cong u ks λ {K} _ → sym (count-++ K (meaningEvent u a e) _))
+        (λ u → table-cong u ks λ {K} _ →
+           trans (sym (count-++ K (meaningEvent u a e) _)) (row-concat u a K (e ∷ es)))
         us))
   where
     ks = cutSites "" a
@@ -352,7 +349,9 @@ cutflow-stream {Γ = Γ} a distinct e es =
     step t e′ = zipWith mergeCutEntry t (evalCutflow a e′)
 
     one : ∀ e → evalCutflow a e ≡ tables (λ u K → count K (meaningEvent u a e)) ks us
-    one e = cutflow-event a distinct (variations a) e
+    one e =
+      LP.concatMap-cong
+        (λ u → cutflow-meaning a u [] (weight e) (row e) true distinct) us
 
     loop : ∀ es (acc : Universe → Key → Counts)
          → foldl step (tables acc ks us) es

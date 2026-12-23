@@ -7,14 +7,18 @@
 --     `meaning`, one for one and in order. The core numbers cutflow rows by
 --     position, so a tick goes to the position of its key in `cutSites`; the
 --     keys must be distinct.
---   * `binState-meaning`: a histogram bin is what `binTotal`, a homomorphism out of
---     bags of records, gives for each event, ended, then added over events. This
+--   * `binState-meaning`, `binState-content`: a histogram bin of the core holds
+--     what the specification says: what `binTotal`, a homomorphism out of bags
+--     of records, gives for each event, ended, then added over events. This
 --     needs no condition: the end of an event is not a homomorphism.
+--   * `cutState-content`: row `j` of the core's cutflow is the specification's
+--     count for the key of site `j`, if the keys are distinct.
 module HEP.Semantics.Meaning.Core where
 
 open import Data.Bool.Base using (true; false; if_then_else_)
+open import Data.Fin.Base using (Fin; zero; suc; toℕ)
 open import Data.List.Base
-  using (List; []; _∷_; [_]; _++_; map; concatMap; length; takeWhile)
+  using (List; []; _∷_; [_]; _++_; map; concatMap; length; takeWhile; lookup)
 import Data.List.Properties as LP
 open import Data.List.Relation.Unary.All using ([]; _∷_)
 open import Data.List.Relation.Unary.AllPairs using ([]; _∷_)
@@ -43,13 +47,13 @@ open import HEP.DSL.Generators using (histᵍ; tallyᵍ)
 open import HEP.DSL.Arrow using (valuesOf; columnsOf)
 open import HEP.DSL.Variations using (Universe)
 open import HEP.Backend.Eval
-open import HEP.Backend.Cutflow using (cutSites)
-open import HEP.Backend.Check using (_≟ᵏ_)
-open import HEP.Semantics.Core using (core-fills; only-fills; fillEmission)
+open import HEP.DSL.Sites using (cutSites; _≟ᵏ_)
+open import HEP.Semantics.Core using (core-fills; only-fills; fillEmission; core-rows; rows; rowAt)
+open import HEP.Semantics.Specification
 open import HEP.Semantics.Meaning
 open import HEP.Semantics.Arrow using (run-along)
 open import HEP.Semantics.Meaning.Eval
-open import HEP.Semantics.Meaning.Cutflow using (Key)
+open import HEP.Semantics.Meaning.Cutflow using (cutflow-meaning)
 
 private variable
   Γ : Schema
@@ -149,29 +153,76 @@ core-meaning-stream a U u es =
 -- Histogram bins
 ------------------------------------------------------------------------
 
--- What one record adds to bin `b` of histogram `h`, before the event ends.
-recordBin : Universe → String → ℕ → Record → BinMoments ℚ
-recordBin u h b x = histState h b (map fillEmission (fills u x))
-
-binTotal : Universe → String → ℕ → Category._⇒_ CMon Bag Moments.commutativeMonoid
-binTotal u h b = reducing momentsR (recordBin u h b)
-
 private
+  -- What a fill adds to a bin, as the core sees it.
+  record-bin : ∀ u h b (x : Record)
+             → histState h b (map fillEmission (fills u x)) ≡ recordBin h b x
+  record-bin u h b (filled p n x v w) = Moments.identityʳ _
+  record-bin u h b (ticked _ _ _ _)   = refl
+
   total : (a : Analysis Γ) → ∀ u h b (e : Event Γ)
         → histState h b (run u (row e) (weight e) (elaborate a))
-          ≡ ⟦ binTotal u h b ⟧ʰ (meaningEvent u a e)
+          ≡ ⟦ binTotal h b ⟧ʰ (meaningEvent u a e)
   total a u h b e =
     trans (only-fills h b (run u (row e) (weight e) (elaborate a)))
       (trans (cong (histState h b)
                 (trans (core-fills a "" 0 (row e) (weight e) u)
                   (trans (cong (map fillEmission) (embeds a u [] (weight e) (row e)))
                          (LP.map-concatMap fillEmission (fills u) (meaningEvent u a e)))))
-             (Moments.reduce-concatMap (pickHist h b) _ (meaningEvent u a e)))
+        (trans (Moments.reduce-concatMap (pickHist h b) _ (meaningEvent u a e))
+               (Moments.reduce-cong (record-bin u h b) (meaningEvent u a e))))
 
 binState-meaning
   : (a : Analysis Γ) → ∀ u h b es
   → binState h b (runEvents u (elaborate a) es)
-    ≡ Moments.reduce (λ e → endBin (⟦ binTotal u h b ⟧ʰ (meaningEvent u a e))) es
+    ≡ Moments.reduce (λ e → endBin (⟦ binTotal h b ⟧ʰ (meaningEvent u a e))) es
 binState-meaning a u h b es =
   trans (Moments.reduce-map (λ ems → endBin (histState h b ems)) _ es)
         (Moments.reduce-cong (λ e → cong endBin (total a u h b e)) es)
+
+-- A bin of the core holds what the specification says, with no condition.
+binState-content
+  : (a : Analysis Γ) → ∀ u h b es
+  → binState h b (runEvents u (elaborate a) es) ≡ binContent u a h b es
+binState-content a u h b es =
+  trans (binState-meaning a u h b es)
+        (sym (Moments.reduce-map (λ m → endBin (⟦ binTotal h b ⟧ʰ m)) (meaningEvent u a) es))
+
+------------------------------------------------------------------------
+-- Cutflow rows
+------------------------------------------------------------------------
+
+private
+  lookup-row : ∀ (f : Key → Counts) ks (j : Fin (length ks))
+             → rowAt 0 (map f ks) (toℕ j) ≡ f (lookup ks j)
+  lookup-row f (K ∷ ks) zero    = refl
+  lookup-row f (K ∷ ks) (suc j) = lookup-row f ks j
+
+  counts-entry : ∀ u K c → rows (entryOf u K c ∷ []) ≡ c ∷ []
+  counts-entry u (path , name) (mkCounts _ _ _ _) = refl
+
+  rows-table : ∀ u (f : Key → Counts) ks → rows (map (λ K → entryOf u K (f K)) ks) ≡ map f ks
+  rows-table u f []       = refl
+  rows-table u f (K ∷ ks) = cong₂ _++_ (counts-entry u K (f K)) (rows-table u f ks)
+
+-- Row `j` of the core's cutflow counts the ticks with the key of site `j`.
+cutState-content
+  : (a : Analysis Γ) → Unique (cutSites "" a) → ∀ u es (j : Fin (length (cutSites "" a)))
+  → cutState (toℕ j) (runStream u (elaborate a) es)
+    ≡ rowContent u a (lookup (cutSites "" a) j) es
+cutState-content a U u es j =
+  trans (Cuts.reduce-concatMap (pickCut (toℕ j)) _ es)
+    (trans (Cuts.reduce-cong event es)
+           (sym (Cuts.reduce-map (count K) (meaningEvent u a) es)))
+  where
+    K = lookup (cutSites "" a) j
+
+    event : ∀ e → cutState (toℕ j) (run u (row e) (weight e) (elaborate a))
+                  ≡ count K (meaningEvent u a e)
+    event e =
+      trans (core-rows a "" 0 (row e) (weight e) u (toℕ j))
+        (trans (cong (λ t → rowAt 0 (rows t) (toℕ j))
+                     (cutflow-meaning a u [] (weight e) (row e) true U))
+          (trans (cong (λ t → rowAt 0 t (toℕ j))
+                       (rows-table u (λ K → count K (meaningEvent u a e)) (cutSites "" a)))
+                 (lookup-row (λ K → count K (meaningEvent u a e)) (cutSites "" a) j)))

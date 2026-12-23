@@ -4,7 +4,7 @@
 -- finalize. Every histogram bin and cutflow row, in every universe, then holds
 -- what the core says it should: a bin its `binState`, squares per event
 -- included, and a row its `cutState`. By `HEP.Semantics.Core` that is what the
--- reference evaluator and cutflow give.
+-- evaluator and cutflow give.
 --
 -- The statements are about the model of `HEP.MLIR.Model`: the loop runs the body
 -- over its indices, stamping the iterations 1, 2, … in a scratch that starts at

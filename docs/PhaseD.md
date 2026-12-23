@@ -135,11 +135,11 @@ The benchmark is the ADL functionality benchmark as used by [Graur et al.](https
 | Agreement with `Eval` and `Cutflow`, merging, rewrites | `HEP.Semantics.Core` |
 | One lowering fold for both outputs | `HEP.MLIR.LowerAnalysis` |
 
-The cutflow does fall out: one `put counts` beside each cut, and `core-rows` proves that row `k` gets line `k` of the reference cutflow.
+The cutflow does fall out: one `put counts` beside each cut, and `core-rows` proves that row `k` gets line `k` of the cutflow evaluator.
 
 Differences from the sketch in §3:
 
-- `Analysis` stays as the language users write, and is elaborated into the core. `Eval` and `Cutflow` stay as the specification. So `Static`, the rewrites and the printer are unchanged.
+- `Analysis` stays as the language users write, and is elaborated into the core. `Eval` and `Cutflow` stay as the specification (since [M3](Meaning.md) the specification is `HEP.Semantics.Specification`, and they are proved equal to it). So `Static`, the rewrites and the printer are unchanged.
 - There is no `label`: elaboration puts the channel path into the output's site. There is no `Δ`; D3 adds `for`, as `forObjects` in the core and `each` in the DSL.
 - A `branch` records one cut, so it becomes one `put counts` and two `onlyIf`s, not two `when`s.
 - The kinds of output are a closed type, `Summary`. A new one needs a constructor, a reducer with its proofs and a lowering case. User-defined reducers, and a lowering that needs no new case, are still to do.

@@ -22,7 +22,7 @@ open import HEP.DSL.Types using (Axis; mkAxis)
 open import HEP.DSL.Analysis using (Analysis)
 open import HEP.Backend.Check
 open import HEP.Backend.Static using (reapplied)
-open import HEP.Backend.Cutflow using (cutSites)
+open import HEP.DSL.Sites using (cutSites)
 open import HEP.Backend.CheckProofs using (unrepeated)
 open import HEP.Core.Program using (histSites)
 open import HEP.Core.Elaborate using (elaborate)

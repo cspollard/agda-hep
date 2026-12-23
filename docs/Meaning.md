@@ -2,11 +2,11 @@
 
 This is the plan. For what it is about, read [`Introduction.lagda.md`](Introduction.lagda.md) first.
 
-The plan for step 3′ of the [roadmap](roadmap.md), before collections as values. It makes the categorical meaning of [`Categories.md`](Categories.md) §2 the definition, and everything else a consequence. Stages M0 to M2 are built (§3, §5): the syntax is the free presheaf, steps are the free category, and the evaluators are proved to be images of its meaning. They are still defined as before.
+The plan for step 3′ of the [roadmap](roadmap.md), before collections as values. It makes the categorical meaning of [`Categories.md`](Categories.md) §2 the definition, and everything else a consequence. Stages M0 to M3 are built (§3, §5): the syntax is the free presheaf, steps are the free category, the specification is made of images of its meaning, and the evaluators are proved equal to it.
 
 ## 1. The problem
 
-An analysis has several meanings today: the fills of `Eval`, the entries of `Cutflow`, the emissions of the core, and the observations of the bridge. Each is its own recursion on syntax, and theorems connect them. So a law had to be proved once per output, and every new construct still needs a case in each recursion.
+Before this step an analysis had several meanings: the fills of `Eval`, the entries of `Cutflow`, the emissions of the core, and the observations of the bridge. Each was its own recursion on syntax, and theorems connected them. So a law had to be proved once per output. The bridge's observations are gone; the evaluators and the core remain as algorithms, so a new construct still needs a case in each.
 
 The laws of `HEP.Semantics.Step` and `HEP.Semantics.Transport` were also functor laws and naturality, proved one by one. Since M2 they follow from `𝕄` and `meaning`, with the exceptions listed in §3.
 
@@ -80,20 +80,29 @@ A cutflow row is named when the analysis is written: `tally` takes a name, as `h
 | `HEP.Semantics.Generators` | `𝕂`, `gen`, `𝕄` |
 | `HEP.Semantics.Observe` | `𝕆`, and `post` for a homomorphism |
 | `HEP.Semantics.Meaning` | `Record`, `Bag`, `meaning`; `transport`; one equation per generator; `Image`, `reducing` |
-| `HEP.Semantics.Meaning.Eval`, `…Cutflow`, `…Core` | the evaluators as images of `meaning` |
+| `HEP.Semantics.Expr`, `HEP.Semantics.Output`, `HEP.DSL.Sites` | the values of expressions and arrows, binning and output records, the declared rows: what the specification and the evaluators share |
+| `HEP.Semantics.Specification` | fills, bins and cutflows, as images of `meaning`. Imports no evaluator |
+| `HEP.Semantics.Meaning.Eval`, `…Cutflow`, `…Core` | the evaluators and the core agree with the specification |
+| `HEP.Semantics.Meaning.Dependence` | `meaning` is a `ValueAlg`; what a variation can change |
+| `HEP.MLIR.KernelSpec` | the kernel theorems against the specification |
 | `HEP.Semantics.Meaning.Rename` | what a renaming does to `meaning` |
 | `HEP.Semantics.Step` | the laws of steps, from `𝕄` |
 
-`meaning` is opaque. Unfolded it is a large term of the categorical constructions, and the proofs about it then take many times longer to check. `test/MeaningTests.agda` unfolds it to evaluate small analyses.
+`meaning` is opaque. Unfolded it is a large term of the categorical constructions, and the proofs about it then take many times longer to check. `test/MeaningTests.agda` and `test/SpecificationTests.agda` unfold it to evaluate small analyses.
 
 | Claim | Name |
 |---|---|
 | `meaning` of a chain of generators on `a` is `meaning a` added up over the chain's rows | `transport` |
 | Every homomorphism out of bags of records is determined by the leaves | `Image.image` |
-| The fills of `Eval` are the fills among the records, in the same order, for events and streams | `embeds`, `embeds-event`, `embeds-stream` |
-| Each entry of the cutflow counts the ticks with its key, in every universe, reached or not. Needs distinct keys; the stream form, a non-empty stream | `cutflow-meaning`, `cutflow-event`, `cutflow-stream` |
+| The fills of `Eval` are those of the specification, in the same order, for events and streams | `embeds`, `embeds-event`, `embeds-stream` |
+| Each entry of the cutflow counts the ticks with its key, in every universe, reached or not. Needs distinct keys; the stream form holds for every stream, the empty one included | `cutflow-meaning`, `cutflow-event`, `cutflow-stream` |
 | The core emits one emission per record, in order. Needs distinct keys, since the core numbers rows by position | `core-meaning`, `core-meaning-stream` |
-| A histogram bin is a homomorphism of each event's bag, ended, then added over events | `binState-meaning` |
+| A histogram bin of the core is a homomorphism of each event's bag, ended, then added over events: the specification's | `binState-meaning`, `binState-content` |
+| Row `j` of the core's cutflow is the specification's row (distinct keys) | `cutState-content` |
+| A finalized kernel buffer holds the specification's bins and rows, for an analysis that compiles | `kernel-bin-spec`, `kernel-cut-spec` |
+| A counted step records `recordedᶜ`, followed by the analysis transported along its step `stepOf k` | `meaning-applyᶜ`, `recorded-⨾`, `recorded-count`, `recorded-plain` |
+| A plain step, composed as arrows of `Sim`, is the map `𝕄` gives | `𝕄-sim` (`HEP.Semantics.Bridge`) |
+| Under a variation that reaches nothing, the specification is nominal | `meaning-unmentioned`, `binContent-unreached`, `rowContent-unselected` |
 | `meaning` on `via k a` is `meaning a` added up over `𝕄 k`, in order | `transport-exact` |
 | Renaming: `renameᵃ ρ a` means on `r` what `a` means on the row `r` reads | `meaning-rename` |
 | Fills after any step are the fills of `a` over the rows of `𝕄 k` | `via-𝕄` |
@@ -104,7 +113,7 @@ A cutflow row is named when the analysis is written: `tally` takes a name, as `h
 
 **Cutflow laws are for plain steps**, proved by one induction on the chain (`via-normalᶠ`).
 
-**Not covered:** `Counted` steps have no statement of their own (a count is `tally ∥ via k`); the bridge is not connected to `meaning`.
+**Not covered:** `HEP.Category.Effect` has effects more general than `𝕂` (a general `N`); only its simulation instance `Sim` is connected to `𝕄`, and only for plain steps.
 
 ## 4. Do the connectives of agda-reals help?
 
@@ -133,9 +142,16 @@ What is worth taking from `agda-reals` now is the method: say what a thing is by
 | **M2a. The syntax is the free presheaf** (done) | `Analysis` is defined as the terms of `HEP.Category.FreePresheaf` over the DSL's generators and leaves. `channel`, `guard`, `withSF`, `hist1D`, `tally`, `each` and `bind` become pattern synonyms for them | there is no second datatype of analyses, no proof has changed, and kernels print the same text |
 | **M2b. Steps are the free category** (done) | `Step` is the category's chains, `via` is the action, and an arrow is one generator. `bind` with a renaming appears only when elaborating to the core. `embed` goes | transport along an arrow is naturality, with no induction on analyses |
 | **M2c. Laws once** (done, with the exceptions of §3) | Transport, renaming and `via` from naturality. Fusing and commuting cuts and weights, from `𝕂`. The old theorems become corollaries, or go | no law of steps has more than one proof by induction on syntax |
-| **M3. The definition** | `meaning` is the specification. The bridge shrinks to the general effect `N` | [`Semantics.md`](Semantics.md) and `CLAUDE.md` name one definition; `rt-test` compares kernels with it |
+| **M3. The definition** (done) | `meaning` is the specification. The bridge shrinks to the general effect `N` | [`Semantics.md`](Semantics.md) and `CLAUDE.md` name one definition; `rt-test` compares kernels with it |
 
-M2 and M3 change many proofs and no behaviour. **M4**, after them: `foldAnalysis` and the algebras of `HEP.DSL.Algebra` become `interpret` in a presheaf where they are one. The checks that are not (scale-factor slots, `needScratch`) stay as folds on syntax, and are named as such.
+**M3 as built.**
+
+- `HEP.Semantics.Specification` defines fills, bins and cutflows from `meaning`. What it needs (values of expressions, binning, the declared rows) moved out of the evaluators, so nothing it imports depends on `HEP.Backend.Eval` or `HEP.Backend.Cutflow`.
+- **One behaviour changed:** `cutflowStream a []` is now the declared rows with zero counts (it was the empty list), so it agrees with the specification on every stream.
+- The second translation (`Translate` and `Bridge.Instances`) is removed. `HEP.Semantics.Bridge` keeps only what relates the arrows of `Sim` to `𝕄`; the yields and variances of fills moved to `HEP.Semantics.Yields`, stated about `meaning`.
+- `make rt-test` takes its expected values from the specification. The kernels and the values are byte for byte what they were.
+
+M2 and M3 change many proofs and almost no behaviour. **M4**, after them: `foldAnalysis` and the algebras of `HEP.DSL.Algebra` become `interpret` in a presheaf where they are one. The checks that are not (scale-factor slots, `needScratch`) stay as folds on syntax, and are named as such. Also: `GStep` (`HEP.DSL.Surface`) still chains functions `Analysis → Analysis`, and should become `Step`.
 
 **Then a new construct is a generator or a leaf, with one clause of meaning.** Transport and the laws of `∥` hold for it at once. `select` is the first to use this: it is an `arr` on collections, with weights.
 
@@ -145,8 +161,8 @@ In M2, kernels print the same text as before, byte for byte. Scale-factor slots 
 
 ## 6. What to watch
 
-- **The guarantees about variations** (`HEP.Semantics.Dependence`) hold of any `ValueAlg`. `meaning` must be one, or be proved equal to one.
-- **`make rt-test` runs the specification.** Computing images of `meaning` must not make the expected values much slower. Measure in M3.
+- **The guarantees about variations** (`HEP.Semantics.Dependence`) hold of any `ValueAlg`. `meaning` is proved equal to one (`meaning-is-fold`).
+- **`make rt-test` runs the specification**, computing each event's bag once per universe.
 - **Checks on syntax stay.** `needScratch`, scale-factor slots and which variation reaches what are about programs, not meanings ([`Categories.md`](Categories.md) §5).
 - **Checking cost.** Keep `meaning` opaque, and reason by its equations.
 - **Cost is invisible here.** Binding a value and copying its expression have the same meaning. That kernels compute it once is a property of the lowering.

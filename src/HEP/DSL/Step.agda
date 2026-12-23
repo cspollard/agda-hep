@@ -132,6 +132,21 @@ weighᶜ s w k ⨾ᶜ l = weighᶜ s w (k ⨾ᶜ l)
 countᶜ n c k ⨾ᶜ l = countᶜ n c (k ⨾ᶜ l)
 arrᶜ f k     ⨾ᶜ l = arrᶜ f (k ⨾ᶜ l)
 
+-- What a counted step does to the event: its cuts, weights and arrows.
+stepOf : Counted Γ Δ → Step Γ Δ
+stepOf idᶜ            = idˢ
+stepOf (keepᶜ c k)    = whereˢ c ⨾ stepOf k
+stepOf (weighᶜ s w k) = weighˢ s w ⨾ stepOf k
+stepOf (countᶜ _ _ k) = stepOf k
+stepOf (arrᶜ f k)     = arrˢ f ⨾ stepOf k
+
+stepOf-⨾ : (k : Counted Γ Δ) (l : Counted Δ Θ) → stepOf (k ⨾ᶜ l) ≡ stepOf k ⨾ stepOf l
+stepOf-⨾ idᶜ            l = refl
+stepOf-⨾ (keepᶜ c k)    l = cong (keepᵍ c ◅_) (stepOf-⨾ k l)
+stepOf-⨾ (weighᶜ s w k) l = cong (weighᵍ s w ◅_) (stepOf-⨾ k l)
+stepOf-⨾ (countᶜ _ _ k) l = stepOf-⨾ k l
+stepOf-⨾ (arrᶜ f k)     l = cong (arrᵍ f ◅_) (stepOf-⨾ k l)
+
 -- A plain step, as a counted step that records nothing.
 plain : (k : Step Γ Δ) .{_ : Plain k} → Counted Γ Δ
 plain idˢ                    = idᶜ

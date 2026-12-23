@@ -1,12 +1,13 @@
 {-# OPTIONS --without-K --safe #-}
 
--- The fills of `HEP.Backend.Eval` are the image of `meaning`: the records that are
--- fills, in the same order (`embeds`, and for events and streams
--- `embeds-event`, `embeds-stream`).
+-- The evaluator `HEP.Backend.Eval` gives the fills of the specification
+-- (`HEP.Semantics.Specification`), in the same order: in every context the
+-- records of `meaning` that are fills (`embeds`), and hence for events and
+-- streams `embeds-event`, `embeds-stream`.
 module HEP.Semantics.Meaning.Eval where
 
 open import Data.Bool.Base using (true; false; if_then_else_)
-open import Data.List.Base using (List; []; _∷_; [_]; _++_; concatMap; foldl)
+open import Data.List.Base using (List; []; _∷_; [_]; _++_; concatMap)
 import Data.List.Properties as LP
 open import Data.Product.Base using (_,_)
 open import Data.Rational.Base using (ℚ; _*_)
@@ -21,21 +22,15 @@ open import HEP.DSL.Variations using (Universe; universes; variations)
 open import HEP.Backend.Eval
 open import HEP.Semantics using (⟦_⟧)
 open import HEP.Semantics.Meaning
+open import HEP.Semantics.Specification
+open import HEP.Semantics.Specification public using (at; fills; meaningEvent)
 
 private variable
   Γ Δ : Schema
   A B C : Set
 
--- A channel path, joined.
-at : List String → String
-at = foldl joinPath ""
-
 at-within : ∀ p s → at (p ++ [ s ]) ≡ joinPath (at p) s
 at-within p s = LP.foldl-++ joinPath "" p [ s ]
-
-fills : Universe → Record → List FillRecord
-fills u (filled p n x v w) = [ mkFill (joinPath (at p) n) u x v w ]
-fills u (ticked _ _ _ _)   = []
 
 -- Looping over the results of a loop.
 concatMap² : (f : B → List C) (g : A → List B) → ∀ xs
@@ -79,19 +74,14 @@ embeds (each c es a) u p w r =
     (trans (sym (concatMap² (fills u) _ (lookupRow r c)))
            (cong (concatMap (fills u)) (sym (meaning-each u c es a (p , w) r))))
 
--- The bag of one event.
-meaningEvent : Universe → Analysis Γ → Event Γ → List Record
-meaningEvent u a e = meaning u a ([] , weight e) (row e)
-
 embeds-event : (a : Analysis Γ) → ∀ vs e
-             → evalUnder vs a e
-               ≡ concatMap (λ u → concatMap (fills u) (meaningEvent u a e)) (universes vs)
+             → evalUnder vs a e ≡ eventFillsUnder vs a e
 embeds-event a vs e =
   LP.concatMap-cong (λ u → embeds a u [] (weight e) (row e)) (universes vs)
 
-embeds-stream : (a : Analysis Γ) → ∀ es
-              → evalStream a es
-                ≡ concatMap (λ e → concatMap (λ u → concatMap (fills u) (meaningEvent u a e))
-                                             (universes (variations a)))
-                            es
-embeds-stream a es = LP.concatMap-cong (embeds-event a (variations a)) es
+embeds-streamUnder : (a : Analysis Γ) → ∀ vs es
+                   → evalStreamUnder vs a es ≡ streamFillsUnder vs a es
+embeds-streamUnder a vs es = LP.concatMap-cong (embeds-event a vs) es
+
+embeds-stream : (a : Analysis Γ) → ∀ es → evalStream a es ≡ streamFills a es
+embeds-stream a = embeds-streamUnder a (variations a)

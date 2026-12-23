@@ -40,7 +40,7 @@ open import HEP.DSL.Types
 open import HEP.DSL.Generators
 open import HEP.DSL.Analysis using (module FreeAnalyses)
 open import HEP.DSL.Variations using (Universe)
-open import HEP.Backend.Eval using (evalExpr; evalExprs; ⟦_⟧⇒)
+open import HEP.Semantics.Expr using (evalExpr; evalExprs; ⟦_⟧⇒)
 open import HEP.Semantics.Weighted
 open FreeAnalyses using (𝕊; _⇒ˢ_)
 

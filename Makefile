@@ -28,7 +28,7 @@ libraries:
 	   echo "agda-hep.agda-lib"; } > $(LIBS)
 	@echo "wrote $(LIBS)"
 
-# Compile the emitted kernels and compare them with the HEP.Backend.Eval oracle.
+# Compile the emitted kernels and compare them with the HEP.Semantics.Specification.
 # LLVM_BIN must hold mlir-opt, mlir-translate and clang from one LLVM release
 # (tested with LLVM 23; MLIR syntax is not stable across releases).
 LLVM_BIN ?= $(shell brew --prefix llvm 2>/dev/null)/bin

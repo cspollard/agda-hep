@@ -138,7 +138,7 @@ That is all the structure asks, so what is kept is the analyst's choice:
 
 An output also needs to know **where it is**: the channel path of a histogram, and the key of a cutflow row. These are passed down to the leaves and are not part of the event.
 
-The fourth row needs a fold that sees all variations at once. Folds take the whole of `P Γ`, so it can be written, but it is not a fold per variation. The bridge (§7) covers only folds per variation, which is all that today's analyses contain.
+The fourth row needs a fold that sees all variations at once. Folds take the whole of `P Γ`, so it can be written, but it is not a fold per variation. `meaning` (§7) is a fold per variation, which is all that today's analyses contain.
 
 **Fills, and why squares are taken per event.** A *fill* is one execution of a `hist` leaf: one weight added to one bin. An event may fill a bin several times. What is Poisson distributed is the number of independent **events**, not of fills. For `S = Σ y` over a Poisson number of independent events with mean `λ`,
 
@@ -262,8 +262,8 @@ Rewrites and compilation may use these. `=` means equality of effects in `N`: fo
 | Commutative reducers: chunks, order, homomorphisms | `HEP.Core.Reducer` |
 | Folds over objects: `map`, `zipWith`, `premap`, `prefilter` | `HEP.Semantics.Fold` |
 | For any `N`: `P` is a monad, `via` and counted steps respect composition; `select` fuses if `N` is commutative; monad maps preserve both; data and simulation are instances | `HEP.Category.Effect` |
-| **The bridge**, below | `HEP.Semantics.Bridge`, `HEP.Semantics.Bridge.Instances` |
-| Analyses up to the monoid laws are the free presheaf of commutative monoids on their leaves; fills, cutflows, core emissions and histogram bins are images of its interpretation `meaning` ([`Meaning.md`](Meaning.md)) | `HEP.Category.FreePresheaf`, `HEP.Semantics.Meaning` and `HEP.Semantics.Meaning.*` |
+| **The bridge**, below: plain steps as arrows of `Sim` | `HEP.Semantics.Bridge` |
+| Analyses up to the monoid laws are the free presheaf of commutative monoids on their leaves; the specification of fills, cutflows and histogram bins is made of images of its interpretation `meaning`, and the evaluators and the core agree with it ([`Meaning.md`](Meaning.md)) | `HEP.Category.FreePresheaf`, `HEP.Semantics.Meaning`, `HEP.Semantics.Specification` and `HEP.Semantics.Meaning.*` |
 
 **The laws of §4 for the DSL.** `Step` is the chains of generators (`HEP.DSL.Generators`). A *plain* step is a chain of `keep`, `weigh` and `arr`; `Counted` has these and `countᶜ`. `guard`, `withSF` and `when` are steps applied to an analysis, by `refl` (`guard-via`, `withSF-via`, `when-apply`).
 
@@ -278,22 +278,20 @@ Rewrites and compilation may use these. `=` means equality of effects in `N`: fo
 
 `∥` is commutative for cutflows only up to the order of the rows (`∥-comm-rows`, item 11). The cutflow laws are for plain steps, which record nothing. Laws 2 and 5 are false of counted steps: applied to `a ∥ b`, a count records once, and distributed it records twice (`test/StepTests.agda`). Reordering counted steps changes their rows.
 
-**The bridge.** Every analysis of today's DSL is translated into §2, using only its combinators: steps are arrows of `Kl(P)` for simulation, observations go into any commutative monoid, and `each` acts on observations.
+**The bridge.** What an analysis means is `meaning` and nothing else. What remains of the translation into §2 is that the steps of the DSL are arrows of `Kl(P)` for simulation (`Sim`), and agree with `𝕄`.
 
 | Claim | Name |
 |---|---|
-| The value at a variation depends only on the input at that variation | `translate-local` |
-| The fills are those of `Eval`, in the same order, for events and streams; so are all yields | `fills`, `fills-evalStreamUnder`, `fills-observe` |
-| The cutflow is that of `Cutflow`, row by row by position, whether or not the event got there, and including cuts inside `each` | `cut-row`, `cut-cutflowUnder`, `cut-cutflowStream` |
-| A counted step of the DSL means a pair (§2.6): `applyᶜ` is `apply`, `⨾ᶜ` is composition, `countᶜ` only records, and a plain step records nothing | `meaningᶜ-via` (with `arr`, in `Translate.Transport`, §9.4), `meaningᶜ-⨾`, `count-record`, `count-step`, `plain-record` |
-| `Σw²` in the core is per fill, and equals `Σy²` per event if each event fills the bin at most once | `sumw2-perFill`, `variance-one-fill` |
+| The rows of `𝕄 u k` are the row of the arrow of the plain step `k`, with its weight, if the event passes | `𝕄-sim` |
+| A counted step of the DSL means a pair (§2.6): `applyᶜ k a` records what `k` records and then what `a` records after the step of `k`; `⨾ᶜ` is composition, `countᶜ` only records, and a plain step records nothing | `meaning-applyᶜ`, `recorded-⨾`, `recorded-count`, `recorded-plain` (`HEP.Semantics.Step`) |
+| `Σw²` in the core is per fill, and equals `Σy²` per event if each event fills the bin at most once | `sumw2-perFill`, `variance-one-fill` (`HEP.Semantics.Yields`) |
 
 **The specification of a bin**, `binState` (`HEP.Core.Program`), ends each event and then adds.
 
 | Claim | Name |
 |---|---|
 | `Σy` and `Σwx` are those of the sum over fills | `binState-sumw`, `binState-sumwx` |
-| `Σy²` is the bridge's `perEvent` | `binState-sumw2` |
+| `Σy²` is `perEvent` of `HEP.Semantics.Yields` | `binState-sumw2` |
 | It adds over chunks and ignores event order; scaling event weights by `v` scales it by `(v, v², v)` | `bin-stream-++`, `bin-stream-↭`, `binState-reweight` |
 | Equivalent analyses give equal bins; a variation that does not reach a histogram leaves it nominal | `≋-bin`, `bin-unreached` |
 | The check `fillsOnceAt` is sound: if it passes, no event puts two fills in a bin, in any universe | `fillsOnceAt-sound` |
@@ -308,7 +306,7 @@ These are in `HEP.Semantics.PerEvent`, the last two in `HEP.MLIR.Kernel` and `HE
 | Claim | Name |
 |---|---|
 | `Σ yᵢyⱼ` transforms correctly under any two linear maps | `cov-lin` |
-| The diagonal is the `Σy²` of `binState`; `yieldOf` is the bridge's `yield` | `cov-diagonal`, `yield-bridge` |
+| The diagonal is the `Σy²` of `binState`; `yieldOf` is `yield` of `HEP.Semantics.Yields` | `cov-diagonal`, `yieldOf-yield` |
 | `C` is symmetric, adds over chunks, ignores event order, and scales by `v²` | `cov-sym`, `cov-stream-++`, `cov-stream-↭`, `cov-reweight` |
 | Equivalent analyses have equal `C`; a variation that reaches neither histogram leaves it nominal | `≋-cov`, `cov-unreached` |
 | Uncorrelated, if and only if no event puts a non-zero total in two bins | `uncorrelated⇔oneBin` |
@@ -318,7 +316,7 @@ These are in `HEP.Semantics.PerEvent`, the last two in `HEP.MLIR.Kernel` and `HE
 
 These are in `HEP.Semantics.Counters`, with `fillsOnceAt-once` in `PerEvent` and the last row in `HEP.MLIR.KernelEvents`. `test/CountersTests.agda` has the examples. That `C` estimates the covariances of the counts is argued, not proved.
 
-`test/BridgeTests.agda` runs it on the example analyses, and has an event with two jets in one bin: `Σy² = 4`, and the core gives 2. For an empty stream today's cutflow has no rows, so `cut-cutflowStream` is about streams with at least one event. The translation ignores scale-factor slots and takes the list of variations from the syntax; both are grades (§5).
+`test/SpecificationTests.agda` has an event with two jets in one bin: `Σy² = 4`, and the core gives 2. `meaning` ignores scale-factor slots and takes the list of variations from the syntax; both are grades (§5).
 
 **Renamings and arrows** (§9), for every analysis. `Reads ρ r r′` says that `r` holds, at the column `ρ` gives, what `r′` holds at each column, and `pull ρ r` is the row that `r` reads through `ρ`.
 
@@ -381,7 +379,7 @@ These are in `HEP.DSL.Rename`, `HEP.Semantics.Rename` and `HEP.Semantics.Arrow`.
 
 10. **The cost of ending an event in a kernel.** Done. A scratch holds, for each lane and bin, the event's total so far and the iteration it belongs to. A fill of weight `w` on a total `y` adds `w(w + 2y)`, so nothing runs when an event ends. For the jets analysis it costs about 20% more time per event scalar and 10% batched, up to 2.6 times for the test analysis that fills little else, and nothing where no histogram needs it ([`backends.md`](backends.md)). Covariances would need the list of bins an event touches, and have not been tried.
 
-**Raised by the bridge**, to decide:
+**Raised by the translation into §2**, to decide:
 
 11. **What identifies a cutflow row?** Decided: the channel path and a name, carried by `tally`. `compile` refuses a repeat (`repeatedRow`, `HEP.Backend.Check`), and `checked-rows` proves that what compiles has distinct keys. The cutflow is then a count by key (`HEP.Semantics.Meaning.Cutflow`); it is still listed, and laid out in kernels, in the order written.
 
@@ -457,7 +455,7 @@ A renaming of `along f a` renames `f` and leaves `a` alone.
 4. **Law 3, restated.** Scaling `pt` and cutting on `pt` do not commute (`test/TransportTests.agda`). `via-comm` and `via-commᶠ` are about steps made of cuts and weights (`ArrowFree`). For arrows: `arr f ⨾ where c` and `where c′ ⨾ arr f` have the same fills if `c′` on a row has the value of `c` on the row after `f`, in every universe (`arr-where`), and the same for weights (`arr-weigh`).
 5. **The kernel.** `kernel-bin` and its companions have their former statements, and hold for every analysis, with `bind`.
 
-**The bridge.** `along f a` means precomposition with the arrow (`along-meaning`, `meaningᶜ-via`), provided the leaves of the translation do not see a renaming, which `HEP.Semantics.Bridge.Instances` proves for fills, cutflows and weights.
+**In `meaning`.** `along f a` means precomposition with the arrow (`meaning-arr`), by the equations of the free presheaf.
 
 **Names.** A cutflow row is named when the analysis is written: `tally` takes a name, and `cut c` and `when c` supply `showExpr c`. Renaming and arrows leave it alone, so the cutflow theorems are on whole entries with no condition. A row renamed onto other columns still prints the cut as it was first written.
 
@@ -479,6 +477,6 @@ The lowering (`lowerIn`, `HEP.MLIR.Update`) works in a `Scope`: how the columns 
 | Stage | Deliverable | Touches |
 |---|---|---|
 | 3a (done) | Renamings with their action and theorems (§9.4, item 1); `Γ ⇒ Δ` and its meaning | new modules |
-| 3b (done) | `bind` in `Analysis` and the core, with its meaning in every evaluator; `arr` in `Step`; items 2 to 4 | the DSL, `HEP.Core`, `HEP.Semantics`, the bridge |
+| 3b (done) | `bind` in `Analysis` and the core, with its meaning in every evaluator; `arr` in `Step`; items 2 to 4 | the DSL, `HEP.Core`, `HEP.Semantics` |
 | 3c (done) | The lowering of `bind`, its proof (item 5), and analyses with bound values in `rt-test` | `HEP.MLIR`, `runtime`, `exe` |
 | 3d | The better rule for variations, if it is worth it; `each` without values; renaming or dropping the fields of a collection | as needed |

@@ -21,7 +21,8 @@ import Data.List.Membership.DecPropositional as Membership
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
-open import HEP.Backend.Cutflow using (cutSites)
+open import HEP.DSL.Sites using (cutSites)
+open import HEP.DSL.Sites public using (_≟ᵏ_)
 open import HEP.Backend.Static using (reapplied; clashes)
 open import HEP.Core.Program using (histSites)
 open import HEP.Core.Elaborate using (elaborate)
@@ -84,10 +85,6 @@ repeated _≟_ []       = []
 repeated _≟_ (x ∷ xs) =
   if does (x ∈? xs) then x ∷ repeated _≟_ xs else repeated _≟_ xs
   where open Membership _≟_ using (_∈?_)
-
--- A cutflow row is identified by its channel path and name.
-_≟ᵏ_ : DecidableEquality (String × String)
-_≟ᵏ_ = ≡-dec StrP._≟_ StrP._≟_
 
 private
   nameProblems : List String → List Problem

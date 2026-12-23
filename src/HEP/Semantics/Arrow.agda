@@ -1,8 +1,7 @@
 {-# OPTIONS --without-K --safe #-}
 
 -- What an arrow between schemas means (`docs/Categories.md` §9.1): `⟦ f ⟧⇒`, a
--- function on rows for each universe, which is the reference evaluator's
--- (`HEP.Backend.Eval`).
+-- function on rows for each universe (`HEP.Semantics.Expr`).
 --
 --   * `lookup-val`, `lookup-coll`: column by column, what it holds;
 --   * `arrow-fromRen`: the arrow of a renaming reads the row through it;
@@ -22,8 +21,8 @@ open import HEP.DSL.Types
 open import HEP.DSL.Renaming
 open import HEP.DSL.Arrow
 open import HEP.DSL.Variations using (Universe)
-open import HEP.Backend.Eval using (evalExpr; evalExprs)
-open import HEP.Backend.Eval public using (⟦_⟧⇒)
+open import HEP.Semantics.Expr using (evalExpr; evalExprs)
+open import HEP.Semantics.Expr public using (⟦_⟧⇒)
 open import HEP.Core.Program using (Program; run; define)
 open import HEP.Core.Rename using (renameᵖ)
 open import HEP.Semantics.Reads

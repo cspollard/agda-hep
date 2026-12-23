@@ -44,11 +44,11 @@ The lowering emits one update per variation slot inside the same loop, only for 
 
 ---
 
-## 2. Reference Evaluation Oracle (`HEP.Backend.Eval`)
+## 2. Evaluator (`HEP.Backend.Eval`)
 
-`evalAlg : AnalysisAlg EvalM` executes an `Analysis Γ` over `Event Γ` (a weight and one row of the schema) in exact `ℚ` arithmetic, producing a list of `FillRecord`s (`histPath`, `varId`, `fillAxis`, `value`, `fillWgt`). `binOf : Axis → ℚ → ℕ` is the reference binning: uniform bins on `[lo, hi]`, with under- and overflow clamped into the edge bins.
+`evalAlg : AnalysisAlg EvalM` executes an `Analysis Γ` over `Event Γ` (a weight and one row of the schema) in exact `ℚ` arithmetic, producing a list of `FillRecord`s (`histPath`, `varId`, `fillAxis`, `value`, `fillWgt`). `binOf : Axis → ℚ → ℕ` (`HEP.Semantics.Output`) is the binning: uniform bins on `[lo, hi]`, with under- and overflow clamped into the edge bins.
 
-Exact arithmetic lets tests check trigger short-circuiting, fractional scale factors and systematic variations by `refl`. It is the specification the compiled backends should agree with.
+Exact arithmetic lets tests check trigger short-circuiting, fractional scale factors and systematic variations by `refl`. The specification the compiled backends should agree with is [`HEP.Semantics.Specification`](../src/HEP/Semantics/Specification.agda), and the evaluator is proved equal to it (`embeds-stream`).
 
 ---
 
@@ -114,7 +114,7 @@ It needs no runtime library (beyond `malloc` and `free`, if there is a scratch):
 
 `make rt-test` (needs `mlir-opt`, `mlir-translate` and `clang` from one LLVM release; tested with 23) compiles the kernels and compares every histogram cell with `binState` and every cutflow cell with `HEP.Backend.Cutflow` on about a thousand pseudo-random events: for the demo analysis, one covering the other operators, one whose variations each reach only some histograms, one with no cuts, the jets analysis, two in which one event fills a bin several times, from several places and loops and with weights that cancel, and three with bound values: a calibrated column that hides an input column; two arrows on jets whose values are read in a fold, a loop, a cut and a weight; and an analysis written on a smaller schema and renamed. Each runs scalar, batched with a scalar tail, and as several calls over parts of the events. It also checks that unreached slots are empty before finalize. The expected values are generated from Agda, not copied, and square each event's total by the definition of `binState`. Only the test covers how the scratch is allocated, zeroed, counted and passed on; the model assumes that it starts at zero and that iterations are numbered from 1.
 
-This is differential testing, not verification. The oracle is exact `ℚ` and the kernel is `f64`: test values are multiples of 0.25 so that inputs and bin edges are exact, and sums are compared to a relative `1e-12`. Arbitrary inputs near a bin edge may bin differently.
+This is differential testing, not verification. The specification is exact `ℚ` and the kernel is `f64`: test values are multiples of 0.25 so that inputs and bin edges are exact, and sums are compared to a relative `1e-12`. Arbitrary inputs near a bin edge may bin differently.
 
 ### Current limits
 

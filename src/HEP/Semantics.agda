@@ -3,7 +3,7 @@
 -- What an analysis MEANS, and when two analyses mean the same thing.
 --
 -- The denotation of `a` in a context (which includes the active variation) is
--- the list of fills the reference evaluator produces. Two analyses are equivalent (`a ≋ b`) when, in every
+-- the list of fills the evaluator produces. Two analyses are equivalent (`a ≋ b`) when, in every
 -- context, their fill lists are permutations of each other. Order is
 -- deliberately ignored: every histogram content is a sum over fills
 -- (`≋-observe`). Cutflows are NOT preserved by `≋`.

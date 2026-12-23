@@ -48,7 +48,7 @@ open import HEP.DSL.Analysis hiding (add)
 open import HEP.DSL.Generators
 open import HEP.DSL.Arrow using (_⇒_)
 open import HEP.DSL.Variations using (Universe)
-open import HEP.Backend.Eval using (evalExpr; evalExprs; ⟦_⟧⇒)
+open import HEP.Semantics.Expr using (evalExpr; evalExprs; ⟦_⟧⇒)
 open import HEP.Semantics.Weighted
 open import HEP.Semantics.Generators
 open import HEP.Semantics.Observe

@@ -305,7 +305,7 @@ private
     ∷ []
 
   -- The number of bins and edges the arithmetic of `binLines` is given. With a
-  -- degenerate range everything goes to bin 0, as in `HEP.Backend.Eval.binOf`.
+  -- degenerate range everything goes to bin 0, as in `HEP.Semantics.Output.binOf`.
   binArgs : Axis → String ×ᵖ String ×ᵖ String
   binArgs (mkAxis n lo hi) with toℚ hi ≤ᵇ toℚ lo
   ... | true  = showDec (natD 1) ,ᵖ showDec (natD 0) ,ᵖ showDec (natD 1)

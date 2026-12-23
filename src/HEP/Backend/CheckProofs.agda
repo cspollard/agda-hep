@@ -3,7 +3,7 @@
 -- What two of the checks mean. A list with no repeats is `Unique`
 -- (`unrepeated`), so the cutflow rows of a checked analysis have distinct keys.
 --
--- And "no duplicate scale factor", for the reference evaluator: if no
+-- And "no duplicate scale factor", for the evaluator: if no
 -- slot is applied inside itself, multiplying the weights of slot `k` by `c`
 -- multiplies each fill's weight by `c` once or not at all, never by `c²`.
 module HEP.Backend.CheckProofs where

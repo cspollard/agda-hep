@@ -8,8 +8,8 @@
 --   * multiplying every event weight by `v` multiplies it by `(v, v², v)`;
 --   * equivalent analyses have equal bins, and a variation that does not reach
 --     a histogram leaves its bins nominal;
---   * its `Σy²` is the `perEvent` of the translation into the design of
---     `docs/Categories.md` (`HEP.Semantics.Bridge.Instances`);
+--   * its `Σy²` is the sum over events of the square of the event's yield
+--     (`HEP.Semantics.Yields`);
 --   * the check `HEP.Backend.FillsOnce` is sound, and where it passes, `binState`
 --     is `histState`, so a kernel may square each fill.
 --
@@ -54,7 +54,7 @@ open import HEP.Semantics using (⟦_⟧; _≋_)
 open import HEP.Semantics.Arrow using (⟦_⟧⇒)
 open import HEP.Semantics.Dependence using (fillsAt; unfilled)
 open import HEP.Semantics.Core using (≋-core; core-unreached)
-open import HEP.Semantics.Bridge.Instances
+open import HEP.Semantics.Yields
   using (inHist; module Bin; module Sum; sumw-yield; variance-one-fill)
 open import HEP.Core.Reducer
 open import HEP.Core.Program
@@ -191,7 +191,7 @@ bin-unreached a v h q b =
   event-wise h b (just v) nothing (elaborate a) (elaborate a) (core-unreached a v h q b)
 
 ------------------------------------------------------------------------
--- The translation computes `Σy²`
+-- `Σy²` is the sum of the squares of the yields
 ------------------------------------------------------------------------
 
 binState-sumw2
@@ -394,7 +394,7 @@ fillsOnceAt-once h a q u e =
 -- So at most one fill lands in each bin.
 fillsOnceAt-sound
   : ∀ h (a : Analysis Γ) → fillsOnceAt h a ≡ true → ∀ u e b
-  → length (filterᵇ (inHist h b) (Bin.eventFills (inHist h b) a u e)) ≤ 1
+  → length (filterᵇ (inHist h b) (Bin.evaluatedFills (inHist h b) a u e)) ≤ 1
 fillsOnceAt-sound h a q u e b =
   ℕP.≤-trans (bin-≤-hist h b (⟦ a ⟧ (mkCtx (row e) "" (weight e) u)))
              (fillsOnceAt-once h a q u e)
@@ -484,7 +484,7 @@ fillsOnce-at a q h with fills h "" a in eq
 
 binState-once
   : ∀ (a : Analysis Γ) u h b es
-  → All (λ e → length (filterᵇ (inHist h b) (Bin.eventFills (inHist h b) a u e)) ≤ 1) es
+  → All (λ e → length (filterᵇ (inHist h b) (Bin.evaluatedFills (inHist h b) a u e)) ≤ 1) es
   → binState h b (runEvents u (elaborate a) es)
     ≡ histState h b (runStream u (elaborate a) es)
 binState-once a u h b es once =

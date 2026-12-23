@@ -145,7 +145,7 @@ nonNull []      = false
 nonNull (_ ∷ _) = true
 
 -- `staticAlg` leaves `varIds` empty; they come from `variations`, the same
--- function that decides which universes the reference evaluator runs.
+-- function that decides which universes the evaluator runs.
 -- The histograms and their clashes are read off the elaborated program rather
 -- than taken from `staticAlg`, so their paths are the ones the evaluator and
 -- the kernels use.

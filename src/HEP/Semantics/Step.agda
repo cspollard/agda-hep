@@ -25,6 +25,12 @@
 --     cutting on it do not commute (`test/TransportTests.agda`). Cuts fuse and
 --     weights multiply (`where-where`, `weigh-weigh`).
 --
+-- Counted steps: `meaning-applyᶜ` says that what `applyᶜ k a` records is what `k`
+-- records (`recordedᶜ`), then `a` transported along the step of `k`
+-- (`stepOf k`), in that order. So composing counted steps composes what they
+-- record (`recorded-⨾`), a count only records (`recorded-count`, and `stepOf`
+-- ignores it), and a plain step records nothing (`recorded-plain`).
+--
 -- The cutflow laws are about the rows of the analysis after the step: a plain
 -- step records none. They do not hold of counted steps. Those record once under
 -- `∥` and twice when distributed (`test/StepTests.agda`), and their rows depend
@@ -32,7 +38,7 @@
 module HEP.Semantics.Step where
 
 open import Data.Bool.Base using (Bool; true; false; _∧_; if_then_else_)
-open import Data.Bool.Properties using (∧-assoc; ∧-comm; ∧-identityʳ)
+open import Data.Bool.Properties using (∧-assoc; ∧-comm; ∧-identityʳ; if-eta)
 open import Data.Empty using (⊥; ⊥-elim-irr)
 open import Data.List.Base using (List; []; _∷_; [_]; _++_; map; concatMap; foldl)
 import Data.List.Properties as LP
@@ -549,3 +555,80 @@ weigh-weighᶠ : ∀ s s′ t (v w : Expr Γ num) (a : Analysis Γ)
              → via (weighˢ s v ⨾ weighˢ s′ w) a ≋ᶠ via (weighˢ t (mul v w)) a
 weigh-weighᶠ s s′ t v w =
   same-≋ᶠ (weighˢ s v ⨾ weighˢ s′ w) (weighˢ t (mul v w)) (weigh-weigh-same s s′ t v w)
+
+------------------------------------------------------------------------
+-- Counted steps
+------------------------------------------------------------------------
+
+-- What a counted step records by itself.
+recordedᶜ : Universe → Counted Γ Δ → W → Row Γ → List Record
+recordedᶜ u k = meaning u (applyᶜ k empty)
+
+meaning-applyᶜ
+  : ∀ u (k : Counted Γ Δ) (a : Analysis Δ) → ∀ w r
+  → meaning u (applyᶜ k a) w r ≡ recordedᶜ u k w r ++ meaning u (via (stepOf k) a) w r
+meaning-applyᶜ u idᶜ a w r =
+  cong (_++ meaning u a w r) (sym (meaning-none u w r))
+meaning-applyᶜ u (keepᶜ c k) a w r =
+  trans (meaning-keep u c (applyᶜ k a) w r)
+    (trans (either (evalExpr u r c))
+      (sym (cong₂ _++_ (meaning-keep u c (applyᶜ k empty) w r)
+                       (meaning-keep u c (via (stepOf k) a) w r))))
+  where
+    either : ∀ b → (if b then meaning u (applyᶜ k a) w r else [])
+                   ≡ (if b then recordedᶜ u k w r else [])
+                     ++ (if b then meaning u (via (stepOf k) a) w r else [])
+    either true  = meaning-applyᶜ u k a w r
+    either false = refl
+meaning-applyᶜ u (weighᶜ s v k) a (p , w) r =
+  trans (meaning-weigh u s v (applyᶜ k a) p w r)
+    (trans (meaning-applyᶜ u k a (p , w * evalExpr u r v) r)
+      (sym (cong₂ _++_ (meaning-weigh u s v (applyᶜ k empty) p w r)
+                       (meaning-weigh u s v (via (stepOf k) a) p w r))))
+meaning-applyᶜ u (countᶜ n c k) a w r =
+  trans (meaning-∥ u (tally n c) (applyᶜ k a) w r)
+    (trans (cong (meaning u (tally n c) w r ++_) (meaning-applyᶜ u k a w r))
+      (trans (sym (LP.++-assoc (meaning u (tally n c) w r) (recordedᶜ u k w r) _))
+             (cong (_++ meaning u (via (stepOf k) a) w r)
+                   (sym (meaning-∥ u (tally n c) (applyᶜ k empty) w r)))))
+meaning-applyᶜ u (arrᶜ f k) a w r =
+  trans (meaning-arr u f (applyᶜ k a) w r)
+    (trans (meaning-applyᶜ u k a w (⟦ f ⟧⇒ u r))
+      (sym (cong₂ _++_ (meaning-arr u f (applyᶜ k empty) w r)
+                       (meaning-arr u f (via (stepOf k) a) w r))))
+
+-- A count records its tick, then what follows records.
+recorded-count
+  : ∀ u n (c : Expr Γ bool) (k : Counted Γ Δ) → ∀ w r
+  → recordedᶜ u (countᶜ n c k) w r ≡ meaning u (tally n c) w r ++ recordedᶜ u k w r
+recorded-count u n c k w r = meaning-∥ u (tally n c) (applyᶜ k empty) w r
+
+-- Composition: what `k` records, then what `l` records after the step of `k`.
+recorded-⨾
+  : ∀ u (k : Counted Γ Δ) (l : Counted Δ Θ) → ∀ w r
+  → recordedᶜ u (k ⨾ᶜ l) w r
+    ≡ recordedᶜ u k w r ++ meaning u (via (stepOf k) (applyᶜ l empty)) w r
+recorded-⨾ u k l w r =
+  trans (cong (λ a → meaning u a w r) (applyᶜ-⨾ k l empty))
+        (meaning-applyᶜ u k (applyᶜ l empty) w r)
+
+private
+  -- Nothing, after plain steps, is still nothing.
+  via-none : ∀ u (k : Step Γ Δ) .{_ : Plain k} w r → meaning u (via k empty) w r ≡ []
+  via-none u idˢ w r = meaning-none u w r
+  via-none u (keepᵍ c ◅ k) {q} w r =
+    trans (meaning-keep u c (via k empty) w r)
+      (trans (cong (λ m → if evalExpr u r c then m else [])
+                   (via-none u k {proj₂ q} w r))
+             (if-eta (evalExpr u r c)))
+  via-none u (weighᵍ s v ◅ k) {q} (p , w) r =
+    trans (meaning-weigh u s v (via k empty) p w r) (via-none u k {proj₂ q} _ r)
+  via-none u (arrᵍ f ◅ k) {q} w r =
+    trans (meaning-arr u f (via k empty) w r) (via-none u k {proj₂ q} w _)
+  via-none u (withinᵍ _ ◅ _) {q} w r = ⊥-elim-irr (proj₁ q)
+  via-none u (eachᵍ _ _ ◅ _) {q} w r = ⊥-elim-irr (proj₁ q)
+  via-none u (bindᵍ _ ◅ _) {q} w r   = ⊥-elim-irr (proj₁ q)
+
+recorded-plain : ∀ u (k : Step Γ Δ) (p : Plain k) → ∀ w r → recordedᶜ u (plain k {p}) w r ≡ []
+recorded-plain u k p w r =
+  trans (cong (λ a → meaning u a w r) (applyᶜ-plain k p empty)) (via-none u k {p} w r)

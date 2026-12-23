@@ -2,8 +2,9 @@
 
 -- Writes what `make rt-test` needs into `_build/rt/`:
 --   * `kernels.mlir`: scalar, batched and finalize functions for each analysis,
---   * `expected.h`:   pseudo-random events, what every histogram bin means on them
---                     (`binState`, in exact arithmetic) and the reference cutflow.
+--   * `expected.h`:   pseudo-random events, and what the specification
+--                     (`HEP.Semantics.Specification`) gives on them in exact
+--                     arithmetic: every histogram bin and the cutflow.
 -- The C harness `runtime/test_kernel.c` runs the compiled kernels on the same
 -- events and compares. So the expected values are never copied by hand.
 module Emit where
@@ -12,12 +13,13 @@ open import IO hiding (when)
 open import Data.Bool.Base using (Bool; true; false; _∧_; if_then_else_)
 open import Data.Integer.Show renaming (show to showℤ)
 open import Data.List.Base
-  using (List; []; _∷_; map; foldl; applyUpTo; concatMap; length; deduplicateᵇ) renaming (_++_ to _++ˡ_)
+  using (List; []; _∷_; map; applyUpTo; upTo; concatMap; length; head; drop)
+  renaming (_++_ to _++ˡ_)
 open import Data.Nat.Base using (ℕ; zero; suc; _+_; _*_; _∸_; _%_; _/_; _≡ᵇ_)
 open import Data.Nat.Show using (show)
 open import Data.Product.Base using (_×_; _,_; proj₁; proj₂)
 open import Data.Rational.Base using (ℚ; 0ℚ; ↥_; ↧ₙ_) renaming (_+_ to _+ℚ_; _*_ to _*ℚ_)
-open import Data.Maybe.Base using (just)
+open import Data.Maybe.Base using (Maybe; just; nothing)
 open import Data.String.Base using (String; _++_; intersperse; unlines)
 open import Data.Sum.Base using (_⊎_; inj₁; inj₂)
 open import Data.Unit.Polymorphic.Base using (⊤)
@@ -31,12 +33,13 @@ open import HEP.DSL.Step using (along; via; arrˢ; letˢ; whereˢ; weighˢ; _⨾
 open import HEP.DSL.Rename using (renameᵃ; byNameWith)
 open import HEP.DSL.Fold using (sumOver)
 open import HEP.Backend.Plan
-open import HEP.Backend.Cutflow
 open import HEP.Category.Fold using (sumw; sumw2; sumwx)
-open import HEP.Core.Elaborate using (elaborate)
-open import HEP.Core.Program using (Emission; emission; moments; counts; histState; endBin; runEvents)
-open import HEP.DSL.Dependence using (sameHist)
-open import HEP.DSL.Variations using (Universe; universes)
+open import HEP.DSL.Sites using (cutSites)
+open import HEP.DSL.Variations using (Universe; universes; variations)
+open import HEP.Semantics.Meaning using (Record)
+open import HEP.Semantics.Output using (CutEntry; passN; failN; passW; failW)
+open import HEP.Semantics.Specification
+  using (meaningEvent; binned; binOfBinned; cutTableOfBags)
 open import HEP.Examples.Toy
 open import HEP.Examples.Jets
 open import HEP.MLIR.LowerAnalysis using (nCuts; emitCutNames)
@@ -244,52 +247,52 @@ private
   offsets n (js ∷ jss) = n ∷ offsets (n + length js) jss
 
 ------------------------------------------------------------------------
--- What the histogram bins mean, laid out like the kernel's tensor
+-- What the specification gives, laid out like the kernel's tensors
 ------------------------------------------------------------------------
+
+-- These are `HEP.Semantics.Specification`, not the evaluators or the core. The
+-- bag of each event is computed once for each universe and shared by the bins,
+-- and by the rows: hence `binOfBinned`, proved equal to the `binOfBags` that
+-- `binContent` is, and `cutTableOfBags`, which is how `cutTable` is defined.
 
 private
   Cells : Set
   Cells = List ℚ
 
-  addAt : ℕ → ℚ → Cells → Cells
-  addAt _       _ []       = []
-  addAt zero    v (x ∷ xs) = (x +ℚ v) ∷ xs
-  addAt (suc n) v (x ∷ xs) = x ∷ addAt n v xs
-
-  -- The bins an event's emissions touch, each once.
-  touched : List Emission → List (String × ℕ)
-  touched = deduplicateᵇ (λ (h , b) (h′ , b′) → sameHist h h′ ∧ (b ≡ᵇ b′)) ∘ concatMap bin
-    where
-      bin : Emission → List (String × ℕ)
-      bin (emission moments (path , _) b _) = (path , b) ∷ []
-      bin (emission counts _ _ _)           = []
-
-  -- `binState` for every variation, histogram and bin: the sum over events of
-  -- `endBin (histState path b …)`, which squares an event's total. The bins an
-  -- event does not touch would add zero.
+  -- `binContent` for every variation, histogram and bin, in that order. Each
+  -- fill is binned once for its histogram (`binOfBinned-binned`). Slots without
+  -- a histogram are zero.
   reference : ∀ {Γ} → Analysis Γ → List (Event Γ) → Cells
-  reference a es =
-    foldl (λ cells (u , ems) → foldl (addBin u ems) cells (touched ems))
-          (applyUpTo (λ _ → 0ℚ) (nVarSlots p * nHistSlots p * nBinSlots p * 3))
-          (concatMap (λ u → map (u ,_) (runEvents u (elaborate a) es)) (universes (planVars p)))
+  reference a es = concatMap universe (universes (planVars p))
     where
       p = planOf a
 
-      addBin : Universe → List Emission → Cells → String × ℕ → Cells
-      addBin u ems cells (path , b) =
-        let base = ((findVarIdx u (planVars p) * nHistSlots p + findHistIdx path (planHists p))
-                      * nBinSlots p + b) * 3
-            y    = endBin (histState path b ems)
-        in addAt base (sumw y) (addAt (base + 1) (sumw2 y) (addAt (base + 2) (sumwx y) cells))
+      histogram : List (List Record) → Maybe String → Cells
+      histogram bags nothing  =
+        applyUpTo (λ _ → 0ℚ) (nBinSlots p * 3)
+      histogram bags (just h) =
+        let own = map (concatMap (binned h)) bags
+        in concatMap (λ b → let y = binOfBinned b own
+                            in sumw y ∷ sumw2 y ∷ sumwx y ∷ [])
+                     (upTo (nBinSlots p))
 
-  -- The reference cutflow, laid out `[vars][cuts][4]`. The evaluator lists the
-  -- cuts of each universe in turn, nominal first: the kernel's order.
+      universe : Universe → Cells
+      universe u =
+        let bags = map (meaningEvent u a) es
+        in concatMap (λ j → histogram bags (head (drop j (map proj₁ (planHists p)))))
+                     (upTo (nHistSlots p))
+
+  -- The specification's cutflow, laid out `[vars][cuts][4]`: the rows of each
+  -- universe in turn, nominal first, which is the kernel's order.
   cutCells : List CutEntry → Cells
   cutCells = concatMap λ c →
     fromℕℚ (passN c) ∷ fromℕℚ (failN c) ∷ passW c ∷ failW c ∷ []
 
+  -- `streamCutflow a es`, with each universe's bags computed once.
   cutReference : ∀ {Γ} → Analysis Γ → List (Event Γ) → Cells
-  cutReference a es = cutCells (cutflowStream a es)
+  cutReference a es =
+    cutCells (concatMap (λ u → cutTableOfBags u (cutSites "" a) (map (meaningEvent u a) es))
+                        (universes (variations a)))
 
 ------------------------------------------------------------------------
 -- C output

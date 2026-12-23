@@ -2,8 +2,11 @@
 
 -- Reference pure-Agda evaluation backend algebra.
 --
--- The executable specification (oracle) that compiled backends must agree
--- with. Exact `ℚ` arithmetic, so tests can check results by `refl`.
+-- A direct evaluator: the fills of an event, computed by one fold over the
+-- syntax. It is not the specification. That is
+-- `HEP.Semantics.Specification`, and `HEP.Semantics.Meaning.Eval` proves that
+-- this gives the fills it says. Exact `ℚ` arithmetic, so tests can check results
+-- by `refl`.
 module HEP.Backend.Eval where
 
 open import Data.Bool.Base using (Bool; false; _∧_; _∨_; not; if_then_else_)
@@ -23,68 +26,9 @@ open import HEP.Core.Algebra using (algebra; cata)
 open import HEP.DSL.Algebra using (ExprAlg; foldExpr; foldExprs; AnalysisAlg; foldAnalysis)
 open import HEP.DSL.Variations using (Universe; universes; variations)
 
--- Is `v` the active variation?
-active : Universe → ℕ → Bool
-active nothing  _ = false
-active (just u) v = u ≡ᵇ v
-
--- Expression evaluation algebra under one variation: a function of the row.
-evalExprAlg : Universe → ExprAlg (λ Γ τ → Row Γ → ⟦ τ ⟧ᵀ) (λ Γ fs → Row Γ → ORow fs)
-evalExprAlg u = record
-  { onCol  = λ c row → lookupRow row c
-  ; onLit  = λ d _ → toℚ d
-  ; onLitB = λ b _ → b
-  ; onAdd  = λ a b row → a row + b row
-  ; onMul  = λ a b row → a row * b row
-  ; onGe   = λ a b row → b row ≤ᵇ a row
-  ; onEqN  = λ a b row → does (a row ℚP.≟ b row)
-  ; onAnd  = λ a b row → a row ∧ b row
-  ; onOr   = λ a b row → a row ∨ b row
-  ; onNot  = λ a row → not (a row)
-  ; onIte  = λ c t f row → if c row then t row else f row
-  ; onVaried = λ v nom shifted row → if active u v then shifted row else nom row
-  ; onFold = λ c items start step result row →
-               result (asRow (cata (algebra (start [])
-                                            (λ s o → step (stepRow s (items (innerRow o row)))))
-                                   (lookupRow row c)))
-  ; onDone = λ _ → []
-  ; onBind = λ _ a rest row → a row ∷ rest row
-  }
-
-evalExpr : ∀ {Γ τ} → Universe → Row Γ → Expr Γ τ → ⟦ τ ⟧ᵀ
-evalExpr u row e = foldExpr (evalExprAlg u) e row
-
-evalExprs : ∀ {Γ fs} → Universe → Row Γ → Exprs Γ fs → ORow fs
-evalExprs u row es = foldExprs (evalExprAlg u) es row
-
--- What an arrow between schemas means (`docs/Categories.md` §9.1): a function
--- on rows, one for each universe. What it does is in `HEP.Semantics.Arrow`.
-⟦_⟧⇒ : ∀ {Γ Δ} → Γ ⇒ Δ → Universe → Row Γ → Row Δ
-⟦ f ⟧⇒ u row = readArr (evalExpr u row) row f
-
--- Reference binning. The compiled kernels mirror it (`HEP.MLIR.Sig`), but
--- work in `f64`, so values very close to an edge may differ:
--- the number of interior edges at or below `x`.
-binOf : Axis → ℚ → ℕ
-binOf (mkAxis n lo hi) x =
-  if toℚ hi ≤ᵇ toℚ lo
-  then 0
-  else length (filterᵇ edgeBelow (applyUpTo suc (n ∸ 1)))
-  where
-    edgeBelow : ℕ → Bool
-    edgeBelow k = fromℕℚ k * (toℚ hi - toℚ lo) ≤ᵇ (x - toℚ lo) * fromℕℚ n
-
--- A single histogram fill emitted by the reference evaluator.
-record FillRecord : Set where
-  constructor mkFill
-  field
-    histPath : String
-    varId    : Maybe ℕ
-    fillAxis : Axis
-    value    : ℚ
-    fillWgt  : ℚ
-
-open FillRecord public
+open import HEP.Semantics.Expr public
+open import HEP.Semantics.Output public
+  using (module FillRecord; FillRecord; mkFill; histPath; varId; fillAxis; value; fillWgt; binOf)
 
 -- Execution context carried top-down through the Analysis algebra.
 record EvalCtx (Γ : Schema) : Set where

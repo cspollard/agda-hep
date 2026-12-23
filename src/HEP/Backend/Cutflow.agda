@@ -11,6 +11,11 @@
 -- same list of entries, one per cut in the analysis and in the order written
 -- (all zero where an outer cut was not passed), so cutflows of different events
 -- merge entry by entry and different variations can be compared line by line.
+--
+-- This is a direct evaluator. The specification is
+-- `HEP.Semantics.Specification`, and `HEP.Semantics.Meaning.Cutflow` proves that
+-- this agrees with it where the rows have distinct keys, as they do for every
+-- analysis that compiles.
 module HEP.Backend.Cutflow where
 
 open import Data.Bool.Base using (Bool; true; false; _∧_; not; if_then_else_)
@@ -28,21 +33,11 @@ open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.DSL.Algebra using (AnalysisAlg; foldAnalysis)
 open import HEP.DSL.Variations using (Universe; universes; variations)
-open import HEP.Backend.Eval using (evalExpr; evalExprs; ⟦_⟧⇒)
+open import HEP.Semantics.Expr using (evalExpr; evalExprs; ⟦_⟧⇒)
 
--- Pass/fail weighted and unweighted counts at one cut, in one universe.
-record CutEntry : Set where
-  constructor mkCutEntry
-  field
-    cutVar  : Universe
-    cutPath : String    -- channel path
-    cutName : String    -- the name the analysis gives the row
-    passN   : ℕ
-    failN   : ℕ
-    passW   : ℚ
-    failW   : ℚ
-
-open CutEntry public
+open import HEP.DSL.Sites public using (cutSites)
+open import HEP.Semantics.Output public
+  using (module CutEntry; CutEntry; mkCutEntry; cutVar; cutPath; cutName; passN; failN; passW; failW)
 
 -- Context carried through cutflow evaluation.
 record CutCtx (Γ : Schema) : Set where
@@ -124,21 +119,6 @@ cutflowAlg = record
                                 (cPath ctx) (cWeight ctx) (cVar ctx) (cReached ctx))
   }
 
--- The cuts of `a`, placed at channel path `p`, as (path, name), in the
--- order of its cutflow (`HEP.Semantics.Dependence.cutflow-sites`). Kernels use
--- the position in this list as the cut's row.
-cutSites : ∀ {Γ} → String → Analysis Γ → List (String × String)
-cutSites p empty          = []
-cutSites p (a ∥ b)        = cutSites p a ++ cutSites p b
-cutSites p (channel s a)  = cutSites (joinPath p s) a
-cutSites p (guard c a)    = cutSites p a
-cutSites p (tally n c)    = (p , n) ∷ []
-cutSites p (withSF k w a) = cutSites p a
-cutSites p (hist1D n x e) = []
-cutSites p (each c es a)  = cutSites p a
-cutSites p (bind es a)    = cutSites p a
-cutSites p (along f a)    = cutSites p a
-
 -- One event, under each universe in `universes vs`.
 cutflowUnder : ∀ {Γ} → List ℕ → Analysis Γ → Event Γ → List CutEntry
 cutflowUnder vs a e =
@@ -148,8 +128,14 @@ cutflowUnder vs a e =
 evalCutflow : ∀ {Γ} → Analysis Γ → Event Γ → List CutEntry
 evalCutflow a = cutflowUnder (variations a) a
 
--- The cutflow of a stream of events (no events: no entries).
+-- Every row with nothing counted: the cutflow of no events.
+zeroCutflow : ∀ {Γ} → Analysis Γ → List CutEntry
+zeroCutflow a =
+  concatMap (λ u → map (λ (p , n) → mkCutEntry u p n 0 0 0ℚ 0ℚ) (cutSites "" a))
+            (universes (variations a))
+
+-- The cutflow of a stream of events.
 cutflowStream : ∀ {Γ} → Analysis Γ → List (Event Γ) → List CutEntry
-cutflowStream a []       = []
+cutflowStream a []       = zeroCutflow a
 cutflowStream a (e ∷ es) =
   foldl (λ t e′ → zipWith mergeCutEntry t (evalCutflow a e′)) (evalCutflow a e) es

@@ -62,7 +62,7 @@ open import HEP.Backend.Eval
 open import HEP.Backend.FillsOnce using (fillsOnceAt)
 open import HEP.Semantics using (⟦_⟧; _≋_)
 open import HEP.Semantics.Dependence using (fillsAt)
-open import HEP.Semantics.Bridge.Instances using (inHist; module Bin; module Sum; sumw-yield)
+open import HEP.Semantics.Yields using (inHist; module Bin; module Sum; sumw-yield)
 open import HEP.Semantics.PerEvent
 open import HEP.Core.Reducer
 open import HEP.Core.Program
@@ -199,11 +199,12 @@ emit u a e = run u (row e) (weight e) (elaborate a)
 sample : Universe → Analysis Γ → List (Event Γ) → List (List Emission)
 sample u a = runEvents u (elaborate a)
 
--- `yieldOf` is the bridge's `yield`.
-yield-bridge
+-- `yieldOf` is the `yield` of `HEP.Semantics.Yields`, read off the bag of the
+-- event.
+yieldOf-yield
   : ∀ (a : Analysis Γ) u h b e
   → yieldOf (emit u a e) (h , b) ≡ Bin.yield (inHist h b) a u e
-yield-bridge a u h b e =
+yieldOf-yield a u h b e =
   sym (trans (sym (ℚP.+-identityʳ _)) (trans one (ℚP.+-identityʳ _)))
   where
     one : Bin.yield (inHist h b) a u e + 0ℚ
@@ -430,7 +431,7 @@ checked-oneBin a h once u b b′ b≢b′ e =
                             (⟦ a ⟧ (mkCtx (row e) "" (weight e) u)) ≡ 0ℚ
          → yieldOf (emit u a e) (h , d) ≡ 0ℚ
     from d z =
-      trans (yield-bridge a u h d e)
+      trans (yieldOf-yield a u h d e)
             (trans (Bin.yield-fills (inHist h d) a u e) z)
 
 -- If the check passes for `h`, `h` is uncorrelated in every universe.

@@ -25,7 +25,7 @@ open import Data.List.Properties using (concatMap-cong)
 open import Data.List.Relation.Binary.Permutation.Propositional using (↭-reflexive)
 import Data.List.Relation.Binary.Permutation.Propositional as Perm
 open import Data.Product.Base using (_,_)
-open import Data.Rational.Base using (ℚ; _*_; _+_; _≤ᵇ_)
+open import Data.Rational.Base using (ℚ; 0ℚ; _*_; _+_; _≤ᵇ_)
 import Data.Rational.Properties as ℚP
 open import Relation.Nullary.Decidable.Core using (does)
 open import Relation.Binary.PropositionalEquality
@@ -35,6 +35,7 @@ open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.DSL.Rename
 open import HEP.DSL.Variations using (Universe; universes; variations)
+open import HEP.DSL.Sites using (cutSites-rename)
 open import HEP.Semantics.Reads public
 open import HEP.Semantics.Arrow using (arrow-rename)
 open import HEP.Backend.Eval
@@ -45,7 +46,8 @@ open import HEP.Core.Program using (binState; runEvents; endBin; module Moments)
 open import HEP.Core.Elaborate using (elaborate)
 open import HEP.Semantics
 open import HEP.Semantics.Meaning.Eval using (embeds; fills; meaningEvent)
-open import HEP.Semantics.Meaning.Core using (binState-meaning; binTotal)
+open import HEP.Semantics.Specification using (binTotal)
+open import HEP.Semantics.Meaning.Core using (binState-meaning)
 open import HEP.Semantics.Meaning.Rename using (meaning-rename)
 open import HEP.Semantics.Cutflow
 
@@ -103,14 +105,14 @@ rename-binState
 rename-binState ρ a u h b es =
   trans (binState-meaning (renameᵃ ρ a) u h b es)
     (trans (Moments.reduce-cong
-             (λ e → cong (λ m → endBin (⟦ binTotal u h b ⟧ʰ m))
+             (λ e → cong (λ m → endBin (⟦ binTotal h b ⟧ʰ m))
                          (meaning-rename u ρ (row e) _ (pull-reads ρ (row e)) a ([] , weight e)))
              es)
       (trans (sym (Moments.reduce-map (perEvent a) (readEvent ρ) es))
              (sym (binState-meaning a u h b (map (readEvent ρ) es)))))
   where
     perEvent : ∀ {Θ} (x : Analysis Θ) → Event Θ → _
-    perEvent x e = endBin (⟦ binTotal u h b ⟧ʰ (meaningEvent u x e))
+    perEvent x e = endBin (⟦ binTotal h b ⟧ʰ (meaningEvent u x e))
 
 ------------------------------------------------------------------------
 -- Cutflows
@@ -190,7 +192,10 @@ rename-evalCutflow ρ a e =
 rename-cutflowStream : (ρ : Ren Γ Δ) (a : Analysis Δ) → ∀ es
                      → cutflowStream (renameᵃ ρ a) es
                        ≡ cutflowStream a (map (readEvent ρ) es)
-rename-cutflowStream ρ a []       = refl
+rename-cutflowStream ρ a []       =
+  cong₂ (λ vs ks → concatMap (λ u → map (λ (p , n) → mkCutEntry u p n 0 0 0ℚ 0ℚ) ks)
+                             (universes vs))
+        (variations-rename ρ a) (cutSites-rename ρ a "")
 rename-cutflowStream {Γ = Γ} ρ a (e ∷ es) = later es _ _ (rename-evalCutflow ρ a e)
   where
     later : ∀ es t t′ → t ≡ t′

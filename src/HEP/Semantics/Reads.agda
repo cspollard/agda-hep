@@ -26,7 +26,7 @@ open import HEP.DSL.Expr
          varied; fold; done; _≔_⨾_)
 open import HEP.DSL.Renaming
 open import HEP.DSL.Variations using (Universe)
-open import HEP.Backend.Eval using (evalExpr; evalExprs; active)
+open import HEP.Semantics.Expr using (evalExpr; evalExprs; active)
 open import HEP.Core.Algebra using (cata; cata-cong)
 open import HEP.Core.Program
   using (run; Program; skip; _&_; onlyIf; scale; put; forObjects; define; moments; counts)

@@ -27,9 +27,11 @@ open import Data.List.Base using () renaming (_++_ to _++ˡ_)
 open import HEP.DSL.Analysis using (Expr; Exprs)
 open import HEP.DSL.Dependence using (sameHist)
 open import HEP.DSL.Variations using (Universe)
-open import HEP.Backend.Eval using (evalExpr; evalExprs; binOf)
-open import HEP.Category.Fold using (BinMoments; mkMoments; sumw; sumwx)
+open import HEP.Semantics.Expr using (evalExpr; evalExprs)
+open import HEP.Semantics.Output using (binOf)
+open import HEP.Category.Fold using (BinMoments; mkMoments)
 open import HEP.Core.Reducer
+open import HEP.Core.Reducer public using (endBin)
 
 -- The kinds of output. Each is a reducer, plus how one item enters it: the
 -- static place (`Site`), the value the program supplies (`Arg`), the slot at
@@ -183,11 +185,6 @@ histState h b = Moments.reduce (pickHist h b)
 -- The emissions of each event apart. `runStream` is their concatenation.
 runEvents : Universe → Program Γ → List (Event Γ) → List (List Emission)
 runEvents u p = map (λ e → run u (row e) (weight e) p)
-
--- What is kept of one event's total in a bin, `y`: `(y, y², Σwx)`. The fills'
--- own squares are discarded.
-endBin : BinMoments ℚ → BinMoments ℚ
-endBin y = mkMoments (sumw y) (sumw y * sumw y) (sumwx y)
 
 -- THE meaning of a histogram bin: add up what one event puts in it, end the
 -- event, then add over events. It takes events apart, since a flat list of
