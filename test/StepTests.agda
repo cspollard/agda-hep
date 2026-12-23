@@ -1,7 +1,7 @@
 {-# OPTIONS --without-K --safe #-}
 
--- Steps and counted steps (`HEP.DSL.Step`): one named selection on two
--- analyses, the toy example written with steps, and why a counted step does not
+-- Steps and pipelines (`HEP.DSL.Step`): one named selection on two
+-- analyses, the toy example written with steps, and why a pipeline does not
 -- distribute over `∥`.
 module StepTests where
 
@@ -33,7 +33,7 @@ private
 
 private
   -- A counted cut, then a scale factor.
-  preselection : Counted Toy Toy
+  preselection : Pipeline Toy Toy
   preselection = cut (# "pass_trig") ⨾ᶜ plain (weighˢ 1 (litN 2))
 
   some : List (Event Toy)
@@ -61,7 +61,7 @@ _ = refl
 ------------------------------------------------------------------------
 
 private
-  signal : Counted Toy Toy
+  signal : Pipeline Toy Toy
   signal = cut (andB (# "pass_trig") (ge ptScaled (litN 25)))
 
   -- One arm of the conditional scale factor.
@@ -88,7 +88,7 @@ _ : cutflowStream withSteps demoEvents ≡ cutflowStream demoAnalysis demoEvents
 _ = refl
 
 ------------------------------------------------------------------------
--- A counted step records once
+-- A pipeline records once
 ------------------------------------------------------------------------
 
 private

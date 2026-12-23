@@ -38,6 +38,22 @@ Both syntax trees are indexed by the schema `Γ`:
    - **Arrows:** `along f` runs an analysis of `Δ` on the columns that the arrow `f : Γ ⇒ Δ` computes; `letˢ` adds one column this way ([`Categories.md`](Categories.md) §9).
    - **Per object:** `each` (and `forEach` by name) runs an analysis of the collection's fields and the event's scalars once per object; `forEachWith` also passes in values computed once per event.
 
+**Steps and pipelines.** A `Step` (`HEP.DSL.Step`) is a chain of generators, and `via k a` puts it in front of an analysis. A `Pipeline` may also record on the way: it is a chain of generators and records, and `applyᶜ k a` puts each record beside what follows it. `⨾ᶜ` composes pipelines; `HEP.Semantics.Step` says what they mean.
+
+**`do`-notation** (`HEP.DSL.Surface`) builds a `Pipeline`:
+
+| Statement | What it is |
+|---|---|
+| `inChannel s` | a `channel` |
+| `require c`, `requireAs n c` | a cutflow row, then a cut (`when`) |
+| `applySFStep k w` | `withSF` |
+| `applyCondSF c k t e`, `applyCondSFAs` | a cutflow row for `c`, and one weight `ite c t e` in slot `k`. Means what `condSF` means, and runs what follows once |
+| `letStep n e`, `alongStep f` | a new column, or an arrow: what follows reads another schema |
+| `fillHist n x e` | a histogram beside what follows |
+| `scoped p` | the analysis of `p` beside what follows, its cuts and weights kept to itself |
+
+`runPipeline p body` applies it to a body, and `buildAnalysis p` to `empty`.
+
 Every generator and leaf is plain syntax, with no host functions, so every backend can inspect the analysis before running any event. A schema column may be a collection of objects with scalar fields (`"jets" ∶* fields`); `fold` maps each object to items, then runs a step from a start state over them, the state being a tuple of scalars. Folds are values (`HEP.DSL.Fold`, see [`moore-and-histograms.md`](moore-and-histograms.md)) that combine with `map`, `zipWith`, `premap` and `prefilter` and run with `over`; `sumOver`, `countOf`, `maxOver`, `anyOf`, `allOf` and `leadingOf` are shorthands. Items read one object's fields and the event's scalars, so folds do not nest, and neither does `each`.
 
 ---

@@ -7,16 +7,17 @@
 -- (`HEP.Category.FreePresheaf`). So `⨾` is concatenation, and the laws of
 -- composition and action are equalities of syntax.
 --
--- A counted step (`Counted`) may also record cutflow rows on the way, so it is
--- not a step. `applyᶜ k a` is the analysis `a` after it, with its records
--- beside it. It is made of cuts, weights and arrows, the generators that give
--- at most one row and name no channel: those of a `Plain` step.
+-- A pipeline (`Pipeline`) may also record on the way, a cutflow row or any other
+-- analysis, so it is not a step. It is a chain of generators and records, and
+-- `applyᶜ k a` is the analysis `a` after it, with each record beside what
+-- follows it. So it means a pair: what it records, and its step (`stepOf`).
+-- The `do`-notation of `HEP.DSL.Surface` builds pipelines.
 --
 -- `HEP.Semantics.Step` has the laws that need the meaning.
 module HEP.DSL.Step where
 
 open import Data.Empty using (⊥; ⊥-elim-irr)
-open import Data.Bool.Base using (T)
+open import Data.Bool.Base using (Bool; true; false; T)
 open import Data.List.Base using (_∷_)
 open import Data.Maybe.Base using (just; nothing; is-just)
 open import Data.Nat.Base using (ℕ)
@@ -114,128 +115,114 @@ Plain-⨾ idˢ     l p       q = q
 Plain-⨾ (g ◅ k) l (x , p) q = x , Plain-⨾ k l p q
 
 ------------------------------------------------------------------------
--- Counted steps
+-- Pipelines
 ------------------------------------------------------------------------
 
--- A sequence of generators, the plain ones and `countᶜ`.
-data Counted : Schema → Schema → Set where
-  idᶜ    : Counted Γ Γ
-  keepᶜ  : Expr Γ bool → Counted Γ Δ → Counted Γ Δ
-  weighᶜ : ℕ → Expr Γ num → Counted Γ Δ → Counted Γ Δ
-  -- A row in the cutflow. It selects nothing by itself.
-  countᶜ : String → Expr Γ bool → Counted Γ Δ → Counted Γ Δ
-  arrᶜ   : Γ ⇒ Δ → Counted Δ Θ → Counted Γ Θ
+-- A sequence of generators and records.
+data Pipeline : Schema → Schema → Set where
+  idᶜ     : Pipeline Γ Γ
+  genᶜ    : Gen Γ Δ → Pipeline Δ Θ → Pipeline Γ Θ
+  -- An analysis beside what follows.
+  recordᶜ : Analysis Γ → Pipeline Γ Δ → Pipeline Γ Δ
+
+pattern keepᶜ c k    = genᶜ (keepᵍ c) k
+pattern weighᶜ s w k = genᶜ (weighᵍ s w) k
+pattern arrᶜ f k     = genᶜ (arrᵍ f) k
+-- A row in the cutflow. It selects nothing by itself.
+pattern countᶜ n c k = recordᶜ (tally n c) k
 
 infixr 5 _⨾ᶜ_
 
-_⨾ᶜ_ : Counted Γ Δ → Counted Δ Θ → Counted Γ Θ
-idᶜ          ⨾ᶜ l = l
-keepᶜ c k    ⨾ᶜ l = keepᶜ c (k ⨾ᶜ l)
-weighᶜ s w k ⨾ᶜ l = weighᶜ s w (k ⨾ᶜ l)
-countᶜ n c k ⨾ᶜ l = countᶜ n c (k ⨾ᶜ l)
-arrᶜ f k     ⨾ᶜ l = arrᶜ f (k ⨾ᶜ l)
+_⨾ᶜ_ : Pipeline Γ Δ → Pipeline Δ Θ → Pipeline Γ Θ
+idᶜ         ⨾ᶜ l = l
+genᶜ g k    ⨾ᶜ l = genᶜ g (k ⨾ᶜ l)
+recordᶜ r k ⨾ᶜ l = recordᶜ r (k ⨾ᶜ l)
 
--- What a counted step does to the event: its cuts, weights and arrows.
-stepOf : Counted Γ Δ → Step Γ Δ
-stepOf idᶜ            = idˢ
-stepOf (keepᶜ c k)    = whereˢ c ⨾ stepOf k
-stepOf (weighᶜ s w k) = weighˢ s w ⨾ stepOf k
-stepOf (countᶜ _ _ k) = stepOf k
-stepOf (arrᶜ f k)     = arrˢ f ⨾ stepOf k
+-- What a pipeline does to the event: its generators.
+stepOf : Pipeline Γ Δ → Step Γ Δ
+stepOf idᶜ           = idˢ
+stepOf (genᶜ g k)    = g ◅ stepOf k
+stepOf (recordᶜ _ k) = stepOf k
 
-stepOf-⨾ : (k : Counted Γ Δ) (l : Counted Δ Θ) → stepOf (k ⨾ᶜ l) ≡ stepOf k ⨾ stepOf l
-stepOf-⨾ idᶜ            l = refl
-stepOf-⨾ (keepᶜ c k)    l = cong (keepᵍ c ◅_) (stepOf-⨾ k l)
-stepOf-⨾ (weighᶜ s w k) l = cong (weighᵍ s w ◅_) (stepOf-⨾ k l)
-stepOf-⨾ (countᶜ _ _ k) l = stepOf-⨾ k l
-stepOf-⨾ (arrᶜ f k)     l = cong (arrᵍ f ◅_) (stepOf-⨾ k l)
+stepOf-⨾ : (k : Pipeline Γ Δ) (l : Pipeline Δ Θ) → stepOf (k ⨾ᶜ l) ≡ stepOf k ⨾ stepOf l
+stepOf-⨾ idᶜ           l = refl
+stepOf-⨾ (genᶜ g k)    l = cong (g ◅_) (stepOf-⨾ k l)
+stepOf-⨾ (recordᶜ _ k) l = stepOf-⨾ k l
 
--- A plain generator, before a counted step.
-countedᵍ : {g : Gen Γ Δ} → Plainly g → Counted Δ Θ → Counted Γ Θ
-countedᵍ (isKeep c)    = keepᶜ c
-countedᵍ (isWeigh s w) = weighᶜ s w
-countedᵍ (isArr f)     = arrᶜ f
+-- A step, as a pipeline that records nothing.
+plain : Step Γ Δ → Pipeline Γ Δ
+plain idˢ     = idᶜ
+plain (g ◅ k) = genᶜ g (plain k)
 
--- A plain step, as a counted step that records nothing.
-plain : (k : Step Γ Δ) .{_ : Plain k} → Counted Γ Δ
-plain idˢ           = idᶜ
-plain (g ◅ k) {p}   = countedᵍ (plainly g (proj₁ p)) (plain k {proj₂ p})
+stepOf-plain : (k : Step Γ Δ) → stepOf (plain k) ≡ k
+stepOf-plain idˢ     = refl
+stepOf-plain (g ◅ k) = cong (g ◅_) (stepOf-plain k)
+
+-- No generator of it repeats a row (`kindᵍ`). For a concrete pipeline the proof
+-- computes to `tt`s, and is found by itself.
+atMostOne : Kind Γ Δ → Bool
+atMostOne (filters _) = true
+atMostOne maps        = true
+atMostOne repeats     = false
+
+OnceGen : Gen Γ Δ → Set
+OnceGen g = T (atMostOne (kindᵍ g))
+
+Once : Pipeline Γ Δ → Set
+Once idᶜ           = ⊤
+Once (genᶜ g k)    = OnceGen g × Once k
+Once (recordᶜ _ k) = Once k
 
 -- One cutflow row, named or printed.
-countAs : String → Expr Γ bool → Counted Γ Γ
+countAs : String → Expr Γ bool → Pipeline Γ Γ
 countAs n c = countᶜ n c idᶜ
 
-count : Expr Γ bool → Counted Γ Γ
+count : Expr Γ bool → Pipeline Γ Γ
 count c = countAs (showExpr c) c
 
 -- A cut that is counted: the step form of `when`.
-cutAs : String → Expr Γ bool → Counted Γ Γ
+cutAs : String → Expr Γ bool → Pipeline Γ Γ
 cutAs n c = countᶜ n c (keepᶜ c idᶜ)
 
-cut : Expr Γ bool → Counted Γ Γ
+cut : Expr Γ bool → Pipeline Γ Γ
 cut c = cutAs (showExpr c) c
 
-applyᶜ : Counted Γ Δ → Analysis Δ → Analysis Γ
-applyᶜ idᶜ            a = a
-applyᶜ (keepᶜ c k)    a = guard c (applyᶜ k a)
-applyᶜ (weighᶜ s w k) a = withSF s w (applyᶜ k a)
-applyᶜ (countᶜ n c k) a = tally n c ∥ applyᶜ k a
-applyᶜ (arrᶜ f k)     a = along f (applyᶜ k a)
+applyᶜ : Pipeline Γ Δ → Analysis Δ → Analysis Γ
+applyᶜ idᶜ           a = a
+applyᶜ (genᶜ g k)    a = act g (applyᶜ k a)
+applyᶜ (recordᶜ r k) a = r ∥ applyᶜ k a
 
-⨾ᶜ-identityˡ : (k : Counted Γ Δ) → idᶜ ⨾ᶜ k ≡ k
+⨾ᶜ-identityˡ : (k : Pipeline Γ Δ) → idᶜ ⨾ᶜ k ≡ k
 ⨾ᶜ-identityˡ k = refl
 
-⨾ᶜ-identityʳ : (k : Counted Γ Δ) → k ⨾ᶜ idᶜ ≡ k
-⨾ᶜ-identityʳ idᶜ            = refl
-⨾ᶜ-identityʳ (keepᶜ c k)    = cong (keepᶜ c) (⨾ᶜ-identityʳ k)
-⨾ᶜ-identityʳ (weighᶜ s w k) = cong (weighᶜ s w) (⨾ᶜ-identityʳ k)
-⨾ᶜ-identityʳ (countᶜ n c k) = cong (countᶜ n c) (⨾ᶜ-identityʳ k)
-⨾ᶜ-identityʳ (arrᶜ f k)     = cong (arrᶜ f) (⨾ᶜ-identityʳ k)
+⨾ᶜ-identityʳ : (k : Pipeline Γ Δ) → k ⨾ᶜ idᶜ ≡ k
+⨾ᶜ-identityʳ idᶜ           = refl
+⨾ᶜ-identityʳ (genᶜ g k)    = cong (genᶜ g) (⨾ᶜ-identityʳ k)
+⨾ᶜ-identityʳ (recordᶜ r k) = cong (recordᶜ r) (⨾ᶜ-identityʳ k)
 
-⨾ᶜ-assoc : (k : Counted Γ Δ) (l : Counted Δ Θ) (m : Counted Θ Λ)
+⨾ᶜ-assoc : (k : Pipeline Γ Δ) (l : Pipeline Δ Θ) (m : Pipeline Θ Λ)
          → (k ⨾ᶜ l) ⨾ᶜ m ≡ k ⨾ᶜ (l ⨾ᶜ m)
-⨾ᶜ-assoc idᶜ            l m = refl
-⨾ᶜ-assoc (keepᶜ c k)    l m = cong (keepᶜ c) (⨾ᶜ-assoc k l m)
-⨾ᶜ-assoc (weighᶜ s w k) l m = cong (weighᶜ s w) (⨾ᶜ-assoc k l m)
-⨾ᶜ-assoc (countᶜ n c k) l m = cong (countᶜ n c) (⨾ᶜ-assoc k l m)
-⨾ᶜ-assoc (arrᶜ f k)     l m = cong (arrᶜ f) (⨾ᶜ-assoc k l m)
+⨾ᶜ-assoc idᶜ           l m = refl
+⨾ᶜ-assoc (genᶜ g k)    l m = cong (genᶜ g) (⨾ᶜ-assoc k l m)
+⨾ᶜ-assoc (recordᶜ r k) l m = cong (recordᶜ r) (⨾ᶜ-assoc k l m)
 
 applyᶜ-id : (a : Analysis Γ) → applyᶜ idᶜ a ≡ a
 applyᶜ-id a = refl
 
-applyᶜ-⨾ : (k : Counted Γ Δ) (l : Counted Δ Θ) (a : Analysis Θ)
+applyᶜ-⨾ : (k : Pipeline Γ Δ) (l : Pipeline Δ Θ) (a : Analysis Θ)
          → applyᶜ (k ⨾ᶜ l) a ≡ applyᶜ k (applyᶜ l a)
-applyᶜ-⨾ idᶜ            l a = refl
-applyᶜ-⨾ (keepᶜ c k)    l a = cong (guard c) (applyᶜ-⨾ k l a)
-applyᶜ-⨾ (weighᶜ s w k) l a = cong (withSF s w) (applyᶜ-⨾ k l a)
-applyᶜ-⨾ (countᶜ n c k) l a = cong (tally n c ∥_) (applyᶜ-⨾ k l a)
-applyᶜ-⨾ (arrᶜ f k)     l a = cong (along f) (applyᶜ-⨾ k l a)
-
-private
-  countedᵍ-⨾ : {g : Gen Γ Δ} (v : Plainly g) (k : Counted Δ Θ) (l : Counted Θ Λ)
-             → countedᵍ v (k ⨾ᶜ l) ≡ countedᵍ v k ⨾ᶜ l
-  countedᵍ-⨾ (isKeep _)    k l = refl
-  countedᵍ-⨾ (isWeigh _ _) k l = refl
-  countedᵍ-⨾ (isArr _)     k l = refl
-
-  applyᶜ-countedᵍ : {g : Gen Γ Δ} (v : Plainly g) (k : Counted Δ Θ) (a : Analysis Θ)
-                  → applyᶜ (countedᵍ v k) a ≡ act g (applyᶜ k a)
-  applyᶜ-countedᵍ (isKeep _)    k a = refl
-  applyᶜ-countedᵍ (isWeigh _ _) k a = refl
-  applyᶜ-countedᵍ (isArr _)     k a = refl
+applyᶜ-⨾ idᶜ           l a = refl
+applyᶜ-⨾ (genᶜ g k)    l a = cong (act g) (applyᶜ-⨾ k l a)
+applyᶜ-⨾ (recordᶜ r k) l a = cong (r ∥_) (applyᶜ-⨾ k l a)
 
 -- `plain` respects composition and application.
-plain-⨾ : (k : Step Γ Δ) (l : Step Δ Θ) (p : Plain k) (q : Plain l)
-        → plain (k ⨾ l) {Plain-⨾ k l p q} ≡ plain k {p} ⨾ᶜ plain l {q}
-plain-⨾ idˢ     l p       q = refl
-plain-⨾ (g ◅ k) l (x , p) q =
-  trans (cong (countedᵍ (plainly g x)) (plain-⨾ k l p q))
-        (countedᵍ-⨾ (plainly g x) (plain k {p}) (plain l {q}))
+plain-⨾ : (k : Step Γ Δ) (l : Step Δ Θ) → plain (k ⨾ l) ≡ plain k ⨾ᶜ plain l
+plain-⨾ idˢ     l = refl
+plain-⨾ (g ◅ k) l = cong (genᶜ g) (plain-⨾ k l)
 
-applyᶜ-plain : (k : Step Γ Δ) (p : Plain k) (a : Analysis Δ) → applyᶜ (plain k {p}) a ≡ via k a
-applyᶜ-plain idˢ     p       a = refl
-applyᶜ-plain (g ◅ k) (x , p) a =
-  trans (applyᶜ-countedᵍ (plainly g x) (plain k {p}) a) (cong (act g) (applyᶜ-plain k p a))
+applyᶜ-plain : (k : Step Γ Δ) (a : Analysis Δ) → applyᶜ (plain k) a ≡ via k a
+applyᶜ-plain idˢ     a = refl
+applyᶜ-plain (g ◅ k) a = cong (act g) (applyᶜ-plain k a)
 
 ------------------------------------------------------------------------
 -- The notation of analyses, as steps

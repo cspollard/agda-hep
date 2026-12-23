@@ -25,30 +25,35 @@
 --     cutting on it do not commute (`test/TransportTests.agda`). Cuts fuse and
 --     weights multiply (`where-where`, `weigh-weigh`).
 --
--- Counted steps: `meaning-applyᶜ` says that what `applyᶜ k a` records is what `k`
--- records (`recordedᶜ`), then `a` transported along the step of `k`
--- (`stepOf k`), in that order. So composing counted steps composes what they
--- record (`recorded-⨾`), a count only records (`recorded-count`, and `stepOf`
--- ignores it), and a plain step records nothing (`recorded-plain`).
+-- Pipelines: what `applyᶜ k a` records is what `k` records (`recordedᶜ`) and
+-- `a` transported along the step of `k` (`stepOf k`). For any pipeline this is
+-- up to order (`meaning-applyᶜ-↭`), since a generator that repeats rows
+-- interleaves the two. If none repeats (`Once`), the records come first
+-- (`meaning-applyᶜ`). So composing pipelines composes what they record
+-- (`recorded-⨾`, `recorded-⨾-↭`), a record only records (`recorded-record`, and
+-- `stepOf` ignores it), and a step as a pipeline records nothing
+-- (`recorded-plain`). `meaning-condSF`: the conditional scale factor of
+-- `HEP.DSL.Surface` means what `condSF` means.
 --
 -- The cutflow laws are about the rows of the analysis after the step: a plain
--- step records none. They do not hold of counted steps. Those record once under
+-- step records none. They do not hold of pipelines. Those record once under
 -- `∥` and twice when distributed (`test/StepTests.agda`), and their rows depend
 -- on the order of the steps.
 module HEP.Semantics.Step where
 
-open import Data.Bool.Base using (Bool; true; false; _∧_; if_then_else_; T)
+open import Data.Bool.Base using (Bool; true; false; _∧_; not; if_then_else_; T)
 open import Data.Bool.Properties using (∧-assoc; ∧-comm; ∧-identityʳ; if-eta)
 open import Data.Maybe.Base using (just; nothing; maybe′)
-open import Data.List.Base using (List; []; _∷_; [_]; _++_; map; concatMap; foldl)
+open import Data.List.Base using (List; []; _∷_; [_]; _++_; map; concatMap; foldl; length)
 import Data.List.Properties as LP
 open import Data.List.Relation.Binary.Permutation.Propositional
   using (_↭_; refl; ↭-reflexive; ↭-sym; ↭-trans)
 open import Data.List.Relation.Binary.Permutation.Propositional.Properties
-  using (++⁺)
-open import Data.Nat.Base using (ℕ)
+  using (++⁺; ++⁺ˡ)
+open import Data.Nat.Base using (ℕ; _≤_; z≤n; s≤s)
 open import Data.Product.Base using (Σ; _×_; _,_; proj₁; proj₂)
 open import Data.Product.Properties using (,-injectiveʳ-≡)
+open import Data.Sum.Base using (inj₁; inj₂)
 open import Data.Rational.Base using (ℚ; 1ℚ; _*_)
 import Data.Rational.Properties as ℚP
 open import Data.String.Base using (String)
@@ -64,6 +69,7 @@ open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.DSL.Generators
 open import HEP.DSL.Step
+open import HEP.DSL.Surface using (runPipeline; applyCondSFAs)
 open import HEP.DSL.Arrow using (_⇒_)
 open import HEP.DSL.Variations using (Universe)
 open import HEP.Backend.Eval
@@ -77,6 +83,7 @@ open import HEP.Semantics.Generators
 open import HEP.Semantics.Meaning
 open import HEP.Semantics.Meaning.Eval hiding (at)
 open import HEP.Semantics.Core using (rows)
+open import HEP.Semantics.Constructs using (GivesKind; gen-kind)
 
 open FreeAnalyses using (act)
 
@@ -145,13 +152,14 @@ via-cong k {a} {b} p = mk≋ λ ctx →
     (↭-trans (concatMap-↭ (λ _ → at p _) (Functor.₁ (𝕄 (ctxVar ctx)) k (ctxRow ctx)))
              (↭-reflexive (sym (via-𝕄 k b ctx))))
 
+private
+  concatMap-[] : {A B : Set} (xs : List A) → concatMap (λ _ → [] {A = B}) xs ≡ []
+  concatMap-[] []       = refl
+  concatMap-[] (_ ∷ xs) = concatMap-[] xs
+
 via-empty : (k : Step Γ Δ) → via k empty ≋ empty
 via-empty k = exact λ ctx →
-  trans (via-𝕄 k empty ctx) (none (Functor.₁ (𝕄 (ctxVar ctx)) k (ctxRow ctx)))
-  where
-    none : {A : Set} (xs : List A) → concatMap (λ _ → [] {A = FillRecord}) xs ≡ []
-    none []       = refl
-    none (_ ∷ xs) = none xs
+  trans (via-𝕄 k empty ctx) (concatMap-[] (Functor.₁ (𝕄 (ctxVar ctx)) k (ctxRow ctx)))
 
 via-∥ : (k : Step Γ Δ) {a b : Analysis Δ} → via k (a ∥ b) ≋ (via k a ∥ via k b)
 via-∥ k {a} {b} = mk≋ λ ctx →
@@ -605,78 +613,152 @@ weigh-weighᶠ s s′ t v w =
   same-≋ᶠ (weighˢ s v ⨾ weighˢ s′ w) (weighˢ t (mul v w)) (weigh-weigh-same s s′ t v w)
 
 ------------------------------------------------------------------------
--- Counted steps
+-- Pipelines
 ------------------------------------------------------------------------
 
--- What a counted step records by itself.
-recordedᶜ : Universe → Counted Γ Δ → W → Row Γ → List Record
+-- What a pipeline records by itself.
+recordedᶜ : Universe → Pipeline Γ Δ → W → Row Γ → List Record
 recordedᶜ u k = meaning u (applyᶜ k empty)
 
+private
+  -- One generator over records and then a body: the two interleave by row,
+  split-↭ : ∀ u (g : Gen Γ Δ) {a b c : Analysis Δ}
+          → (∀ w r → meaning u a w r ↭ meaning u b w r ++ meaning u c w r)
+          → ∀ w r → meaning u (act g a) w r ↭ meaning u (act g b) w r ++ meaning u (act g c) w r
+  split-↭ u g {a} {b} {c} p w r =
+    ↭-trans (↭-reflexive (meaning-act u g a w r))
+      (↭-trans (concatMap-↭ (λ (v , x) → p (w · v) x) (gen u g r))
+        (↭-trans (concatMap-++-↭ _ _ (gen u g r))
+                 (↭-reflexive (sym (cong₂ _++_ (meaning-act u g b w r) (meaning-act u g c w r))))))
+
+  -- and do not if there is at most one.
+  one-row : ∀ {Γ Δ} (κ : Kind Γ Δ) → T (atMostOne κ) → ∀ u r m → GivesKind u r κ m → length m ≤ 1
+  one-row (filters _) _ u r m (inj₁ refl)           = z≤n
+  one-row (filters _) _ u r m (inj₂ (_ , _ , refl)) = s≤s z≤n
+  one-row maps        _ u r m p                     = p
+
+  concatMap-one : {A B : Set} (f g h : A → List B) → (∀ x → f x ≡ g x ++ h x)
+                → (xs : List A) → length xs ≤ 1 → concatMap f xs ≡ concatMap g xs ++ concatMap h xs
+  concatMap-one f g h p []          _        = refl
+  concatMap-one f g h p (x ∷ [])    _        =
+    trans (LP.++-identityʳ (f x))
+          (trans (p x) (sym (cong₂ _++_ (LP.++-identityʳ (g x)) (LP.++-identityʳ (h x)))))
+  concatMap-one f g h p (_ ∷ _ ∷ _) (s≤s ())
+
+  split : ∀ u (g : Gen Γ Δ) → OnceGen g → {a b c : Analysis Δ}
+        → (∀ w r → meaning u a w r ≡ meaning u b w r ++ meaning u c w r)
+        → ∀ w r → meaning u (act g a) w r ≡ meaning u (act g b) w r ++ meaning u (act g c) w r
+  split u g o {a} {b} {c} p w r =
+    trans (meaning-act u g a w r)
+      (trans (concatMap-one (λ (v , x) → meaning u a (w · v) x) (λ (v , x) → meaning u b (w · v) x)
+                            (λ (v , x) → meaning u c (w · v) x) (λ (v , x) → p (w · v) x) (gen u g r)
+                            (one-row (kindᵍ g) o u r (gen u g r) (gen-kind u g r)))
+             (sym (cong₂ _++_ (meaning-act u g b w r) (meaning-act u g c w r))))
+
+meaning-applyᶜ-↭
+  : ∀ u (k : Pipeline Γ Δ) (a : Analysis Δ) → ∀ w r
+  → meaning u (applyᶜ k a) w r ↭ recordedᶜ u k w r ++ meaning u (via (stepOf k) a) w r
+meaning-applyᶜ-↭ u idᶜ a w r =
+  ↭-reflexive (cong (_++ meaning u a w r) (sym (meaning-none u w r)))
+meaning-applyᶜ-↭ u (genᶜ g k) a w r = split-↭ u g (meaning-applyᶜ-↭ u k a) w r
+meaning-applyᶜ-↭ u (recordᶜ b k) a w r =
+  ↭-trans (↭-reflexive (meaning-∥ u b (applyᶜ k a) w r))
+    (↭-trans (++⁺ˡ (meaning u b w r) (meaning-applyᶜ-↭ u k a w r))
+      (↭-reflexive
+        (trans (sym (LP.++-assoc (meaning u b w r) (recordedᶜ u k w r) _))
+               (cong (_++ meaning u (via (stepOf k) a) w r)
+                     (sym (meaning-∥ u b (applyᶜ k empty) w r))))))
+
 meaning-applyᶜ
-  : ∀ u (k : Counted Γ Δ) (a : Analysis Δ) → ∀ w r
+  : ∀ u (k : Pipeline Γ Δ) {o : Once k} (a : Analysis Δ) → ∀ w r
   → meaning u (applyᶜ k a) w r ≡ recordedᶜ u k w r ++ meaning u (via (stepOf k) a) w r
 meaning-applyᶜ u idᶜ a w r =
   cong (_++ meaning u a w r) (sym (meaning-none u w r))
-meaning-applyᶜ u (keepᶜ c k) a w r =
-  trans (meaning-keep u c (applyᶜ k a) w r)
-    (trans (either (evalExpr u r c))
-      (sym (cong₂ _++_ (meaning-keep u c (applyᶜ k empty) w r)
-                       (meaning-keep u c (via (stepOf k) a) w r))))
-  where
-    either : ∀ b → (if b then meaning u (applyᶜ k a) w r else [])
-                   ≡ (if b then recordedᶜ u k w r else [])
-                     ++ (if b then meaning u (via (stepOf k) a) w r else [])
-    either true  = meaning-applyᶜ u k a w r
-    either false = refl
-meaning-applyᶜ u (weighᶜ s v k) a (p , w) r =
-  trans (meaning-weigh u s v (applyᶜ k a) p w r)
-    (trans (meaning-applyᶜ u k a (p , w * evalExpr u r v) r)
-      (sym (cong₂ _++_ (meaning-weigh u s v (applyᶜ k empty) p w r)
-                       (meaning-weigh u s v (via (stepOf k) a) p w r))))
-meaning-applyᶜ u (countᶜ n c k) a w r =
-  trans (meaning-∥ u (tally n c) (applyᶜ k a) w r)
-    (trans (cong (meaning u (tally n c) w r ++_) (meaning-applyᶜ u k a w r))
-      (trans (sym (LP.++-assoc (meaning u (tally n c) w r) (recordedᶜ u k w r) _))
+meaning-applyᶜ u (genᶜ g k) {o , p} a w r = split u g o (meaning-applyᶜ u k {p} a) w r
+meaning-applyᶜ u (recordᶜ b k) {p} a w r =
+  trans (meaning-∥ u b (applyᶜ k a) w r)
+    (trans (cong (meaning u b w r ++_) (meaning-applyᶜ u k {p} a w r))
+      (trans (sym (LP.++-assoc (meaning u b w r) (recordedᶜ u k w r) _))
              (cong (_++ meaning u (via (stepOf k) a) w r)
-                   (sym (meaning-∥ u (tally n c) (applyᶜ k empty) w r)))))
-meaning-applyᶜ u (arrᶜ f k) a w r =
-  trans (meaning-arr u f (applyᶜ k a) w r)
-    (trans (meaning-applyᶜ u k a w (⟦ f ⟧⇒ u r))
-      (sym (cong₂ _++_ (meaning-arr u f (applyᶜ k empty) w r)
-                       (meaning-arr u f (via (stepOf k) a) w r))))
+                   (sym (meaning-∥ u b (applyᶜ k empty) w r)))))
 
--- A count records its tick, then what follows records.
+-- A record records, then what follows records.
+recorded-record
+  : ∀ u (b : Analysis Γ) (k : Pipeline Γ Δ) → ∀ w r
+  → recordedᶜ u (recordᶜ b k) w r ≡ meaning u b w r ++ recordedᶜ u k w r
+recorded-record u b k w r = meaning-∥ u b (applyᶜ k empty) w r
+
 recorded-count
-  : ∀ u n (c : Expr Γ bool) (k : Counted Γ Δ) → ∀ w r
+  : ∀ u n (c : Expr Γ bool) (k : Pipeline Γ Δ) → ∀ w r
   → recordedᶜ u (countᶜ n c k) w r ≡ meaning u (tally n c) w r ++ recordedᶜ u k w r
-recorded-count u n c k w r = meaning-∥ u (tally n c) (applyᶜ k empty) w r
+recorded-count u n c = recorded-record u (tally n c)
 
--- Composition: what `k` records, then what `l` records after the step of `k`.
+-- Composition: what `k` records, and what `l` records after the step of `k`.
+recorded-⨾-↭
+  : ∀ u (k : Pipeline Γ Δ) (l : Pipeline Δ Θ) → ∀ w r
+  → recordedᶜ u (k ⨾ᶜ l) w r
+    ↭ recordedᶜ u k w r ++ meaning u (via (stepOf k) (applyᶜ l empty)) w r
+recorded-⨾-↭ u k l w r =
+  ↭-trans (↭-reflexive (cong (λ a → meaning u a w r) (applyᶜ-⨾ k l empty)))
+          (meaning-applyᶜ-↭ u k (applyᶜ l empty) w r)
+
 recorded-⨾
-  : ∀ u (k : Counted Γ Δ) (l : Counted Δ Θ) → ∀ w r
+  : ∀ u (k : Pipeline Γ Δ) {o : Once k} (l : Pipeline Δ Θ) → ∀ w r
   → recordedᶜ u (k ⨾ᶜ l) w r
     ≡ recordedᶜ u k w r ++ meaning u (via (stepOf k) (applyᶜ l empty)) w r
-recorded-⨾ u k l w r =
+recorded-⨾ u k {o} l w r =
   trans (cong (λ a → meaning u a w r) (applyᶜ-⨾ k l empty))
-        (meaning-applyᶜ u k (applyᶜ l empty) w r)
+        (meaning-applyᶜ u k {o} (applyᶜ l empty) w r)
 
-private
-  -- Nothing, after plain steps, is still nothing.
-  via-none : ∀ u (k : Step Γ Δ) .{_ : Plain k} w r → meaning u (via k empty) w r ≡ []
-  via-none u idˢ w r = meaning-none u w r
-  via-none u (g ◅ k) {q} w r =
-    under (plainly g (proj₁ q)) (via k empty) (λ w′ r′ → via-none u k {proj₂ q} w′ r′) w r
-    where
-      under : ∀ {Γ Δ} {g : Gen Γ Δ} → Plainly g → (a : Analysis Δ)
-            → (∀ w r → meaning u a w r ≡ []) → ∀ w r → meaning u (act g a) w r ≡ []
-      under (isKeep c) a none w r =
-        trans (meaning-keep u c a w r)
-          (trans (cong (λ m → if evalExpr u r c then m else []) (none w r))
-                 (if-eta (evalExpr u r c)))
-      under (isWeigh s v) a none (p , w) r =
-        trans (meaning-weigh u s v a p w r) (none _ r)
-      under (isArr f) a none w r = trans (meaning-arr u f a w r) (none w _)
+recorded-plain : ∀ u (k : Step Γ Δ) → ∀ w r → recordedᶜ u (plain k) w r ≡ []
+recorded-plain u k w r =
+  trans (cong (λ a → meaning u a w r) (applyᶜ-plain k empty))
+    (trans (transport-exact u k empty w r)
+      (trans (add-concatMap (meaning u empty) w (Functor.₁ (𝕄 u) k r))
+        (trans (LP.concatMap-cong (λ (v , x) → meaning-none u (w · v) x) (Functor.₁ (𝕄 u) k r))
+               (concatMap-[] (Functor.₁ (𝕄 u) k r)))))
 
-recorded-plain : ∀ u (k : Step Γ Δ) (p : Plain k) → ∀ w r → recordedᶜ u (plain k {p}) w r ≡ []
-recorded-plain u k p w r =
-  trans (cong (λ a → meaning u a w r) (applyᶜ-plain k p empty)) (via-none u k {p} w r)
+------------------------------------------------------------------------
+-- A conditional scale factor
+------------------------------------------------------------------------
+
+-- The pipeline step, which weighs by a choice and runs the body once, means what
+-- `condSF` means, which runs the body in each arm: the same records in the same
+-- order. It declares the rows of the body once, `condSF` twice.
+meaning-condSF
+  : ∀ u n (c : Expr Γ bool) s (t e : Expr Γ num) (body : Analysis Γ) → ∀ w r
+  → meaning u (runPipeline (applyCondSFAs n c s t e) body) w r
+    ≡ meaning u (condSFAs n c s t e body) w r
+meaning-condSF u n c s t e body (p , w) r =
+  trans (meaning-∥ u (tally n c) (withSF s (ite c t e) body) (p , w) r)
+    (trans (cong (meaning u (tally n c) (p , w) r ++_) arms)
+           (sym (meaning-∥ u (tally n c) _ (p , w) r)))
+  where
+    arm : Expr _ num → List Record
+    arm x = meaning u body (p , w * evalExpr u r x) r
+
+    one : ∀ b → meaning u body (p , w * (if b then evalExpr u r t else evalExpr u r e)) r
+                ≡ (if b then arm t else []) ++ (if not b then arm e else [])
+    one true  = sym (LP.++-identityʳ _)
+    one false = refl
+
+    either : ∀ (d : Expr _ bool) x → meaning u (guard d (withSF s x body)) (p , w) r
+                                    ≡ (if evalExpr u r d then arm x else [])
+    either d x =
+      trans (meaning-keep u d (withSF s x body) (p , w) r)
+            (cong (λ m → if evalExpr u r d then m else []) (meaning-weigh u s x body p w r))
+
+    arms : meaning u (withSF s (ite c t e) body) (p , w) r
+           ≡ meaning u (guard c (withSF s t body) ∥ guard (notB c) (withSF s e body)) (p , w) r
+    arms =
+      trans (meaning-weigh u s (ite c t e) body p w r)
+        (trans (one (evalExpr u r c))
+          (sym (trans (meaning-∥ u (guard c (withSF s t body)) _ (p , w) r)
+                      (cong₂ _++_ (either c t) (either (notB c) e)))))
+
+condSF-≋ : ∀ n (c : Expr Γ bool) s (t e : Expr Γ num) (body : Analysis Γ)
+         → runPipeline (applyCondSFAs n c s t e) body ≋ condSFAs n c s t e body
+condSF-≋ n c s t e body = exact λ (mkCtx r q w u) →
+  trans (embeds (runPipeline (applyCondSFAs n c s t e) body) u [ q ] w r)
+    (trans (cong (concatMap (fills u)) (meaning-condSF u n c s t e body ([ q ] , w) r))
+           (sym (embeds (condSFAs n c s t e body) u [ q ] w r)))

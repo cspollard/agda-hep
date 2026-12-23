@@ -28,7 +28,7 @@ open import Relation.Binary.PropositionalEquality using (_≡_; refl)
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis using (Expr; Analysis; #_; lit; litN; andB; ge; mul; varied)
 open import HEP.DSL.Surface
-  using (buildAnalysis; inChannel; require; applyCondSF; fillHist; _>>_; _>>=_)
+  using (buildAnalysis; inChannel; require; applyCondSF; fillHist; _>>_)
 open import HEP.Backend.Static
   using (StaticReport; analyze; hists; sfSlots; varIds; hasDuplicateSF)
 open import HEP.DSL.Variations using (Universe)
@@ -56,7 +56,7 @@ ptAxis    = axis 30 0 300
 nJetsAxis = axis 10 0 10
 ```
 
-We use the same analysis as `demoAnalysis` in [`HEP.Examples.Toy`](../src/HEP/Examples/Toy.agda) (also run by [`exe/Main.agda`](../exe/Main.agda) and compiled by `make rt-test`):
+The selection is that of `demoAnalysis` in [`HEP.Examples.Toy`](../src/HEP/Examples/Toy.agda) (run by [`exe/Main.agda`](../exe/Main.agda) and compiled by `make rt-test`), written as a pipeline:
 
 - Select events passing the trigger **and** $p_T \ge 25$ inside the `"signal"` channel.
 - Apply a conditional barrel/endcap scale factor in slot `0` (`2` if barrel, `3` if endcap).
@@ -78,7 +78,9 @@ demo = buildAnalysis do
   fillHist "njets" nJetsAxis (# "njets")
 ```
 
-`# "pt"` looks the column up at type-checking time: a misspelled name, or using a `bool` column as a number, does not typecheck. `demo` uses Agda's `do`-notation over `GStep` (from [`HEP.DSL.Surface`](../src/HEP/DSL/Surface.agda)) and builds an ordinary `Analysis`: first-order data that every backend can inspect.
+`# "pt"` looks the column up at type-checking time: a misspelled name, or using a `bool` column as a number, does not typecheck. `demo` uses Agda's `do`-notation (from [`HEP.DSL.Surface`](../src/HEP/DSL/Surface.agda)). The `do` block builds a `Pipeline`, which `buildAnalysis` turns into an ordinary `Analysis`: first-order data that every backend can inspect. A pipeline is data too, so it can be named once and applied to several bodies with `runPipeline`.
+
+`applyCondSF` is one weight that chooses, so what follows it runs once. `demoAnalysis` uses `condSF`, which runs the body once in each arm. The two mean the same (`HEP.Semantics.Step.meaning-condSF`).
 
 ---
 
@@ -86,7 +88,7 @@ demo = buildAnalysis do
 
 Calling `analyze` runs the path-sensitive `Static` algebra over `demo`. It extracts the output tensor schema (`hists`, `varIds`), all touched SF slots (`sfSlots`), and checks for double-counted scale factors (`hasDuplicateSF`).
 
-Because the two branches of `condSF` are mutually exclusive (`Selective` branching), slot `0` is **not** flagged as a duplicate:
+`applyCondSF` weighs once, with a choice, so slot `0` is taken once and is **not** flagged as a duplicate:
 
 ```agda
 report : StaticReport

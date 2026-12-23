@@ -10,7 +10,6 @@ open import Data.Maybe.Base using (Maybe; just; nothing)
 open import Data.Nat.Base using (ℕ; _+_; _*_)
 open import Data.Product using (_×_; _,_)
 open import Data.Sum.Base using (inj₁; inj₂)
-open import Data.Unit.Base using (tt)
 open import Data.Vec.Base using (Vec; []; _∷_; lookup)
 open import Data.Rational.Base using (ℚ)
 open import Relation.Binary.PropositionalEquality using (_≡_; refl)
@@ -306,14 +305,13 @@ muAnalysis =
 _ : evalEvent muAnalysis muEvent ≡ mkFill "x" nothing (axis 10 0 100) (q 25) (q 1) ∷ []
 _ = refl
 
--- Ergonomic `do`-notation pipeline using `GStep`:
+-- Ergonomic `do`-notation pipeline:
 doPipeline : Analysis Toy
 doPipeline = runPipeline
   (do
     inChannel "sr"
     require (trigAndPt 25)
-    applySFStep 0 (litN 2)
-    returnG tt)
+    applySFStep 0 (litN 2))
   basicKinH
 
 _ : hasDuplicateSF (analyze doPipeline) ≡ false

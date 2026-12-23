@@ -178,16 +178,18 @@ Zero covariance is not law 10. Two fills of one event in the **same** bin leave 
 
 ### 2.6 Counted steps
 
-A cutflow records something on the way through, so a counted cut is not a step. It is a pair: what it records, and the step.
+A cutflow records something on the way through, so a counted cut is not a step. It is a pair: what it records, and the step. The same holds of anything else recorded on the way, a histogram say.
 
 ```
 (o , k) ⨾ (p , l)  =  (o ∥ via k p ,  k ⨾ l)
 apply (o , k) a    =  o ∥ via k a
 ```
 
-Counted steps form a category, and `apply` respects composition. Each record is made where the cut stands, with the weight at that point, so both the pass and the fail columns come out right. A plain step is one that records nothing.
+Such pairs form a category, and `apply` respects composition. Each record is made where it stands, with the weight at that point, so both the pass and the fail columns of a cut come out right. A plain step is one that records nothing.
 
 Applying a counted step to `a ∥ b` records once. Distributing it over `∥` records twice, so that law holds only for plain steps.
+
+In the DSL these are the **pipelines** (`Pipeline`, `HEP.DSL.Step`). The syntax is a chain of generators and records, which composes by concatenation; the pair is what it means. Kept as a chain, a cut in front of several records is written once. For a generator that repeats rows, a loop, the equations above hold up to the order of records.
 
 ## 3. The primitives
 
@@ -203,7 +205,7 @@ Applying a counted step to `a ∥ b` records once. Distributing it over `∥` re
 | `where p` | succeed or fail | a cut, a trigger | `whereˢ` |
 | `weigh s w` | a weight, in slot `s` | a scale factor | `weighˢ` |
 | `select k` | §2.3, joint | object definitions, with their scale factors | missing |
-| `⨾` | Kleisli composition | chain, name and reuse steps | `⨾`, on `Step`; `⨾ᶜ`, on `Counted` |
+| `⨾` | Kleisli composition | chain, name and reuse steps | `⨾`, on `Step`; `⨾ᶜ`, on `Pipeline` |
 | **Folds** | | | |
 | `hist`, `tally` | a leaf | histograms, cutflow rows | `hist1D`, `tally` |
 | `∅`, `∥`, `channel` | parallel folds, keys | many outputs in one pass | as named |
@@ -211,7 +213,7 @@ Applying a counted step to `a ∥ b` records once. Distributing it over `∥` re
 | `via k` | precomposition | apply a step to an analysis | `via`, the action on the free presheaf |
 | `map g` | postcomposition | ratios, efficiencies | missing for analyses |
 | **Counted** | | | |
-| `cut p` | `(tally p , where p)` | a cut with a cutflow row | `cut`, a `Counted` step, applied by `applyᶜ` |
+| `cut p` | `(tally p , where p)` | a cut with a cutflow row | `cut`, a `Pipeline`, applied by `applyᶜ`; `require` in `do`-notation |
 
 `varied` writes an element of `V → X`. For folds that treat each variation alone, everything above holds at each one separately.
 
@@ -265,25 +267,26 @@ Rewrites and compilation may use these. `=` means equality of effects in `N`: fo
 | **The bridge**, below: plain steps as arrows of `Sim` | `HEP.Semantics.Bridge` |
 | Analyses up to the monoid laws are the free presheaf of commutative monoids on their leaves; the specification of fills, cutflows and histogram bins is made of images of its interpretation `meaning`, and the evaluators and the core agree with it ([`Meaning.md`](Meaning.md)) | `HEP.Category.FreePresheaf`, `HEP.Semantics.Meaning`, `HEP.Semantics.Specification` and `HEP.Semantics.Meaning.*` |
 
-**The laws of §4 for the DSL.** `Step` is the chains of generators (`HEP.DSL.Generators`). A *plain* step is a chain of `keep`, `weigh` and `arr`; `Counted` has these and `countᶜ`. `guard`, `withSF` and `when` are steps applied to an analysis, by `refl` (`guard-via`, `withSF-via`, `when-apply`).
+**The laws of §4 for the DSL.** `Step` is the chains of generators (`HEP.DSL.Generators`). A *plain* step is a chain of `keep`, `weigh` and `arr`; a `Pipeline` is a chain of any generators and records (`genᶜ`, `recordᶜ`; `countᶜ` records a `tally`). `guard`, `withSF` and `when` are steps applied to an analysis, by `refl` (`guard-via`, `withSF-via`, `when-apply`).
 
 | Law | Claim | Name |
 |---|---|---|
-| 1 | `⨾` and `⨾ᶜ` are associative with identities; `via` and `applyᶜ` respect them; a step is a counted step (`plain`). Equalities of syntax | `⨾-assoc`, `via-⨾`, `via-id`, `⨾ᶜ-assoc`, `applyᶜ-⨾`, `applyᶜ-id`, `plain-⨾`, `applyᶜ-plain` |
+| 1 | `⨾` and `⨾ᶜ` are associative with identities; `via` and `applyᶜ` respect them; a step is a pipeline that records nothing (`plain`). Equalities of syntax | `⨾-assoc`, `via-⨾`, `via-id`, `⨾ᶜ-assoc`, `applyᶜ-⨾`, `applyᶜ-id`, `plain-⨾`, `applyᶜ-plain` |
 | 2 | `via k` preserves equivalence, `∅` and `∥`, for fills | `via-cong`, `via-empty`, `via-∥` |
 | 2 | The same for cutflows: the same rows in the same order in every universe (`≋ᶠ`, `HEP.Semantics.Cutflow`), for plain steps. `via-cong-rows` needs only equal counts | `via-congᶠ`, `via-emptyᶠ`, `via-∥ᶠ`, `cutSites-via`; `via-cong-rows` |
 | 3 | Any two steps `Γ → Γ` of cuts and weights commute, for fills and for the cutflow rows of what follows. An arrow passes a cut or a weight that reads the same after it | `via-comm`, `via-commᶠ`; `arr-where`, `arr-weigh` |
 | 4 | Two cuts are one cut on `andB`; two weights are their product, in any one slot. For the same | `where-where`, `weigh-weigh`, `where-whereᶠ`, `weigh-weighᶠ` |
 | 5 | `via k a ∥ via k b` is `via k (a ∥ b)`, fills and cutflows | `via-fuse`, `via-fuseᶠ` |
 
-`∥` is commutative for cutflows only up to the order of the rows (`∥-comm-rows`, item 11). The cutflow laws are for plain steps, which record nothing. Laws 2 and 5 are false of counted steps: applied to `a ∥ b`, a count records once, and distributed it records twice (`test/StepTests.agda`). Reordering counted steps changes their rows.
+`∥` is commutative for cutflows only up to the order of the rows (`∥-comm-rows`, item 11). The cutflow laws are for plain steps, which record nothing. Laws 2 and 5 are false of pipelines: applied to `a ∥ b`, a count records once, and distributed it records twice (`test/StepTests.agda`). Reordering counted cuts changes their rows.
 
 **The bridge.** What an analysis means is `meaning` and nothing else. What remains of the translation into §2 is that the steps of the DSL are arrows of `Kl(P)` for simulation (`Sim`), and agree with `𝕄`.
 
 | Claim | Name |
 |---|---|
 | The rows of `𝕄 u k` are the row of the arrow of the plain step `k`, with its weight, if the event passes | `𝕄-sim` |
-| A counted step of the DSL means a pair (§2.6): `applyᶜ k a` records what `k` records and then what `a` records after the step of `k`; `⨾ᶜ` is composition, `countᶜ` only records, and a plain step records nothing | `meaning-applyᶜ`, `recorded-⨾`, `recorded-count`, `recorded-plain` (`HEP.Semantics.Step`) |
+| A pipeline means a pair (§2.6): `applyᶜ k a` records what `k` records and what `a` records after the step of `k`; `⨾ᶜ` composes the pairs, a record only records, and a step records nothing. Up to order for any pipeline, and in that order if no generator repeats a row (`Once`) | `meaning-applyᶜ-↭`, `meaning-applyᶜ`, `recorded-⨾-↭`, `recorded-⨾`, `recorded-record`, `recorded-plain` (`HEP.Semantics.Step`) |
+| The conditional scale factor of `HEP.DSL.Surface`, one weight `ite c t e` after a count of `c`, means what `condSF` means | `meaning-condSF`, `condSF-≋` |
 | `Σw²` in the core is per fill, and equals `Σy²` per event if each event fills the bin at most once | `sumw2-perFill`, `variance-one-fill` (`HEP.Semantics.Yields`) |
 
 **The specification of a bin**, `binState` (`HEP.Core.Program`), ends each event and then adds.
@@ -427,7 +430,7 @@ So an arrow is one **generator** of `Step`, `arr f`, beside `keep` and `weigh`. 
 
 A **renaming** `ρ` from `Δ` to `Γ` gives a reference into `Γ` for each column of `Δ`, scalar or collection. It acts on expressions and analyses by replacing references, including inside `fold` and `each`, and copies nothing. It needs no new constructor.
 
-`Ren Γ Δ` (`HEP.DSL.Rename`) is the renaming from `Δ` into `Γ`, a list of references; `rename`, `renames` and `renameᵃ` are the action, and `renameᵖ` (`HEP.Core.Rename`) the action on core programs. `innerʳ` and `underʳ` take it into fold items and `each` bodies. `byName` matches columns by name, and `byNameWith` takes pairs `(name in Δ , name in Γ)` for the columns named differently; a missing column, a type mismatch or a pair that names no column of `Δ` is a type error. There is no action on `Step` or `Counted`: rename the analysis after the step.
+`Ren Γ Δ` (`HEP.DSL.Rename`) is the renaming from `Δ` into `Γ`, a list of references; `rename`, `renames` and `renameᵃ` are the action, and `renameᵖ` (`HEP.Core.Rename`) the action on core programs. `innerʳ` and `underʳ` take it into fold items and `each` bodies. `byName` matches columns by name, and `byNameWith` takes pairs `(name in Δ , name in Γ)` for the columns named differently; a missing column, a type mismatch or a pair that names no column of `Δ` is a type error. There is no action on `Step` or `Pipeline`: rename the analysis after the step.
 
 A **binding** is a generator of steps (`bindᵍ`), written `bind` in front of an analysis. In the core it is the constructor `define`:
 

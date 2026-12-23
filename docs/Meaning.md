@@ -77,7 +77,7 @@ A cutflow row is named when the analysis is written: `tally` takes a name, as `h
 | `HEP.Semantics.Weighted` | the monad `weighted` of weighted lists |
 | `HEP.DSL.Generators` | `Gen`, `Leaf`, `Gens`, and the syntactic facts about each |
 | `HEP.Semantics.Constructs` | the facts about each generator and leaf that are proofs |
-| `HEP.DSL.Analysis`, `HEP.DSL.Step` | `Analysis` as `FreeAnalyses.Term`; `Step` as the chains, `via` as the action |
+| `HEP.DSL.Analysis`, `HEP.DSL.Step` | `Analysis` as `FreeAnalyses.Term`; `Step` as the chains, `via` as the action; `Pipeline`, a chain that also records on the way |
 | `HEP.Semantics.Generators` | `𝕂`, `gen`, `𝕄` |
 | `HEP.Semantics.Observe` | `𝕆`, and `post` for a homomorphism |
 | `HEP.Semantics.Meaning` | `Record`, `Bag`, `meaning`; `transport`; one equation per generator; `Image`, `reducing` |
@@ -101,7 +101,8 @@ A cutflow row is named when the analysis is written: `tally` takes a name, as `h
 | A histogram bin of the core is a homomorphism of each event's bag, ended, then added over events: the specification's | `binState-meaning`, `binState-content` |
 | Row `j` of the core's cutflow is the specification's row (distinct keys) | `cutState-content` |
 | A finalized kernel buffer holds the specification's bins and rows, for an analysis that compiles | `kernel-bin-spec`, `kernel-cut-spec` |
-| A counted step records `recordedᶜ`, followed by the analysis transported along its step `stepOf k` | `meaning-applyᶜ`, `recorded-⨾`, `recorded-count`, `recorded-plain` |
+| A pipeline means a pair: what it records (`recordedᶜ`), and the analysis after it transported along its step `stepOf k`. Up to order for any pipeline; records first if no generator of it repeats a row (`Once`) | `meaning-applyᶜ-↭`, `meaning-applyᶜ`; `recorded-⨾-↭`, `recorded-⨾`, `recorded-record`, `recorded-plain` |
+| The conditional scale factor of a pipeline means what `condSF` means, record for record | `meaning-condSF`, `condSF-≋` |
 | A plain step, composed as arrows of `Sim`, is the map `𝕄` gives | `𝕄-sim` (`HEP.Semantics.Bridge`) |
 | Under a variation that reaches nothing, the specification is nominal | `meaning-unmentioned`, `binContent-unreached`, `rowContent-unselected` |
 | The same under a variation that `variations` does not list, so no universe is missing | `meaning-unlisted`, `binContent-unlisted`, `rowContent-unlisted` |
@@ -145,7 +146,7 @@ What is worth taking from `agda-reals` now is the method: say what a thing is by
 | **M2b. Steps are the free category** (done) | `Step` is the category's chains, `via` is the action, and an arrow is one generator. `bind` with a renaming appears only when elaborating to the core. `embed` goes | transport along an arrow is naturality, with no induction on analyses |
 | **M2c. Laws once** (done, with the exceptions of §3) | Transport, renaming and `via` from naturality. Fusing and commuting cuts and weights, from `𝕂`. The old theorems become corollaries, or go | no law of steps has more than one proof by induction on syntax |
 | **M3. The definition** (done) | `meaning` is the specification. The bridge shrinks to the general effect `N` | [`Semantics.md`](Semantics.md) and `CLAUDE.md` name one definition; `rt-test` compares kernels with it |
-| **M4. Cheap constructs** (in part) | What differs between generators is said once for each, and everything else is uniform in them (done). `varsᵍ` proved complete (done); `GStep` becomes `Step`; the folds that are left become `interpret` where they are one (left) | a new step needs only the clauses listed below, and none of them can be wrong unnoticed, except `slotsᵍ` (below) |
+| **M4. Cheap constructs** (in part) | What differs between generators is said once for each, and everything else is uniform in them (done). `varsᵍ` proved complete (done); `do`-notation pipelines are syntax with a composition and laws (done); the folds that are left become `interpret` where they are one (left) | a new step needs only the clauses listed below, and none of them can be wrong unnoticed, except `slotsᵍ` (below) |
 
 **M3 as built.**
 
@@ -163,10 +164,9 @@ What is worth taking from `agda-reals` now is the method: say what a thing is by
 - `varsᵍ` and `varsˡ` are complete: a variation that is not listed is not used (`usesᵍ-unlisted`, `selectsˡ-unlisted`, `observesˡ-unlisted`, on `uses-unlisted` for expressions). So under a variation that `variations a` does not list, the specification is nominal (`meaning-unlisted`, `binContent-unlisted`, `rowContent-unlisted`): no universe left out of `universes` would have given anything different.
 - What is left of the folds is `AnalysisAlg`, with four fields. `HEP.Semantics.Core` still has inductions of its own where its theorems do not assume distinct keys.
 
-**What is left of M4**, in order:
+**Pipelines (M4, built).** `GStep`, which chained functions `Analysis → Analysis`, is gone. A `do` block of `HEP.DSL.Surface` builds a `Pipeline` (`HEP.DSL.Step`): a chain of generators and records, where a record is an analysis put beside what follows (a cutflow row for `require`, a histogram for `fillHist`). It composes associatively, applies to any body, may change the schema (`letStep`, `alongStep`), and means the pair of §2.6 of [`Categories.md`](Categories.md). It is not normalised to that pair, which would copy the cuts in front of every record.
 
-1. `GStep` (`HEP.DSL.Surface`) still chains functions `Analysis → Analysis`, and should become `Step`.
-2. The folds that are left have not been made `interpret` in a presheaf.
+**What is left of M4:** the folds that are left have not been made `interpret` in a presheaf.
 
 ### Adding a generator
 

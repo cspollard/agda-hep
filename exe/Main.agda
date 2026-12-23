@@ -11,7 +11,7 @@ open import Data.Maybe.Base using (nothing)
 open import Data.String.Base using (String; _++_; unlines)
 open import Data.Sum.Base using (_⊎_; inj₁; inj₂)
 
-open import HEP hiding (_>>=_; _>>_)
+open import HEP hiding (_>>_)
 open import HEP.Backend.Check using (Problem; showProblem)
 open import HEP.MLIR.Compile using (compile; needScratch)
 

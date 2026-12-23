@@ -11,7 +11,7 @@
 --     `Sim`, which `𝕂` does not keep.
 --
 -- What an analysis gives is not defined here. It is `meaning`
--- (`HEP.Semantics.Meaning`); what a counted step records is
+-- (`HEP.Semantics.Meaning`); what a pipeline records is
 -- `HEP.Semantics.Step.meaning-applyᶜ`.
 module HEP.Semantics.Bridge where
 

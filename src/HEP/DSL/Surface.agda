@@ -7,21 +7,25 @@
 --   * Applicative / monoidal fan-out: `channelsWithLabels` (schema-specific
 --     bundles such as `ptH` live with their schema, see `HEP.Examples.Toy`)
 --   * Selective control flow: `cut`, `whenS`, `condSF`
---   * `GStep`: a writer-style `do`-notation wrapper. It builds an
---     `Analysis → Analysis` function and carries NO static grading; variation
---     and SF usage are checked afterwards by `HEP.Backend.Static.analyze`.
+--   * Pipelines in `do`-notation. A `do` block builds a `Pipeline`
+--     (`HEP.DSL.Step`): syntax, with a composition and its laws, applied to a
+--     body with `runPipeline`. It carries NO static grading; variation and SF
+--     usage are checked afterwards by `HEP.Backend.Static.analyze`.
 module HEP.DSL.Surface where
 
 open import Data.List.Base using (List; []; _∷_)
 open import Data.Nat.Base using (ℕ)
 open import Data.Product using (_×_; _,_)
 open import Data.String.Base using (String)
-open import Data.Unit.Base using (⊤; tt)
 
-open import HEP.DSL.Types using (Schema; num; bool; Axis)
+open import HEP.DSL.Types using (Schema; BTy; num; bool; _∶_; Axis)
 open import HEP.DSL.Analysis
-  using (Expr; Analysis; empty; _∥_; channel; when; whenAs; withSF; hist1D;
-         channelWithCut; condSF; condSFAs)
+  using (Expr; Analysis; empty; _∥_; ite; when; whenAs; hist1D; channelWithCut)
+open import HEP.DSL.Arrow using (_⇒_)
+open import HEP.DSL.Generators using (withinᵍ)
+open import HEP.DSL.Show using (showExpr)
+import HEP.DSL.Step as S
+open S public using (Pipeline)
 
 ------------------------------------------------------------------------
 -- Channel & cut combinators (Selective, statically inspectable)
@@ -43,69 +47,64 @@ channelsWithLabels ((label , pred) ∷ xs) body =
   channelWithCut label pred body ∥ channelsWithLabels xs body
 
 ------------------------------------------------------------------------
--- Per-event pipeline wrapper (supports clean Agda `do`-notation!)
+-- Pipelines (Agda `do`-notation)
 ------------------------------------------------------------------------
-
--- An analysis step: an `Analysis` transformer plus a returned value.
--- (Ungraded: nothing about variations or SF slots appears in the type.)
--- Binding composes steps sequentially (inside the same fused event pass).
-record GStep (Γ : Schema) (A : Set) : Set where
-  constructor mkStep
-  field
-    wrap  : Analysis Γ → Analysis Γ
-    value : A
-
-open GStep public
-
-infixl 1 _>>=_ _>>_
 
 private
   variable
-    Γ : Schema
-    A B : Set
+    Γ Δ Θ : Schema
+    τ     : BTy
 
-returnG : A → GStep Γ A
-returnG a = mkStep (λ body → body) a
+-- One step, then the next (inside the same fused event pass).
+infixr 1 _>>_
 
-_>>=_ : GStep Γ A → (A → GStep Γ B) → GStep Γ B
-(mkStep w₁ a) >>= f =
-  let mkStep w₂ b = f a
-  in mkStep (λ body → w₁ (w₂ body)) b
+_>>_ : Pipeline Γ Δ → Pipeline Δ Θ → Pipeline Γ Θ
+_>>_ = S._⨾ᶜ_
 
-_>>_ : GStep Γ A → GStep Γ B → GStep Γ B
-m >> n = m >>= λ _ → n
+-- A cut, counted in the cutflow.
+require : Expr Γ bool → Pipeline Γ Γ
+require = S.cut
 
--- Lift DSL guards, SFs, variations, and channels into `GStep` for `do`-notation:
-require : Expr Γ bool → GStep Γ ⊤
-require pred = mkStep (when pred) tt
+requireAs : String → Expr Γ bool → Pipeline Γ Γ
+requireAs = S.cutAs
 
-requireAs : String → Expr Γ bool → GStep Γ ⊤
-requireAs name pred = mkStep (whenAs name pred) tt
+-- A scale factor, in a slot.
+applySFStep : ℕ → Expr Γ num → Pipeline Γ Γ
+applySFStep slotId wExpr = S.weighᶜ slotId wExpr S.idᶜ
 
-applySFStep : ℕ → Expr Γ num → GStep Γ ⊤
-applySFStep slotId wExpr = mkStep (withSF slotId wExpr) tt
+inChannel : String → Pipeline Γ Γ
+inChannel label = S.genᶜ (withinᵍ label) S.idᶜ
 
-inChannel : String → GStep Γ ⊤
-inChannel label = mkStep (channel label) tt
-
-applyCondSF : Expr Γ bool → ℕ → Expr Γ num → Expr Γ num → GStep Γ ⊤
-applyCondSF cond slotId thenSF elseSF = mkStep (condSF cond slotId thenSF elseSF) tt
-
-applyCondSFAs : String → Expr Γ bool → ℕ → Expr Γ num → Expr Γ num → GStep Γ ⊤
+-- A conditional scale factor: one row in the cutflow for the condition, and one
+-- weight that chooses. What follows runs once, not once in each arm as in
+-- `condSF` (`HEP.Semantics.Step.meaning-condSF`).
+applyCondSFAs : String → Expr Γ bool → ℕ → Expr Γ num → Expr Γ num → Pipeline Γ Γ
 applyCondSFAs name cond slotId thenSF elseSF =
-  mkStep (condSFAs name cond slotId thenSF elseSF) tt
+  S.countᶜ name cond (S.weighᶜ slotId (ite cond thenSF elseSF) S.idᶜ)
+
+applyCondSF : Expr Γ bool → ℕ → Expr Γ num → Expr Γ num → Pipeline Γ Γ
+applyCondSF cond = applyCondSFAs (showExpr cond) cond
+
+-- One more scalar column for the steps that follow, under a name that may hide
+-- an old one.
+letStep : (name : String) → Expr Γ τ → Pipeline Γ (name ∶ τ ∷ Γ)
+letStep name e = S.plain (S.letˢ name e)
+
+-- What follows reads the columns that the arrow makes.
+alongStep : Γ ⇒ Δ → Pipeline Γ Δ
+alongStep f = S.arrᶜ f S.idᶜ
 
 -- Emit a histogram fill alongside the rest of the pipeline (single fused pass).
-fillHist : String → Axis → Expr Γ num → GStep Γ ⊤
-fillHist name x obs = mkStep (λ rest → hist1D name x obs ∥ rest) tt
+fillHist : String → Axis → Expr Γ num → Pipeline Γ Γ
+fillHist name x obs = S.recordᶜ (hist1D name x obs) S.idᶜ
 
 -- Run a sub-pipeline without leaking its cuts/SFs to following steps.
-scoped : GStep Γ A → GStep Γ ⊤
-scoped (mkStep w _) = mkStep (λ rest → w empty ∥ rest) tt
+scoped : Pipeline Γ Δ → Pipeline Γ Γ
+scoped p = S.recordᶜ (S.applyᶜ p empty) S.idᶜ
 
--- Finalize a `GStep` pipeline around a leaf histogram bundle, or with `empty`.
-runPipeline : GStep Γ A → Analysis Γ → Analysis Γ
-runPipeline (mkStep w _) body = w body
+-- The analysis after a pipeline: around a body, or with `empty`.
+runPipeline : Pipeline Γ Δ → Analysis Δ → Analysis Γ
+runPipeline = S.applyᶜ
 
-buildAnalysis : GStep Γ A → Analysis Γ
-buildAnalysis (mkStep w _) = w empty
+buildAnalysis : Pipeline Γ Δ → Analysis Γ
+buildAnalysis p = S.applyᶜ p empty

@@ -103,11 +103,11 @@ opaque
   _ = refl
 
 ------------------------------------------------------------------------
--- Counted steps
+-- Pipelines
 ------------------------------------------------------------------------
 
 private
-  step : Counted Toy Toy
+  step : Pipeline Toy Toy
   step = cut (# "pass_trig") ⨾ᶜ plain (weighˢ 0 (litN 2)) ⨾ᶜ cut (ge (# "pt") (litN 25))
 
   after : Analysis Toy
