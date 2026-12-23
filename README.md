@@ -79,6 +79,7 @@ agda --library-file=libraries -i src -i test -i exe test/Tests.agda
 - [Categorical design: the full reference](docs/Categories.md)
 - [Semantics & Equational Theory](docs/Semantics.md)
 - [One meaning: the plan](docs/Meaning.md)
+- [Collections as values: the design](docs/Collections.md)
 - [Backends: Static, Eval, Cutflow & MLIR](docs/backends.md)
 - [Tensor lowering: state and follow-ups](docs/TensorPlan.md)
 - [Domain Physics: Kinematics & IRC Safety](docs/physics.md)
