@@ -17,7 +17,9 @@
 module HEP.Semantics.PerEvent where
 
 open import Data.Bool.Base using (Bool; true; false; _∧_; _∨_; not; if_then_else_)
-open import Data.List.Base using (List; []; _∷_; _++_; map; concat; filterᵇ; length; null; deduplicateᵇ)
+open import Data.Bool.ListAction using (any)
+open import Data.List.Base
+  using (List; []; _∷_; [_]; _++_; map; concat; concatMap; foldl; filterᵇ; length; null; deduplicateᵇ)
 open import Data.List.Membership.Propositional using (_∈_)
 open import Data.List.Membership.Propositional.Properties using (∈-++⁺ˡ; ∈-++⁺ʳ)
 open import Data.List.Properties using (map-++; ++-identityʳ; filter-++; length-++)
@@ -29,7 +31,8 @@ open import Data.List.Relation.Unary.Any using (here; there)
 open import Data.Nat.Base using (ℕ; zero; suc; _+_; _≤_; z≤n; s≤s; _≡ᵇ_)
 import Data.Nat.Properties as ℕP
 open import Data.Maybe.Base using (just; nothing)
-open import Data.Product.Base using (_,_)
+open import Data.Product.Base using (_×_; _,_; proj₁; proj₂)
+open import Data.Sum.Base using (inj₁; inj₂)
 open import Data.Rational.Base using (ℚ; 0ℚ; _*_) renaming (_+_ to _+ℚ_)
 import Data.Rational.Properties as ℚP
 open import Data.String.Base using (String)
@@ -38,14 +41,22 @@ open import Algebra.Bundles using (CommutativeMonoid)
 import Algebra.Properties.CommutativeSemigroup as CSemigroup
 open import Data.Empty using (⊥; ⊥-elim)
 open import Relation.Binary.PropositionalEquality
-  using (_≡_; refl; sym; trans; cong; cong₂; subst)
+  using (_≡_; refl; sym; trans; cong; cong₂; subst; subst₂)
 open import Relation.Nullary.Decidable.Core using (T?; Dec; yes; no; does)
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.DSL.Arrow using (_⇒_)
 open import HEP.DSL.Variations using (Universe)
-open import HEP.DSL.Dependence using (reaches; sameHist; fills)
+open import HEP.DSL.Dependence using (reaches; sameHist; fills; pathsˡ)
+open import HEP.DSL.Generators
+  using (Gen; Kind; filters; maps; repeats; kindᵍ; pathᵍ; belowᵍ)
+open import HEP.Semantics.Constructs
+  using (gen-kind; gen-path; GivesKind; holds; payload-hists; fillNames)
+open import HEP.Semantics.Generators using (gen)
+open import HEP.Semantics.Output using (fillᵖ; tickᵖ; payloadˡ; place)
+import HEP.Semantics.Output as Out
+open import HEP.Semantics.Weighted using (W)
 open import HEP.DSL.Equality using (_≟ᴱ_)
 open import HEP.Category.Fold using (BinMoments; mkMoments; sumw; sumw2; sumwx)
 open import HEP.Backend.Eval
@@ -59,6 +70,8 @@ open import HEP.Semantics.Yields
 open import HEP.Core.Reducer
 open import HEP.Core.Program
 open import HEP.Core.Elaborate using (elaborate)
+
+open FreeAnalyses using (leaf; act)
 
 private
   variable
@@ -119,18 +132,18 @@ reweight : ℚ → Event Γ → Event Γ
 reweight v e = mkEvent (v * weight e) (row e)
 
 private
-  act : ℚ → BinMoments ℚ → BinMoments ℚ
-  act = Reducer.act momentsR
+  scaleBy : ℚ → BinMoments ℚ → BinMoments ℚ
+  scaleBy = Reducer.act momentsR
 
   pick-scale : ∀ h b v e
-             → pickHist h b (scaleEmission v e) ≡ act v (pickHist h b e)
+             → pickHist h b (scaleEmission v e) ≡ scaleBy v (pickHist h b e)
   pick-scale h b v (emission counts _ _ _) = sym (Reducer.act-ε momentsR v)
   pick-scale h b v (emission moments (h′ , _) i x) with sameHist h′ h ∧ (i ≡ᵇ b)
   ... | true  = refl
   ... | false = sym (Reducer.act-ε momentsR v)
 
   hist-scale : ∀ h b v es
-             → histState h b (map (scaleEmission v) es) ≡ act v (histState h b es)
+             → histState h b (map (scaleEmission v) es) ≡ scaleBy v (histState h b es)
   hist-scale h b v []       = sym (Reducer.act-ε momentsR v)
   hist-scale h b v (e ∷ es) =
     trans (cong₂ _∙_ (pick-scale h b v e) (hist-scale h b v es))
@@ -140,7 +153,7 @@ private
     (CommutativeMonoid.commutativeSemigroup ℚP.*-1-commutativeMonoid)
     using (interchange)
 
-  end-scale : ∀ v y → endBin (act v y) ≡ act v (endBin y)
+  end-scale : ∀ v y → endBin (scaleBy v y) ≡ scaleBy v (endBin y)
   end-scale v y = cong₃ refl (interchange v (sumw y) v (sumw y)) refl
 
 -- Every event weight times `v`: `Σy` and `Σwx` times `v`, `Σy²` times `v²`.
@@ -218,10 +231,6 @@ binState-sumw2 a u h b (e ∷ es) =
 
 private
   -- The leaves whose cuts an event passes.
-  holds : Universe → Row Γ → List (Expr Γ bool) → Bool
-  holds u r []       = true
-  holds u r (c ∷ cs) = evalExpr u r c ∧ holds u r cs
-
   passing : Universe → Row Γ → List (List (Expr Γ bool)) → ℕ
   passing u r []         = 0
   passing u r (cs ∷ css) = (if holds u r cs then 1 else 0) + passing u r css
@@ -233,12 +242,18 @@ private
     trans (cong ((if holds u r x then 1 else 0) +_) (passing-++ u r xs ys))
           (sym (ℕP.+-assoc (if holds u r x then 1 else 0) _ _))
 
-  passing-under : ∀ u (r : Row Γ) c → evalExpr u r c ≡ true
-                → ∀ css → passing u r (map (c ∷_) css) ≡ passing u r css
-  passing-under u r c q []         = refl
-  passing-under u r c q (cs ∷ css) =
-    cong₂ _+_ (cong (λ x → if x ∧ holds u r cs then 1 else 0) q)
-              (passing-under u r c q css)
+  holds-++ : ∀ u (r : Row Γ) cs ds → holds u r cs ≡ true
+           → holds u r (cs ++ ds) ≡ holds u r ds
+  holds-++ u r []       ds _ = refl
+  holds-++ u r (c ∷ cs) ds q with evalExpr u r c
+  ... | true = holds-++ u r cs ds q
+
+  passing-under : ∀ u (r : Row Γ) cs → holds u r cs ≡ true
+                → ∀ css → passing u r (map (cs ++_) css) ≡ passing u r css
+  passing-under u r cs q []         = refl
+  passing-under u r cs q (ds ∷ css) =
+    cong₂ _+_ (cong (λ x → if x then 1 else 0) (holds-++ u r cs ds q))
+              (passing-under u r cs q css)
 
   not-both : ∀ x → x ≡ true → not x ≡ true → ⊥
   not-both true  _ ()
@@ -306,6 +321,93 @@ private
   fits u r r′ []         le _  = le
   fits u r r′ (cs ∷ css) le pw = ℕP.≤-trans le (pairwise-once u r′ (cs ∷ css) pw)
 
+  -- A leaf fills `h` once for each of its names that is `h`.
+  leaf-count
+    : ∀ h p w u m
+    → length (fillsAt h (concatMap (Out.fills u) (map (place [ p ] w) m)))
+      ≡ length (filterᵇ (λ q → sameHist q h) (map (joinPath p) (fillNames m)))
+  leaf-count h p w u []                = refl
+  leaf-count h p w u (tickᵖ _ _ ∷ m)   = leaf-count h p w u m
+  leaf-count h p w u (fillᵖ n _ _ ∷ m) with sameHist (joinPath p n) h
+  ... | true  = cong suc (leaf-count h p w u m)
+  ... | false = leaf-count h p w u m
+
+  passing-bare : ∀ u (r : Row Γ) (ys : List String)
+               → passing u r (map (λ _ → []) ys) ≡ length ys
+  passing-bare u r []       = refl
+  passing-bare u r (_ ∷ ys) = cong suc (passing-bare u r ys)
+
+  -- The bound under a generator, for each kind of generator.
+  Bounded : ∀ {Δ} → String → Analysis Δ → Set
+  Bounded h a = ∀ ctx → loops h (ctxPath ctx) a ≡ false
+              → length (fillsAt h (⟦ a ⟧ ctx))
+                ≤ passing (ctxVar ctx) (ctxRow ctx) (leaves h (ctxPath ctx) a)
+
+  act-≤
+    : ∀ {Δ} h (g : Gen Γ Δ) (a : Analysis Δ) ctx → Bounded h a
+    → (k : Kind Γ Δ)
+    → GivesKind (ctxVar ctx) (ctxRow ctx) k (gen (ctxVar ctx) g (ctxRow ctx))
+    → All (λ y → proj₁ (proj₁ y) ≡ pathᵍ g) (gen (ctxVar ctx) g (ctxRow ctx))
+    → let p′ = belowᵍ (ctxPath ctx) g
+      in loopsᵏ k (loops h p′ a) (fills h p′ a) (leaves h p′ a) ≡ false
+    → length (fillsAt h (⟦ act g a ⟧ ctx))
+      ≤ passing (ctxVar ctx) (ctxRow ctx) (leavesᵏ k (leaves h p′ a))
+  act-≤ h g a ctx ih (filters cs) (inj₁ none) _ _ =
+    subst (λ m → length (fillsAt h (concatMap (λ y → ⟦ a ⟧ (rowCtx ctx y)) m))
+                 ≤ passing (ctxVar ctx) (ctxRow ctx)
+                     (map (cs ++_) (leaves h (belowᵍ (ctxPath ctx) g) a)))
+          (sym none) z≤n
+  act-≤ h g a ctx ih (filters cs) (inj₂ (kept , (q , w) , one)) paths once =
+    subst (λ m → length (fillsAt h (concatMap (λ y → ⟦ a ⟧ (rowCtx ctx y)) m))
+                 ≤ passing u r (map (cs ++_) (leaves h p′ a)))
+          (sym one)
+          (subst₂ _≤_ (sym (cong (λ l → length (fillsAt h l)) (++-identityʳ (⟦ a ⟧ there′))))
+                      (sym (passing-under u r cs kept (leaves h p′ a)))
+                      at-p′)
+    where
+      u  = ctxVar ctx
+      r  = ctxRow ctx
+      p′ = belowᵍ (ctxPath ctx) g
+
+      path : q ≡ pathᵍ g
+      path = All.head (subst (All (λ y → proj₁ (proj₁ y) ≡ pathᵍ g)) one paths)
+
+      there′ = rowCtx ctx ((q , w) , r)
+
+      same : ctxPath there′ ≡ p′
+      same = cong (foldl joinPath (ctxPath ctx)) path
+
+      at-p′ : length (fillsAt h (⟦ a ⟧ there′)) ≤ passing u r (leaves h p′ a)
+      at-p′ = subst (λ s → length (fillsAt h (⟦ a ⟧ there′)) ≤ passing u r (leaves h s a)) same
+                    (ih there′ (trans (cong (λ s → loops h s a) same) once))
+  act-≤ h g a ctx ih maps short paths once =
+    go (gen (ctxVar ctx) g (ctxRow ctx)) short paths
+    where
+      u  = ctxVar ctx
+      r  = ctxRow ctx
+      p′ = belowᵍ (ctxPath ctx) g
+
+      go : ∀ m → length m ≤ 1 → All (λ y → proj₁ (proj₁ y) ≡ pathᵍ g) m
+         → length (fillsAt h (concatMap (λ y → ⟦ a ⟧ (rowCtx ctx y)) m))
+           ≤ passing u r (if null (leaves h p′ a) then [] else [] ∷ [])
+      go []                  _        _          = z≤n
+      go (((q , w) , x) ∷ []) _       (path ∷ _) =
+        subst (λ n → n ≤ passing u r (if null (leaves h p′ a) then [] else [] ∷ []))
+              (sym (cong (λ l → length (fillsAt h l)) (++-identityʳ (⟦ a ⟧ there′))))
+              (fits u r x (leaves h p′ a)
+                 (subst (λ s → length (fillsAt h (⟦ a ⟧ there′)) ≤ passing u x (leaves h s a)) same
+                        (ih there′ (trans (cong (λ s → loops h s a) same)
+                                          (∨-false (loops h p′ a) once))))
+                 (not-false (pairwise (leaves h p′ a)) (∨-falseʳ (loops h p′ a) once)))
+        where
+          there′ = rowCtx ctx ((q , w) , x)
+
+          same : ctxPath there′ ≡ p′
+          same = cong (foldl joinPath (ctxPath ctx)) path
+      go (_ ∷ _ ∷ _)         (s≤s ()) _
+  act-≤ h g a ctx ih repeats _ _ unfill =
+    subst (λ l → length l ≤ 0) (sym (unfilled h (act g a) ctx unfill)) z≤n
+
   -- Outside loops, an event fills `h` no more often than it passes leaves of `h`.
   fills-≤-leaves
     : ∀ h (a : Analysis Γ) ctx → loops h (ctxPath ctx) a ≡ false
@@ -325,38 +427,19 @@ private
       u = ctxVar ctx
       r = ctxRow ctx
       p = ctxPath ctx
-  fills-≤-leaves h (channel s a) ctx q = fills-≤-leaves h a _ q
-  fills-≤-leaves h (guard c a) ctx q with evalIn ctx c in eq
-  ... | true  =
-    subst (length (fillsAt h (⟦ a ⟧ ctx)) ≤_)
-          (sym (passing-under (ctxVar ctx) (ctxRow ctx) c eq (leaves h (ctxPath ctx) a)))
-          (fills-≤-leaves h a ctx q)
-  ... | false = z≤n
-  fills-≤-leaves h (tally n c) ctx _ = z≤n
-  fills-≤-leaves h (withSF k w a) ctx q = fills-≤-leaves h a _ q
-  fills-≤-leaves h (bind es a) ctx q =
-    fits u r (bindRow (evalExprs u r es) r) (leaves h p a)
-         (fills-≤-leaves h a (mkCtx (bindRow (evalExprs u r es) r) p (ctxWeight ctx) u)
-            (∨-false (loops h p a) q))
-         (not-false (pairwise (leaves h p a)) (∨-falseʳ (loops h p a) q))
+  fills-≤-leaves h (leaf l) ctx _ =
+    ℕP.≤-reflexive
+      (trans (leaf-count h p (ctxWeight ctx) u (payloadˡ u l r))
+        (trans (cong (λ ns → length (filterᵇ (λ q → sameHist q h) (map (joinPath p) ns)))
+                     (payload-hists u l r))
+               (sym (passing-bare u r (filterᵇ (λ q → sameHist q h) (pathsˡ p l))))))
     where
       u = ctxVar ctx
       r = ctxRow ctx
       p = ctxPath ctx
-  fills-≤-leaves h (along f a) ctx q =
-    fits u r (⟦ f ⟧⇒ u r) (leaves h p a)
-         (fills-≤-leaves h a (mkCtx (⟦ f ⟧⇒ u r) p (ctxWeight ctx) u)
-            (∨-false (loops h p a) q))
-         (not-false (pairwise (leaves h p a)) (∨-falseʳ (loops h p a) q))
-    where
-      u = ctxVar ctx
-      r = ctxRow ctx
-      p = ctxPath ctx
-  fills-≤-leaves h (hist1D n x e) ctx _ with sameHist (joinPath (ctxPath ctx) n) h
-  ... | true  = s≤s z≤n
-  ... | false = z≤n
-  fills-≤-leaves h (each c es a) ctx q =
-    subst (λ l → length l ≤ 0) (sym (unfilled h (each c es a) ctx q)) z≤n
+  fills-≤-leaves h (act g a) ctx q =
+    act-≤ h g a ctx (fills-≤-leaves h a) (kindᵍ g)
+          (gen-kind (ctxVar ctx) g (ctxRow ctx)) (gen-path (ctxVar ctx) g (ctxRow ctx)) q
 
   -- Fewer fills pass a stronger test. Stated for any tests, so that the binning
   -- is never unfolded.
@@ -402,39 +485,42 @@ fillsOnceAt-sound h a q u e b =
 -- The check for the whole analysis covers every path.
 private
   -- A histogram nothing fills passes.
+  none-kept : ∀ (q : String → Bool) ys → any q ys ≡ false → filterᵇ q ys ≡ []
+  none-kept q []       _ = refl
+  none-kept q (y ∷ ys) e with q y
+  ... | false = none-kept q ys e
+
+  leavesᵏ-[] : ∀ {Δ} (k : Kind Γ Δ) → leavesᵏ k [] ≡ []
+  leavesᵏ-[] (filters _) = refl
+  leavesᵏ-[] maps        = refl
+  leavesᵏ-[] repeats     = refl
+
+  loopsᵏ-false : ∀ {Δ} (k : Kind Γ Δ) {l f ls} → l ≡ false → f ≡ false → ls ≡ []
+               → loopsᵏ k l f ls ≡ false
+  loopsᵏ-false (filters _) e _ _       = e
+  loopsᵏ-false maps        e _ refl    = cong₂ _∨_ e refl
+  loopsᵏ-false repeats     _ e _       = e
+
   unfilled-leaves : ∀ h p (a : Analysis Γ) → fills h p a ≡ false → leaves h p a ≡ []
-  unfilled-leaves h p empty          _ = refl
-  unfilled-leaves h p (a ∥ b)        q =
+  unfilled-leaves h p empty     _ = refl
+  unfilled-leaves h p (a ∥ b)   q =
     cong₂ _++_ (unfilled-leaves h p a (∨-false (fills h p a) q))
                (unfilled-leaves h p b (∨-falseʳ (fills h p a) q))
-  unfilled-leaves h p (channel s a)  q = unfilled-leaves h (joinPath p s) a q
-  unfilled-leaves h p (guard c a)    q = cong (map (c ∷_)) (unfilled-leaves h p a q)
-  unfilled-leaves h p (tally n c)      _ = refl
-  unfilled-leaves h p (withSF k w a) q = unfilled-leaves h p a q
-  unfilled-leaves h p (hist1D n x e) q rewrite q = refl
-  unfilled-leaves h p (each c es a)  _ = refl
-  unfilled-leaves h p (bind es a)    q =
-    cong (λ l → if null l then [] else [] ∷ []) (unfilled-leaves h p a q)
-  unfilled-leaves h p (along f a)    q =
-    cong (λ l → if null l then [] else [] ∷ []) (unfilled-leaves h p a q)
+  unfilled-leaves h p (leaf l)  q =
+    cong (map (λ _ → [])) (none-kept (λ x → sameHist x h) (pathsˡ p l) q)
+  unfilled-leaves h p (act g a) q =
+    trans (cong (leavesᵏ (kindᵍ g)) (unfilled-leaves h (belowᵍ p g) a q))
+          (leavesᵏ-[] (kindᵍ g))
 
   unfilled-loops : ∀ h p (a : Analysis Γ) → fills h p a ≡ false → loops h p a ≡ false
-  unfilled-loops h p empty          _ = refl
-  unfilled-loops h p (a ∥ b)        q =
+  unfilled-loops h p empty     _ = refl
+  unfilled-loops h p (a ∥ b)   q =
     cong₂ _∨_ (unfilled-loops h p a (∨-false (fills h p a) q))
               (unfilled-loops h p b (∨-falseʳ (fills h p a) q))
-  unfilled-loops h p (channel s a)  q = unfilled-loops h (joinPath p s) a q
-  unfilled-loops h p (guard c a)    q = unfilled-loops h p a q
-  unfilled-loops h p (tally n c)      _ = refl
-  unfilled-loops h p (withSF k w a) q = unfilled-loops h p a q
-  unfilled-loops h p (hist1D n x e) _ = refl
-  unfilled-loops h p (each c es a)  q = q
-  unfilled-loops h p (bind es a)    q =
-    cong₂ _∨_ (unfilled-loops h p a q)
-              (cong (λ l → not (pairwise l)) (unfilled-leaves h p a q))
-  unfilled-loops h p (along f a)    q =
-    cong₂ _∨_ (unfilled-loops h p a q)
-              (cong (λ l → not (pairwise l)) (unfilled-leaves h p a q))
+  unfilled-loops h p (leaf l)  _ = refl
+  unfilled-loops h p (act g a) q =
+    loopsᵏ-false (kindᵍ g) (unfilled-loops h (belowᵍ p g) a q) q
+                 (unfilled-leaves h (belowᵍ p g) a q)
 
   -- A histogram something fills is listed.
   Listed : String → List String → Set
@@ -446,17 +532,17 @@ private
   same⇒≡ : ∀ x y → sameHist x y ≡ true → x ≡ y
   same⇒≡ x y = holding (x StrP.≟ y)
 
+  listed : ∀ h ys → any (λ q → sameHist q h) ys ≡ true → Listed h ys
+  listed h (y ∷ ys) q with sameHist y h in eq
+  ... | true  = here (sym (same⇒≡ y h eq))
+  ... | false = there (listed h ys q)
+
   filled-listed : ∀ h p (a : Analysis Γ) → fills h p a ≡ true → Listed h (paths p a)
-  filled-listed h p (a ∥ b)        q with fills h p a in eq
+  filled-listed h p (a ∥ b)   q with fills h p a in eq
   ... | true  = ∈-++⁺ˡ (filled-listed h p a eq)
   ... | false = ∈-++⁺ʳ (paths p a) (filled-listed h p b q)
-  filled-listed h p (channel s a)  q = filled-listed h (joinPath p s) a q
-  filled-listed h p (guard c a)    q = filled-listed h p a q
-  filled-listed h p (withSF k w a) q = filled-listed h p a q
-  filled-listed h p (hist1D n x e) q = here (sym (same⇒≡ (joinPath p n) h q))
-  filled-listed h p (each c es a)  q = filled-listed h p a q
-  filled-listed h p (bind es a)    q = filled-listed h p a q
-  filled-listed h p (along f a)    q = filled-listed h p a q
+  filled-listed h p (leaf l)  q = listed h (pathsˡ p l) q
+  filled-listed h p (act g a) q = filled-listed h (belowᵍ p g) a q
 
   listed-passes : ∀ (ok : String → Bool) {h} l → Listed h l
                 → filterᵇ (λ x → not (ok x)) l ≡ [] → ok h ≡ true

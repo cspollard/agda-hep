@@ -16,7 +16,6 @@
 module HEP.Semantics.Bridge where
 
 open import Data.Bool.Base using (true; false; if_then_else_)
-open import Data.Empty using (⊥-elim-irr)
 open import Data.List.Base using (List; []; [_])
 import Data.List.Properties as LP
 open import Data.Maybe.Base using (Maybe; just; nothing)
@@ -62,15 +61,16 @@ weigh′ w r u = evalExpr u r w , just r
 arrow′ : Γ ⇒ Δ → Arrow Γ Δ
 arrow′ f r u = 1ℚ , just (⟦ f ⟧⇒ u r)
 
+-- A plain generator, as such an arrow.
+arrowᵍ : {g : Gen Γ Δ} → Plainly g → Arrow Γ Δ
+arrowᵍ (isKeep c)    = where′ c
+arrowᵍ (isWeigh _ w) = weigh′ w
+arrowᵍ (isArr f)     = arrow′ f
+
 -- A plain step, composed in `Sim`.
 simStep : (k : Step Γ Δ) .{_ : Plain k} → Arrow Γ Δ
-simStep idˢ                    r = η r
-simStep (keepᵍ c ◅ k) {p}      r = bind (simStep k {proj₂ p}) (where′ c r)
-simStep (weighᵍ _ w ◅ k) {p}   r = bind (simStep k {proj₂ p}) (weigh′ w r)
-simStep (arrᵍ f ◅ k) {p}       r = bind (simStep k {proj₂ p}) (arrow′ f r)
-simStep (withinᵍ _ ◅ _) {p}    r = ⊥-elim-irr (proj₁ p)
-simStep (eachᵍ _ _ ◅ _) {p}    r = ⊥-elim-irr (proj₁ p)
-simStep (bindᵍ _ ◅ _) {p}      r = ⊥-elim-irr (proj₁ p)
+simStep idˢ         r = η r
+simStep (g ◅ k) {p} r = bind (simStep k {proj₂ p}) (arrowᵍ (plainly g (proj₁ p)) r)
 
 -- What `𝕂` keeps of a weighted event that may have failed.
 kept : {X : Set} → ℚ × Maybe X → Weighted X
@@ -87,28 +87,33 @@ private
   kept-stamp v (w , just x)  = refl
   kept-stamp v (w , nothing) = refl
 
+private
+  -- One plain generator before a step whose map is known.
+  sim-before
+    : ∀ {Θ} {g : Gen Γ Δ} (v : Plainly g) (k : Step Δ Θ) (h : Arrow Δ Θ) → ∀ u
+    → (∀ r → Functor.₁ (𝕄 u) k r ≡ kept (h r u))
+    → ∀ r → Functor.₁ (𝕄 u) (g ◅ k) r ≡ kept (bind h (arrowᵍ v r) u)
+  sim-before (isKeep c) k h u ih r =
+    trans (𝕄-◅ u (keepᵍ c) k r) (either (evalExpr u r c))
+    where
+      either : ∀ b → extend (Functor.₁ (𝕄 u) k) (if b then [ 𝟏 , r ] else [])
+                     ≡ kept (bind h (λ _ → 1ℚ , (if b then just r else nothing)) u)
+      either true  =
+        trans (extend-one (Functor.₁ (𝕄 u) k) r)
+          (trans (ih r) (sym (kept-unit (h r u))))
+      either false = refl
+  sim-before (isWeigh s w) k h u ih r =
+    trans (𝕄-◅ u (weighᵍ s w) k r)
+      (trans (LP.++-identityʳ _)
+        (trans (cong (stamp ([] , evalExpr u r w)) (ih r))
+               (kept-stamp (evalExpr u r w) (h r u))))
+  sim-before (isArr f) k h u ih r =
+    trans (𝕄-◅ u (arrᵍ f) k r)
+      (trans (extend-one (Functor.₁ (𝕄 u) k) (⟦ f ⟧⇒ u r))
+        (trans (ih (⟦ f ⟧⇒ u r)) (sym (kept-unit (h (⟦ f ⟧⇒ u r) u)))))
+
 𝕄-sim : (k : Step Γ Δ) .{z : Plain k} → ∀ u r
       → Functor.₁ (𝕄 u) k r ≡ kept (simStep k {z} r u)
 𝕄-sim idˢ u r = refl
-𝕄-sim (keepᵍ c ◅ k) {p} u r =
-  trans (𝕄-◅ u (keepᵍ c) k r) (either (evalExpr u r c))
-  where
-    either : ∀ b → extend (Functor.₁ (𝕄 u) k) (if b then [ 𝟏 , r ] else [])
-                   ≡ kept (bind (simStep k {proj₂ p}) (λ _ → 1ℚ , (if b then just r else nothing)) u)
-    either true  =
-      trans (extend-one (Functor.₁ (𝕄 u) k) r)
-        (trans (𝕄-sim k {proj₂ p} u r) (sym (kept-unit (simStep k {proj₂ p} r u))))
-    either false = refl
-𝕄-sim (weighᵍ s w ◅ k) {p} u r =
-  trans (𝕄-◅ u (weighᵍ s w) k r)
-    (trans (LP.++-identityʳ _)
-      (trans (cong (stamp ([] , evalExpr u r w)) (𝕄-sim k {proj₂ p} u r))
-             (kept-stamp (evalExpr u r w) (simStep k {proj₂ p} r u))))
-𝕄-sim (arrᵍ f ◅ k) {p} u r =
-  trans (𝕄-◅ u (arrᵍ f) k r)
-    (trans (extend-one (Functor.₁ (𝕄 u) k) (⟦ f ⟧⇒ u r))
-      (trans (𝕄-sim k {proj₂ p} u (⟦ f ⟧⇒ u r))
-             (sym (kept-unit (simStep k {proj₂ p} (⟦ f ⟧⇒ u r) u)))))
-𝕄-sim (withinᵍ _ ◅ _) {p} u r = ⊥-elim-irr (proj₁ p)
-𝕄-sim (eachᵍ _ _ ◅ _) {p} u r = ⊥-elim-irr (proj₁ p)
-𝕄-sim (bindᵍ _ ◅ _) {p}   u r = ⊥-elim-irr (proj₁ p)
+𝕄-sim (g ◅ k) {p} u r =
+  sim-before (plainly g (proj₁ p)) k (simStep k {proj₂ p}) u (𝕄-sim k {proj₂ p} u) r

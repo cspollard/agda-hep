@@ -22,6 +22,7 @@ module HEP.Semantics.Rename where
 open import Data.Bool.Base using (Bool; true; false; _∧_; _∨_; not; if_then_else_)
 open import Data.List.Base using (List; []; _∷_; [_]; _++_; map; concatMap; zipWith; foldl)
 open import Data.List.Properties using (concatMap-cong)
+open import Data.List.Relation.Binary.Pointwise using (Pointwise; []; _∷_)
 open import Data.List.Relation.Binary.Permutation.Propositional using (↭-reflexive)
 import Data.List.Relation.Binary.Permutation.Propositional as Perm
 open import Data.Product.Base using (_,_)
@@ -37,7 +38,10 @@ open import HEP.DSL.Rename
 open import HEP.DSL.Variations using (Universe; universes; variations)
 open import HEP.DSL.Sites using (cutSites-rename)
 open import HEP.Semantics.Reads public
-open import HEP.Semantics.Arrow using (arrow-rename)
+open import HEP.DSL.Generators
+  using (belowᵍ; renameᵍ; genʳ; underᵍ; renameᵍ-path)
+open import HEP.Semantics.Constructs using (payload-rename; gen-rename; Renames)
+open import HEP.Semantics.Generators using (gen)
 open import HEP.Backend.Eval
 open import HEP.Backend.Cutflow
 open import HEP.Core.Algebra using (cata; cata-cong)
@@ -50,6 +54,8 @@ open import HEP.Semantics.Specification using (binTotal)
 open import HEP.Semantics.Meaning.Core using (binState-meaning)
 open import HEP.Semantics.Meaning.Rename using (meaning-rename)
 open import HEP.Semantics.Cutflow
+
+open FreeAnalyses using (leaf; act)
 
 private variable
   Γ Δ : Schema
@@ -126,55 +132,26 @@ rename-cutflow : (ρ : Ren Γ Δ) (r : Row Γ) (r′ : Row Δ) → Reads ρ r r�
 rename-cutflow ρ r r′ q empty p w u b = refl
 rename-cutflow ρ r r′ q (a ∥ a′) p w u b =
   cong₂ _++_ (rename-cutflow ρ r r′ q a p w u b) (rename-cutflow ρ r r′ q a′ p w u b)
-rename-cutflow ρ r r′ q (channel s a) p w u b =
-  rename-cutflow ρ r r′ q a (joinPath p s) w u b
-rename-cutflow ρ r r′ q (guard c a) p w u b =
-  trans (cong (λ x → cutflow (renameᵃ ρ a) (mkCutCtx r p w u (b ∧ x)))
-              (rename-eval u ρ r r′ q c))
-        (rename-cutflow ρ r r′ q a p w u (b ∧ evalExpr u r′ c))
-rename-cutflow ρ r r′ q (tally n c) p w u b =
-  cong (λ x → cutEntry u p n w b x ∷ []) (rename-eval u ρ r r′ q c)
-rename-cutflow ρ r r′ q (withSF k v a) p w u b =
-  trans (cong (λ x → cutflow (renameᵃ ρ a) (mkCutCtx r p (w * x) u b))
-              (rename-eval u ρ r r′ q v))
-        (rename-cutflow ρ r r′ q a p (w * evalExpr u r′ v) u b)
-rename-cutflow ρ r r′ q (hist1D n x e) p w u b = refl
-rename-cutflow ρ r r′ q (along f a) p w u b =
-  cong (λ x → cutflow a (mkCutCtx x p w u b)) (arrow-rename ρ r r′ q f u)
-rename-cutflow ρ r r′ q (bind {vs} es a) p w u b =
-  trans (cong (λ v → cutflow (renameᵃ (underʳ vs ρ) a) (mkCutCtx (bindRow v r) p w u b))
-              (renames-eval u ρ r r′ q es))
-        (rename-cutflow (underʳ vs ρ) _ _
-           (under-reads vs ρ r r′ q (evalExprs u r′ es)) a p w u b)
-rename-cutflow ρ r r′ q (each {fs} {vs} c es a) p w u b =
-  trans (cong (foldl (λ t o → zipWith mergeCutEntry t (left o b)) (left zeroObj false))
-              (q c))
-        (merge (lookupRow r′ c) _ _ (body zeroObj false))
+rename-cutflow ρ r r′ q (leaf l) p w u b =
+  cong (concatMap (tickEntry u p w b)) (payload-rename u ρ r r′ q l)
+rename-cutflow ρ r r′ q (act g a) p w u b =
+  cong₂ addRows
+    (cong (zeroRows u)
+          (trans (cutSites-rename ρ′ a (belowᵍ p g′))
+                 (cong (λ x → cutSites (foldl joinPath p x) a) (renameᵍ-path ρ g))))
+    (over (gen u g′ r) (gen u g r′) (gen-rename u ρ r r′ q g))
   where
-    ρ′ = innerʳ fs (underʳ vs ρ)
+    g′ = genʳ (renameᵍ ρ g)
+    ρ′ = underᵍ (renameᵍ ρ g)
 
-    left right : ORow fs → Bool → List CutEntry
-    left o reached =
-      cutflow (renameᵃ ρ′ a)
-        (mkCutCtx (innerRow o (bindRow (evalExprs u r (renames ρ es)) r)) p w u reached)
-    right o reached =
-      cutflow a (mkCutCtx (innerRow o (bindRow (evalExprs u r′ es) r′)) p w u reached)
+    left  = λ y → cutflow (renameᵃ ρ′ a) (rowCtxᶜ (mkCutCtx r p w u b) y)
+    right = λ y → cutflow a (rowCtxᶜ (mkCutCtx r′ p w u b) y)
 
-    body : ∀ o reached → left o reached ≡ right o reached
-    body o reached =
-      trans (cong (λ v → cutflow (renameᵃ ρ′ a)
-                           (mkCutCtx (innerRow o (bindRow v r)) p w u reached))
-                  (renames-eval u ρ r r′ q es))
-            (rename-cutflow ρ′ _ _
-               (inner-reads fs (underʳ vs ρ) _ _
-                  (under-reads vs ρ r r′ q (evalExprs u r′ es)) o)
-               a p w u reached)
-
-    merge : ∀ os t t′ → t ≡ t′
-          → foldl (λ t o → zipWith mergeCutEntry t (left o b)) t os
-            ≡ foldl (λ t o → zipWith mergeCutEntry t (right o b)) t′ os
-    merge []       t t′ e = e
-    merge (o ∷ os) t t′ e = merge os _ _ (cong₂ (zipWith mergeCutEntry) e (body o b))
+    over : ∀ m m′ → Pointwise (Renames ρ′) m m′ → map left m ≡ map right m′
+    over [] [] [] = refl
+    over (((s , v) , x) ∷ m) ((_ , x′) ∷ m′) ((refl , reads) ∷ rest) =
+      cong₂ _∷_ (rename-cutflow ρ′ x x′ reads a (foldl joinPath p s) (w * v) u b)
+                (over m m′ rest)
 
 rename-cutflowUnder : (ρ : Ren Γ Δ) (a : Analysis Δ) → ∀ vs e
                     → cutflowUnder vs (renameᵃ ρ a) e ≡ cutflowUnder vs a (readEvent ρ e)

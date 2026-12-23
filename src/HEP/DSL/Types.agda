@@ -189,12 +189,6 @@ scalarRow []                      []       = []
 scalarRow (column n (val τ) ∷ Γ)  (x ∷ r)  = x ∷ scalarRow Γ r
 scalarRow (column _ (objs _) ∷ Γ) (_ ∷ r)  = scalarRow Γ r
 
--- An object to stand in where only the shape of a result matters.
-zeroObj : ∀ {fs} → ORow fs
-zeroObj {[]}             = []
-zeroObj {(_ , num)  ∷ _} = 0ℚ ∷ zeroObj
-zeroObj {(_ , bool) ∷ _} = false ∷ zeroObj
-
 innerRow : ∀ {fs Γ} → ORow fs → Row Γ → Row (inner fs Γ)
 innerRow {[]}           {Γ} []      r = scalarRow Γ r
 innerRow {(n , τ) ∷ fs}     (x ∷ o) r = x ∷ innerRow o r

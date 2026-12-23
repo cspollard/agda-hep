@@ -1,6 +1,6 @@
 {-# OPTIONS --without-K --safe #-}
 
--- Static-analysis backend algebra (`Const M` Selective homomorphism).
+-- Static analysis: what can be read off an analysis without running it.
 --
 -- Walks the entire `Analysis` AST WITHOUT executing any event and reports:
 --   * all reachable histograms and their axes (static output tensor schema),
@@ -18,7 +18,7 @@ module HEP.Backend.Static where
 
 open import Data.Bool.Base using (Bool; true; false; _∨_; not; if_then_else_)
 open import Data.Bool.ListAction using (any)
-open import Data.List.Base using (List; []; _∷_; _++_; map)
+open import Data.List.Base using (List; []; _∷_; _++_; foldr)
 open import Data.Nat.Base using (ℕ; _≤ᵇ_)
 open import Data.Nat.Properties using (_≟_)
 open import Data.Product using (_×_; _,_; proj₁)
@@ -26,12 +26,14 @@ open import Data.String.Base using (String)
 import Data.String.Properties as StrP
 open import Relation.Nullary.Decidable using (yes; no; does)
 
-open import HEP.DSL.Types using (Axis; nBins; sameAxis; joinPath)
+open import HEP.DSL.Types using (Axis; nBins; sameAxis)
 open import HEP.DSL.Analysis
-open import HEP.DSL.Algebra using (AnalysisAlg; foldAnalysis)
+open import HEP.DSL.Generators using (slotsᵍ)
 open import HEP.DSL.Variations using (unionℕ; variations)
 open import HEP.Core.Program using (Program; skip; _&_; onlyIf; scale; put; forObjects; define; moments; counts; histSites)
 open import HEP.Core.Elaborate using (elaborate)
+
+open FreeAnalyses using (leaf; act)
 
 private
   elemℕ : ℕ → List ℕ → Bool
@@ -70,20 +72,25 @@ clashes []       = []
 clashes (h ∷ hs) =
   if histClash h hs then proj₁ h ∷ clashes hs else clashes hs
 
+-- Of the slots `ks`, taken one after another, those already in `s`.
+clashing : List ℕ → List ℕ → List ℕ
+clashing s []       = []
+clashing s (k ∷ ks) = (if elemℕ k s then k ∷ [] else []) ++ clashing (k ∷ s) ks
+
 -- The slots applied inside another application of themselves, given the slots
 -- `s` already applied around `a` (`HEP.Backend.CheckProofs`).
 reapplied : ∀ {Γ} → List ℕ → Analysis Γ → List ℕ
-reapplied s empty          = []
-reapplied s (a ∥ b)        = reapplied s a ++ reapplied s b
-reapplied s (channel _ a)  = reapplied s a
-reapplied s (guard _ a)    = reapplied s a
-reapplied s (tally _ _)    = []
-reapplied s (withSF k _ a) =
-  (if elemℕ k s then k ∷ [] else []) ++ reapplied (k ∷ s) a
-reapplied s (hist1D _ _ _) = []
-reapplied s (each _ _ a)   = reapplied s a
-reapplied s (bind _ a)     = reapplied s a
-reapplied s (along _ a)    = reapplied s a
+reapplied s empty     = []
+reapplied s (a ∥ b)   = reapplied s a ++ reapplied s b
+reapplied s (leaf _)  = []
+reapplied s (act g a) = clashing s (slotsᵍ g) ++ reapplied (slotsᵍ g ++ s) a
+
+-- Every slot an analysis applies, once.
+slots : ∀ {Γ} → Analysis Γ → List ℕ
+slots empty     = []
+slots (a ∥ b)   = unionℕ (slots a) (slots b)
+slots (leaf _)  = []
+slots (act g a) = foldr insertUnique (slots a) (slotsᵍ g)
 
 record StaticReport : Set where
   constructor mkReport
@@ -95,39 +102,6 @@ record StaticReport : Set where
     hasHistConflict : Bool
 
 open StaticReport public
-
-emptyReport : StaticReport
-emptyReport = mkReport [] [] [] false false
-
--- Combine the reports of two sub-analyses. The two flags are left false here:
--- `analyze` decides them.
-merge : StaticReport → StaticReport → StaticReport
-merge a b = mkReport
-  (unionHists (hists a) (hists b))
-  (unionℕ (sfSlots a) (sfSlots b))
-  [] false false
-
-prefixHists : String → StaticReport → StaticReport
-prefixHists p r = record r
-  { hists = map (λ (name , x) → (joinPath p name , x)) (hists r) }
-
-addSF : ℕ → StaticReport → StaticReport
-addSF k r = record r { sfSlots = insertUnique k (sfSlots r) }
-
--- The Static analysis backend as an `AnalysisAlg`.
-staticAlg : AnalysisAlg (λ _ → StaticReport)
-staticAlg = record
-  { onEmpty  = emptyReport
-  ; onPar    = merge
-  ; onChan   = prefixHists
-  ; onGuard  = λ _ r → r
-  ; onTally  = λ _ _ → emptyReport
-  ; onSF     = λ k _ r → addSF k r
-  ; onHist1D = λ name x _ → mkReport ((name , x) ∷ []) [] [] false false
-  ; onEach   = λ _ _ r → r
-  ; onLet    = λ _ r → r
-  ; onArr    = λ _ r → r
-  }
 
 -- The histograms of a program, one per path.
 programHists : ∀ {Γ} → Program Γ → List (String × Axis)
@@ -144,15 +118,14 @@ nonNull : ∀ {A : Set} → List A → Bool
 nonNull []      = false
 nonNull (_ ∷ _) = true
 
--- `staticAlg` leaves `varIds` empty; they come from `variations`, the same
--- function that decides which universes the evaluator runs.
--- The histograms and their clashes are read off the elaborated program rather
--- than taken from `staticAlg`, so their paths are the ones the evaluator and
--- the kernels use.
+-- The variations come from `variations`, the same function that decides which
+-- universes the evaluator runs. The histograms and their clashes are read off
+-- the elaborated program, so their paths are the ones the evaluator and the
+-- kernels use.
 analyze : ∀ {Γ} → Analysis Γ → StaticReport
-analyze a = record (foldAnalysis staticAlg a)
-  { hists = programHists (elaborate a)
-  ; varIds = variations a
-  ; hasDuplicateSF = nonNull (reapplied [] a)
-  ; hasHistConflict = nonNull (clashes (histSites (elaborate a)))
-  }
+analyze a = mkReport
+  (programHists (elaborate a))
+  (slots a)
+  (variations a)
+  (nonNull (reapplied [] a))
+  (nonNull (clashes (histSites (elaborate a))))

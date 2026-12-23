@@ -2,7 +2,8 @@
 
 -- The notation of the DSL is the generators and leaves of the free presheaf, a
 -- step is a chain of generators, and moving an analysis along an arrow is one of
--- them. All by `refl`.
+-- them. All by `refl`, except what an evaluator does with a step, which is a
+-- lemma (`HEP.Semantics.eval-arr`).
 module FreeSyntaxTests where
 
 open import Data.Product.Base using (_,_)
@@ -15,7 +16,7 @@ open import HEP.DSL.Arrow using (_⇒_)
 open import HEP.DSL.Step
 open import HEP.DSL.Variations using (Universe)
 open import HEP.Backend.Eval using (⟦_⟧⇒)
-open import HEP.Semantics using (⟦_⟧)
+open import HEP.Semantics using (⟦_⟧; eval-arr)
 open import HEP.Backend.Eval using (mkCtx)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _◅_)
 
@@ -64,4 +65,4 @@ _ = λ k a → refl
 -- An arrow's transport, for fills.
 _ : (f : Γ ⇒ Δ) (a : Analysis Δ) → ∀ r p w u
   → ⟦ via (arrˢ f) a ⟧ (mkCtx r p w u) ≡ ⟦ a ⟧ (mkCtx (⟦ f ⟧⇒ u r) p w u)
-_ = λ f a r p w u → refl
+_ = λ f a r p w u → eval-arr f a r p w u

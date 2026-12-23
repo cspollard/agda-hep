@@ -37,9 +37,9 @@
 -- on the order of the steps.
 module HEP.Semantics.Step where
 
-open import Data.Bool.Base using (Bool; true; false; _∧_; if_then_else_)
+open import Data.Bool.Base using (Bool; true; false; _∧_; if_then_else_; T)
 open import Data.Bool.Properties using (∧-assoc; ∧-comm; ∧-identityʳ; if-eta)
-open import Data.Empty using (⊥; ⊥-elim-irr)
+open import Data.Maybe.Base using (just; nothing; maybe′)
 open import Data.List.Base using (List; []; _∷_; [_]; _++_; map; concatMap; foldl)
 import Data.List.Properties as LP
 open import Data.List.Relation.Binary.Permutation.Propositional
@@ -77,6 +77,8 @@ open import HEP.Semantics.Generators
 open import HEP.Semantics.Meaning
 open import HEP.Semantics.Meaning.Eval hiding (at)
 open import HEP.Semantics.Core using (rows)
+
+open FreeAnalyses using (act)
 
 private variable
   Γ Δ Θ : Schema
@@ -165,66 +167,73 @@ via-fuse k = ≋-sym (via-∥ k)
 -- A plain step passes or fails an event, and gives it a factor
 ------------------------------------------------------------------------
 
+-- What one plain generator does to a row: whether it keeps it, what it does to
+-- a weight, and what comes after reads.
+gate : {g : Gen Γ Δ} → Plainly g → Universe → Row Γ → Bool
+gate (isKeep c)    u r = evalExpr u r c
+gate (isWeigh _ _) u r = true
+gate (isArr _)     u r = true
+
+scaled : {g : Gen Γ Δ} → Plainly g → Universe → Row Γ → ℚ → ℚ
+scaled (isKeep _)    u r x = x
+scaled (isWeigh _ w) u r x = evalExpr u r w * x
+scaled (isArr _)     u r x = x
+
+moved : {g : Gen Γ Δ} → Plainly g → Universe → Row Γ → Row Δ
+moved (isKeep _)    u r = r
+moved (isWeigh _ _) u r = r
+moved (isArr f)     u r = ⟦ f ⟧⇒ u r
+
 passes : (k : Step Γ Δ) .{_ : Plain k} → Universe → Row Γ → Bool
-passes idˢ                  u r = true
-passes (keepᵍ c ◅ k) {p}    u r = evalExpr u r c ∧ passes k {proj₂ p} u r
-passes (weighᵍ _ _ ◅ k) {p} u r = passes k {proj₂ p} u r
-passes (arrᵍ f ◅ k) {p}     u r = passes k {proj₂ p} u (⟦ f ⟧⇒ u r)
-passes (withinᵍ _ ◅ _) {p}  u r = ⊥-elim-irr (proj₁ p)
-passes (eachᵍ _ _ ◅ _) {p}  u r = ⊥-elim-irr (proj₁ p)
-passes (bindᵍ _ ◅ _) {p}    u r = ⊥-elim-irr (proj₁ p)
+passes idˢ         u r = true
+passes (g ◅ k) {p} u r =
+  gate (plainly g (proj₁ p)) u r ∧ passes k {proj₂ p} u (moved (plainly g (proj₁ p)) u r)
 
 factor : (k : Step Γ Δ) .{_ : Plain k} → Universe → Row Γ → ℚ
-factor idˢ                  u r = 1ℚ
-factor (keepᵍ _ ◅ k) {p}    u r = factor k {proj₂ p} u r
-factor (weighᵍ _ w ◅ k) {p} u r = evalExpr u r w * factor k {proj₂ p} u r
-factor (arrᵍ f ◅ k) {p}     u r = factor k {proj₂ p} u (⟦ f ⟧⇒ u r)
-factor (withinᵍ _ ◅ _) {p}  u r = ⊥-elim-irr (proj₁ p)
-factor (eachᵍ _ _ ◅ _) {p}  u r = ⊥-elim-irr (proj₁ p)
-factor (bindᵍ _ ◅ _) {p}    u r = ⊥-elim-irr (proj₁ p)
+factor idˢ         u r = 1ℚ
+factor (g ◅ k) {p} u r =
+  scaled (plainly g (proj₁ p)) u r (factor k {proj₂ p} u (moved (plainly g (proj₁ p)) u r))
 
 -- The row that what comes after reads.
 after : (k : Step Γ Δ) .{_ : Plain k} → Universe → Row Γ → Row Δ
-after idˢ                  u r = r
-after (keepᵍ _ ◅ k) {p}    u r = after k {proj₂ p} u r
-after (weighᵍ _ _ ◅ k) {p} u r = after k {proj₂ p} u r
-after (arrᵍ f ◅ k) {p}     u r = after k {proj₂ p} u (⟦ f ⟧⇒ u r)
-after (withinᵍ _ ◅ _) {p}  u r = ⊥-elim-irr (proj₁ p)
-after (eachᵍ _ _ ◅ _) {p}  u r = ⊥-elim-irr (proj₁ p)
-after (bindᵍ _ ◅ _) {p}    u r = ⊥-elim-irr (proj₁ p)
+after idˢ         u r = r
+after (g ◅ k) {p} u r = after k {proj₂ p} u (moved (plainly g (proj₁ p)) u r)
+
+private
+  -- One plain generator before a step whose map is known.
+  𝕄-before
+    : {g : Gen Γ Δ} (v : Plainly g) (k : Step Δ Θ) → ∀ u r {b x r′}
+    → Functor.₁ (𝕄 u) k (moved v u r) ≡ (if b then [ ([] , x) , r′ ] else [])
+    → Functor.₁ (𝕄 u) (g ◅ k) r
+      ≡ (if gate v u r ∧ b then [ ([] , scaled v u r x) , r′ ] else [])
+  𝕄-before (isKeep c) k u r {b} {x} {r′} ih =
+    trans (𝕄-◅ u (keepᵍ c) k r) (either (evalExpr u r c))
+    where
+      either : ∀ q → extend (Functor.₁ (𝕄 u) k) (if q then [ 𝟏 , r ] else [])
+                     ≡ (if q ∧ b then [ ([] , x) , r′ ] else [])
+      either true  = trans (extend-one (Functor.₁ (𝕄 u) k) r) ih
+      either false = refl
+  𝕄-before (isWeigh s w) k u r {b} {x} {r′} ih =
+    trans (𝕄-◅ u (weighᵍ s w) k r)
+      (trans (LP.++-identityʳ _)
+        (trans (cong (stamp ([] , evalExpr u r w)) ih) (either b)))
+    where
+      either : ∀ q → stamp ([] , evalExpr u r w) (if q then [ ([] , x) , r′ ] else [])
+                     ≡ (if q then [ ([] , evalExpr u r w * x) , r′ ] else [])
+      either true  = refl
+      either false = refl
+  𝕄-before (isArr f) k u r ih =
+    trans (𝕄-◅ u (arrᵍ f) k r)
+      (trans (extend-one (Functor.₁ (𝕄 u) k) (⟦ f ⟧⇒ u r)) ih)
 
 -- What the map of a plain step is.
 𝕄-plain : (k : Step Γ Δ) .{z : Plain k} → ∀ u r
         → Functor.₁ (𝕄 u) k r
           ≡ (if passes k {z} u r then [ ([] , factor k {z} u r) , after k {z} u r ] else [])
 𝕄-plain idˢ u r = refl
-𝕄-plain (keepᵍ c ◅ k) {p} u r =
-  trans (𝕄-◅ u (keepᵍ c) k r) (either (evalExpr u r c))
-  where
-    either : ∀ b → extend (Functor.₁ (𝕄 u) k) (if b then [ 𝟏 , r ] else [])
-                   ≡ (if b ∧ passes k {proj₂ p} u r
-                      then [ ([] , factor k {proj₂ p} u r) , after k {proj₂ p} u r ]
-                      else [])
-    either true  = trans (extend-one (Functor.₁ (𝕄 u) k) r) (𝕄-plain k {proj₂ p} u r)
-    either false = refl
-𝕄-plain (weighᵍ s w ◅ k) {p} u r =
-  trans (𝕄-◅ u (weighᵍ s w) k r)
-    (trans (LP.++-identityʳ _)
-      (trans (cong (stamp ([] , evalExpr u r w)) (𝕄-plain k {proj₂ p} u r))
-             (either (passes k {proj₂ p} u r))))
-  where
-    either : ∀ b → stamp ([] , evalExpr u r w)
-                     (if b then [ ([] , factor k {proj₂ p} u r) , after k {proj₂ p} u r ] else [])
-                   ≡ (if b then [ ([] , evalExpr u r w * factor k {proj₂ p} u r)
-                                , after k {proj₂ p} u r ] else [])
-    either true  = refl
-    either false = refl
-𝕄-plain (arrᵍ f ◅ k) {p} u r =
-  trans (𝕄-◅ u (arrᵍ f) k r)
-    (trans (extend-one (Functor.₁ (𝕄 u) k) (⟦ f ⟧⇒ u r)) (𝕄-plain k {proj₂ p} u (⟦ f ⟧⇒ u r)))
-𝕄-plain (withinᵍ _ ◅ _) {p} u r = ⊥-elim-irr (proj₁ p)
-𝕄-plain (eachᵍ _ _ ◅ _) {p} u r = ⊥-elim-irr (proj₁ p)
-𝕄-plain (bindᵍ _ ◅ _) {p}   u r = ⊥-elim-irr (proj₁ p)
+𝕄-plain (g ◅ k) {p} u r =
+  𝕄-before (plainly g (proj₁ p)) k u r
+           (𝕄-plain k {proj₂ p} u (moved (plainly g (proj₁ p)) u r))
 
 via-normal : (k : Step Γ Δ) .{z : Plain k} (a : Analysis Δ) (ctx : EvalCtx Γ)
            → ⟦ via k a ⟧ ctx
@@ -264,32 +273,35 @@ via-meaning k {q} a ctx =
     either true  = sym (LP.++-identityʳ _)
     either false = refl
 
+private
+  gate-after : {g : Gen Γ Δ} (v : Plainly g) → ∀ u r x y
+             → gate v u r ∧ (x ∧ y) ≡ (gate v u r ∧ x) ∧ y
+  gate-after v u r x y = sym (∧-assoc (gate v u r) x y)
+
+  scaled-after : {g : Gen Γ Δ} (v : Plainly g) → ∀ u r x y
+               → scaled v u r (x * y) ≡ scaled v u r x * y
+  scaled-after (isKeep _)    u r x y = refl
+  scaled-after (isWeigh _ w) u r x y = sym (ℚP.*-assoc (evalExpr u r w) x y)
+  scaled-after (isArr _)     u r x y = refl
+
 -- `l` reads the row after `k`.
 passes-after : (k : Step Γ Δ) (l : Step Δ Θ) .{p : Plain k} .{q : Plain l} → ∀ u r
              → passes (k ⨾ l) {Plain-⨾ k l p q} u r
                ≡ passes k {p} u r ∧ passes l {q} u (after k {p} u r)
 passes-after idˢ l u r = refl
-passes-after (keepᵍ c ◅ k) l {p} {q} u r =
-  trans (cong (evalExpr u r c ∧_) (passes-after k l {proj₂ p} {q} u r))
-        (sym (∧-assoc (evalExpr u r c) (passes k {proj₂ p} u r) _))
-passes-after (weighᵍ _ _ ◅ k) l {p} {q} u r = passes-after k l {proj₂ p} {q} u r
-passes-after (arrᵍ f ◅ k) l {p} {q} u r = passes-after k l {proj₂ p} {q} u (⟦ f ⟧⇒ u r)
-passes-after (withinᵍ _ ◅ _)  l {p} u r = ⊥-elim-irr (proj₁ p)
-passes-after (eachᵍ _ _ ◅ _)  l {p} u r = ⊥-elim-irr (proj₁ p)
-passes-after (bindᵍ _ ◅ _)    l {p} u r = ⊥-elim-irr (proj₁ p)
+passes-after (g ◅ k) l {p} {q} u r =
+  trans (cong (gate (plainly g (proj₁ p)) u r ∧_)
+              (passes-after k l {proj₂ p} {q} u (moved (plainly g (proj₁ p)) u r)))
+        (gate-after (plainly g (proj₁ p)) u r _ _)
 
 factor-after : (k : Step Γ Δ) (l : Step Δ Θ) .{p : Plain k} .{q : Plain l} → ∀ u r
              → factor (k ⨾ l) {Plain-⨾ k l p q} u r
                ≡ factor k {p} u r * factor l {q} u (after k {p} u r)
 factor-after idˢ l u r = sym (ℚP.*-identityˡ _)
-factor-after (keepᵍ _ ◅ k) l {p} {q} u r = factor-after k l {proj₂ p} {q} u r
-factor-after (weighᵍ _ w ◅ k) l {p} {q} u r =
-  trans (cong (evalExpr u r w *_) (factor-after k l {proj₂ p} {q} u r))
-        (sym (ℚP.*-assoc (evalExpr u r w) (factor k {proj₂ p} u r) _))
-factor-after (arrᵍ f ◅ k) l {p} {q} u r = factor-after k l {proj₂ p} {q} u (⟦ f ⟧⇒ u r)
-factor-after (withinᵍ _ ◅ _) l {p} u r = ⊥-elim-irr (proj₁ p)
-factor-after (eachᵍ _ _ ◅ _) l {p} u r = ⊥-elim-irr (proj₁ p)
-factor-after (bindᵍ _ ◅ _)   l {p} u r = ⊥-elim-irr (proj₁ p)
+factor-after (g ◅ k) l {p} {q} u r =
+  trans (cong (scaled (plainly g (proj₁ p)) u r)
+              (factor-after k l {proj₂ p} {q} u (moved (plainly g (proj₁ p)) u r)))
+        (scaled-after (plainly g (proj₁ p)) u r _ _)
 
 ------------------------------------------------------------------------
 -- Plain steps with the same effect
@@ -326,26 +338,48 @@ stepCtx : (k : Step Γ Δ) .{z : Plain k} → CutCtx Γ → CutCtx Δ
 stepCtx k {z} (mkCutCtx r p w u b) =
   mkCutCtx (after k {z} u r) p (w * factor k {z} u r) u (b ∧ passes k {z} u r)
 
+private
+  -- One plain generator before a step whose cutflow is known.
+  cut-before
+    : {g : Gen Γ Δ} (v : Plainly g) (a : Analysis Δ) → ∀ r p w u b
+    → cutflow (act g a) (mkCutCtx r p w u b)
+      ≡ cutflow a (mkCutCtx (moved v u r) p (scaled v u r 1ℚ * w) u (b ∧ gate v u r))
+  cut-before (isKeep c) a r p w u b =
+    trans (cut-keep c a r p w u b)
+          (cong (λ w′ → cutflow a (mkCutCtx r p w′ u (b ∧ evalExpr u r c)))
+                (sym (ℚP.*-identityˡ w)))
+  cut-before (isWeigh s v) a r p w u b =
+    cong₂ (λ w′ b′ → cutflow a (mkCutCtx r p w′ u b′))
+          (sym (trans (cong (_* w) (ℚP.*-identityʳ (evalExpr u r v)))
+                      (ℚP.*-comm (evalExpr u r v) w)))
+          (sym (∧-identityʳ b))
+  cut-before (isArr f) a r p w u b =
+    trans (cut-arr f a r p w u b)
+          (cong₂ (λ w′ b′ → cutflow a (mkCutCtx (⟦ f ⟧⇒ u r) p w′ u b′))
+                 (sym (ℚP.*-identityˡ w)) (sym (∧-identityʳ b)))
+
+  weights : {g : Gen Γ Δ} (v : Plainly g) → ∀ u r w x
+          → (scaled v u r 1ℚ * w) * x ≡ w * scaled v u r x
+  weights (isKeep _)    u r w x = cong (_* x) (ℚP.*-identityˡ w)
+  weights (isWeigh _ e) u r w x =
+    trans (cong (λ y → (y * w) * x) (ℚP.*-identityʳ (evalExpr u r e)))
+      (trans (cong (_* x) (ℚP.*-comm (evalExpr u r e) w))
+             (ℚP.*-assoc w (evalExpr u r e) x))
+  weights (isArr _)     u r w x = cong (_* x) (ℚP.*-identityˡ w)
+
 via-normalᶠ : (k : Step Γ Δ) .{z : Plain k} (a : Analysis Δ) (ctx : CutCtx Γ)
             → cutflow (via k a) ctx ≡ cutflow a (stepCtx k {z} ctx)
 via-normalᶠ idˢ a (mkCutCtx r p w u b) =
   cong₂ (λ w′ b′ → cutflow a (mkCutCtx r p w′ u b′))
         (sym (ℚP.*-identityʳ w)) (sym (∧-identityʳ b))
-via-normalᶠ (keepᵍ c ◅ k) {q} a (mkCutCtx r p w u b) =
-  trans (via-normalᶠ k {proj₂ q} a (mkCutCtx r p w u (b ∧ evalExpr u r c)))
-        (cong (λ b′ → cutflow a (mkCutCtx (after k {proj₂ q} u r) p
-                                          (w * factor k {proj₂ q} u r) u b′))
-              (∧-assoc b (evalExpr u r c) (passes k {proj₂ q} u r)))
-via-normalᶠ (weighᵍ _ v ◅ k) {q} a (mkCutCtx r p w u b) =
-  trans (via-normalᶠ k {proj₂ q} a (mkCutCtx r p (w * evalExpr u r v) u b))
-        (cong (λ w′ → cutflow a (mkCutCtx (after k {proj₂ q} u r) p w′ u
-                                          (b ∧ passes k {proj₂ q} u r)))
-              (ℚP.*-assoc w (evalExpr u r v) (factor k {proj₂ q} u r)))
-via-normalᶠ (arrᵍ f ◅ k) {q} a (mkCutCtx r p w u b) =
-  via-normalᶠ k {proj₂ q} a (mkCutCtx (⟦ f ⟧⇒ u r) p w u b)
-via-normalᶠ (withinᵍ _ ◅ _) {q} a ctx = ⊥-elim-irr (proj₁ q)
-via-normalᶠ (eachᵍ _ _ ◅ _) {q} a ctx = ⊥-elim-irr (proj₁ q)
-via-normalᶠ (bindᵍ _ ◅ _) {q}   a ctx = ⊥-elim-irr (proj₁ q)
+via-normalᶠ (g ◅ k) {q} a (mkCutCtx r p w u b) =
+  trans (cut-before v (via k a) r p w u b)
+    (trans (via-normalᶠ k {proj₂ q} a
+              (mkCutCtx (moved v u r) p (scaled v u r 1ℚ * w) u (b ∧ gate v u r)))
+      (cong₂ (λ w′ b′ → cutflow a (mkCutCtx (after k {proj₂ q} u (moved v u r)) p w′ u b′))
+             (weights v u r w (factor k {proj₂ q} u (moved v u r)))
+             (∧-assoc b (gate v u r) (passes k {proj₂ q} u (moved v u r)))))
+  where v = plainly g (proj₁ q)
 
 same-≋ᶠ : (k l : Step Γ Δ) .{p : Plain k} .{q : Plain l} → Same k l {p} {q}
         → (a : Analysis Δ) → via k a ≋ᶠ via l a
@@ -388,13 +422,15 @@ via-fuseᶠ k {q} = ≋ᶠ-sym (via-∥ᶠ k {q})
 -- `a`.
 cutSites-via : (k : Step Γ Δ) .{_ : Plain k} (a : Analysis Δ)
              → ∀ p → cutSites p (via k a) ≡ cutSites p a
-cutSites-via idˢ                  a p = refl
-cutSites-via (keepᵍ _ ◅ k) {q}    a p = cutSites-via k {proj₂ q} a p
-cutSites-via (weighᵍ _ _ ◅ k) {q} a p = cutSites-via k {proj₂ q} a p
-cutSites-via (arrᵍ _ ◅ k) {q}     a p = cutSites-via k {proj₂ q} a p
-cutSites-via (withinᵍ _ ◅ _) {q}  a p = ⊥-elim-irr (proj₁ q)
-cutSites-via (eachᵍ _ _ ◅ _) {q}  a p = ⊥-elim-irr (proj₁ q)
-cutSites-via (bindᵍ _ ◅ _) {q}    a p = ⊥-elim-irr (proj₁ q)
+cutSites-via idˢ     a p = refl
+cutSites-via (g ◅ k) {q} a p =
+  trans (cong (λ s → cutSites (foldl joinPath p s) (via k a)) (no-path (plainly g (proj₁ q))))
+        (cutSites-via k {proj₂ q} a p)
+  where
+    no-path : ∀ {Γ Δ} {g : Gen Γ Δ} → Plainly g → pathᵍ g ≡ []
+    no-path (isKeep _)    = refl
+    no-path (isWeigh _ _) = refl
+    no-path (isArr _)     = refl
 
 ------------------------------------------------------------------------
 -- Law 3: independent steps commute
@@ -402,13 +438,27 @@ cutSites-via (bindᵍ _ ◅ _) {q}    a p = ⊥-elim-irr (proj₁ q)
 
 -- A step of cuts and weights. It computes, so for a concrete step the proof is
 -- found by itself.
+private
+  noArrow : {g : Gen Γ Δ} → Plainly g → Bool
+  noArrow (isKeep _)    = true
+  noArrow (isWeigh _ _) = true
+  noArrow (isArr _)     = false
+
 ArrowFreeGen : Gen Γ Δ → Set
-ArrowFreeGen (keepᵍ _)    = ⊤
-ArrowFreeGen (weighᵍ _ _) = ⊤
-ArrowFreeGen (withinᵍ _)  = ⊥
-ArrowFreeGen (arrᵍ _)     = ⊥
-ArrowFreeGen (eachᵍ _ _)  = ⊥
-ArrowFreeGen (bindᵍ _)    = ⊥
+ArrowFreeGen g = T (maybe′ noArrow false (plain? g))
+
+private
+  arrowFree⇒plainᵍ : (g : Gen Γ Δ) → ArrowFreeGen g → PlainGen g
+  arrowFree⇒plainᵍ g x with plain? g
+  ... | just _ = tt
+
+  -- Such a generator reads the same row on both sides.
+  unmoved : (g : Gen Γ Δ) (x : ArrowFreeGen g) → ∀ u r
+          → _≡_ {A = Σ Schema Row}
+                (Δ , moved (plainly g (arrowFree⇒plainᵍ g x)) u r) (Γ , r)
+  unmoved g x u r with plain? g
+  ... | just (isKeep _)    = refl
+  ... | just (isWeigh _ _) = refl
 
 ArrowFree : Step Γ Δ → Set
 ArrowFree idˢ     = ⊤
@@ -419,16 +469,14 @@ ArrowFree-⨾ idˢ     l p       q = q
 ArrowFree-⨾ (g ◅ k) l (x , p) q = x , ArrowFree-⨾ k l p q
 
 arrowFree⇒plain : (k : Step Γ Δ) → ArrowFree k → Plain k
-arrowFree⇒plain idˢ                  p       = tt
-arrowFree⇒plain (keepᵍ _ ◅ k)    (_ , p) = tt , arrowFree⇒plain k p
-arrowFree⇒plain (weighᵍ _ _ ◅ k) (_ , p) = tt , arrowFree⇒plain k p
+arrowFree⇒plain idˢ     p       = tt
+arrowFree⇒plain (g ◅ k) (x , p) = arrowFree⇒plainᵍ g x , arrowFree⇒plain k p
 
 private
   same-row : (k : Step Γ Δ) (z : ArrowFree k) → ∀ u r
            → _≡_ {A = Σ Schema Row} (Δ , after k {arrowFree⇒plain k z} u r) (Γ , r)
-  same-row idˢ                  p       u r = refl
-  same-row (keepᵍ _ ◅ k)    (_ , p) u r = same-row k p u r
-  same-row (weighᵍ _ _ ◅ k) (_ , p) u r = same-row k p u r
+  same-row idˢ     p       u r = refl
+  same-row (g ◅ k) (x , p) u r = trans (same-row k p u _) (unmoved g x u r)
 
 -- A step with no arrow leaves the schema alone, and reads the same row.
 after-same : (k : Step Γ Γ) (z : ArrowFree k) → ∀ u r
@@ -616,18 +664,18 @@ private
   -- Nothing, after plain steps, is still nothing.
   via-none : ∀ u (k : Step Γ Δ) .{_ : Plain k} w r → meaning u (via k empty) w r ≡ []
   via-none u idˢ w r = meaning-none u w r
-  via-none u (keepᵍ c ◅ k) {q} w r =
-    trans (meaning-keep u c (via k empty) w r)
-      (trans (cong (λ m → if evalExpr u r c then m else [])
-                   (via-none u k {proj₂ q} w r))
-             (if-eta (evalExpr u r c)))
-  via-none u (weighᵍ s v ◅ k) {q} (p , w) r =
-    trans (meaning-weigh u s v (via k empty) p w r) (via-none u k {proj₂ q} _ r)
-  via-none u (arrᵍ f ◅ k) {q} w r =
-    trans (meaning-arr u f (via k empty) w r) (via-none u k {proj₂ q} w _)
-  via-none u (withinᵍ _ ◅ _) {q} w r = ⊥-elim-irr (proj₁ q)
-  via-none u (eachᵍ _ _ ◅ _) {q} w r = ⊥-elim-irr (proj₁ q)
-  via-none u (bindᵍ _ ◅ _) {q} w r   = ⊥-elim-irr (proj₁ q)
+  via-none u (g ◅ k) {q} w r =
+    under (plainly g (proj₁ q)) (via k empty) (λ w′ r′ → via-none u k {proj₂ q} w′ r′) w r
+    where
+      under : ∀ {Γ Δ} {g : Gen Γ Δ} → Plainly g → (a : Analysis Δ)
+            → (∀ w r → meaning u a w r ≡ []) → ∀ w r → meaning u (act g a) w r ≡ []
+      under (isKeep c) a none w r =
+        trans (meaning-keep u c a w r)
+          (trans (cong (λ m → if evalExpr u r c then m else []) (none w r))
+                 (if-eta (evalExpr u r c)))
+      under (isWeigh s v) a none (p , w) r =
+        trans (meaning-weigh u s v a p w r) (none _ r)
+      under (isArr f) a none w r = trans (meaning-arr u f a w r) (none w _)
 
 recorded-plain : ∀ u (k : Step Γ Δ) (p : Plain k) → ∀ w r → recordedᶜ u (plain k {p}) w r ≡ []
 recorded-plain u k p w r =

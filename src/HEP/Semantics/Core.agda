@@ -12,7 +12,7 @@
 module HEP.Semantics.Core where
 
 open import Data.Bool.Base using (Bool; true; false; _∧_; not; if_then_else_; T)
-open import Data.List.Base using (List; []; _∷_; _++_; map; concatMap; zipWith; foldl; filterᵇ; length)
+open import Data.List.Base using (List; []; _∷_; [_]; _++_; map; concatMap; zipWith; foldl; filterᵇ; length)
 open import Data.List.Properties
   using (map-++; filter-++; length-map; ++-identityʳ; map-∘)
 open import Data.List.Relation.Binary.Permutation.Propositional using (_↭_)
@@ -22,7 +22,7 @@ open import Data.List.Relation.Unary.All using (All; []; _∷_)
 open import Data.List.Relation.Unary.All.Properties using (++⁺)
 open import Data.Maybe.Base using (just; nothing)
 open import Data.Nat.Base using (ℕ; zero; suc; _+_; _≡ᵇ_)
-open import Data.Product.Base using (_,_)
+open import Data.Product.Base using (_×_; _,_; proj₁; proj₂)
 import Data.Nat.Properties as ℕP
 open import Data.Rational.Base using (ℚ; 1ℚ; 0ℚ; _*_)
 import Data.Rational.Properties as ℚP
@@ -36,6 +36,7 @@ open import HEP.DSL.Analysis
 open import HEP.DSL.Algebra using (foldAnalysis)
 open import HEP.DSL.Variations using (Universe)
 open import HEP.DSL.Dependence using (reaches; selects; sameHist)
+import HEP.DSL.Dependence as Dep
 open import HEP.Category.Fold using (BinMoments)
 open import HEP.Backend.Eval
 open import HEP.Backend.Cutflow
@@ -45,7 +46,15 @@ open import HEP.Semantics.Dependence
 open import HEP.Core.Reducer
 open import HEP.Core.Program
 open import HEP.Core.Elaborate
-open import HEP.Semantics.Arrow using (⟦_⟧⇒; run-along)
+open import HEP.DSL.Generators using (pathᵍ; belowᵍ)
+open import HEP.Semantics.Constructs
+  using (gen-path; elaborate-gen; elaborate-leaf; emit)
+open import HEP.Semantics.Generators using (gen)
+open import HEP.Semantics.Output using (fillᵖ; tickᵖ; payloadˡ; place)
+import HEP.Semantics.Output as Out
+open import HEP.Semantics.Weighted using (W)
+
+open FreeAnalyses using (leaf; act)
 
 private
   variable
@@ -83,30 +92,28 @@ core-fills empty p n r w u = refl
 core-fills (a ∥ b) p n r w u =
   merge (run u r w (elaborateAt p n a)) _
         (core-fills a p n r w u) (core-fills b p _ r w u)
-core-fills (channel s a) p n r w u = core-fills a (joinPath p s) n r w u
-core-fills (guard c a) p n r w u with evalExpr u r c
-... | true  = core-fills a p n r w u
-... | false = refl
-core-fills (tally _ c) p n r w u = refl
-core-fills (withSF k v a) p n r w u = core-fills a p n r (w * evalExpr u r v) u
-core-fills (hist1D h x e) p n r w u = refl
-core-fills (bind es a) p n r w u = core-fills a p n (bindRow (evalExprs u r es) r) w u
-core-fills (along f a) p n r w u =
-  trans (cong (filterᵇ isFill) (run-along f (elaborateAt p n a) u r w))
-        (core-fills a p n (⟦ f ⟧⇒ u r) w u)
-core-fills (each {fs} c es a) p n r w u = over (lookupRow r c)
+core-fills (leaf l) p n r w u =
+  trans (cong (filterᵇ isFill) (elaborate-leaf p n l u r w))
+        (emitted n (payloadˡ u l r))
   where
-    r′ = bindRow (evalExprs u r es) r
-
-    over : ∀ os
-         → filterᵇ isFill
-             (concatMap (λ o → run u (innerRow {fs} o r′) w (elaborateAt p n a)) os)
+    emitted : ∀ n m → filterᵇ isFill (emit p w n m)
+                      ≡ map fillEmission (concatMap (Out.fills u) (map (place [ p ] w) m))
+    emitted n []                = refl
+    emitted n (fillᵖ _ _ _ ∷ m) = cong (_ ∷_) (emitted n m)
+    emitted n (tickᵖ _ _ ∷ m)   = emitted (suc n) m
+core-fills (act g a) p n r w u =
+  trans (cong (filterᵇ isFill) (elaborate-gen g _ u r w))
+    (over (gen u g r) (gen-path u g r))
+  where
+    over : ∀ ys → All (λ y → proj₁ (proj₁ y) ≡ pathᵍ g) ys
+         → filterᵇ isFill (concatMap (λ ((_ , v) , x) →
+                 run u x (w * v) (elaborateAt (belowᵍ p g) n a)) ys)
            ≡ map fillEmission
-               (concatMap (λ o → ⟦ a ⟧ (mkCtx (innerRow {fs} o r′) p w u)) os)
-    over []       = refl
-    over (o ∷ os) =
-      merge (run u (innerRow {fs} o r′) w (elaborateAt p n a)) _
-            (core-fills a p n (innerRow {fs} o r′) w u) (over os)
+               (concatMap (λ y → ⟦ a ⟧ (rowCtx (mkCtx r p w u) y)) ys)
+    over []                 []          = refl
+    over (((q , v) , x) ∷ ys) (refl ∷ ps) =
+      merge (run u x (w * v) (elaborateAt (belowᵍ p g) n a)) _
+            (core-fills a (belowᵍ p g) n x (w * v) u) (over ys ps)
 
 ------------------------------------------------------------------------
 -- Cutflows
@@ -176,17 +183,11 @@ private
   cutflow : Analysis Γ → CutCtx Γ → List CutEntry
   cutflow = foldAnalysis cutflowAlg
 
-  -- Cutflows of the objects of an `each` are added line by line.
+  -- Cutflows of the rows a generator gives are added line by line.
   rows-merge : ∀ t s → rows (zipWith mergeCutEntry t s) ≡ zipWith _∙_ (rows t) (rows s)
   rows-merge []      s       = refl
   rows-merge (_ ∷ t) []      = refl
   rows-merge (_ ∷ t) (_ ∷ s) = cong (_ ∷_) (rows-merge t s)
-
-  zip-zeros : ∀ {xs ys} → All (_≡ 0#) xs → All (_≡ 0#) ys
-            → All (_≡ 0#) (zipWith _∙_ xs ys)
-  zip-zeros []         _          = []
-  zip-zeros (_ ∷ _)    []         = []
-  zip-zeros (refl ∷ a) (refl ∷ b) = Reducer.identityˡ countsR 0# ∷ zip-zeros a b
 
   zip-length : ∀ (xs ys : List Counts) → length xs ≡ length ys
              → length (zipWith _∙_ xs ys) ≡ length xs
@@ -202,38 +203,30 @@ private
   rowAt-zip (suc n) xs ys zero    _ = sym (Reducer.identityˡ countsR 0#)
   rowAt-zip (suc n) xs ys (suc k) e = rowAt-zip n xs ys k e
 
-  -- Behind a failed cut every line is zero.
-  unreached : ∀ (a : Analysis Γ) p r w u
-            → All (_≡ 0#) (rows (cutflow a (mkCutCtx r p w u false)))
-  join : ∀ xs ys → All (_≡ 0#) (rows xs) → All (_≡ 0#) (rows ys)
-       → All (_≡ 0#) (rows (xs ++ ys))
-  join xs ys a b rewrite map-++ counts-of xs ys = ++⁺ a b
+  zero-rows : ∀ u ks → All (_≡ 0#) (rows (zeroRows u ks))
+  zero-rows u []       = []
+  zero-rows u (_ ∷ ks) = refl ∷ zero-rows u ks
 
-  unreached empty p r w u = []
-  unreached (a ∥ b) p r w u =
-    join (cutflow a (mkCutCtx r p w u false)) _ (unreached a p r w u) (unreached b p r w u)
-  unreached (channel s a) p r w u = unreached a (joinPath p s) r w u
-  unreached (guard c a) p r w u = unreached a p r w u
-  unreached (tally _ c) p r w u = refl ∷ []
-  unreached (withSF k v a) p r w u = unreached a p r (w * evalExpr u r v) u
-  unreached (hist1D h x e) p r w u = []
-  unreached (bind es a) p r w u = unreached a p (bindRow (evalExprs u r es) r) w u
-  unreached (along f a) p r w u = unreached a p (⟦ f ⟧⇒ u r) w u
-  unreached (each {fs} c es a) p r w u =
-    over (lookupRow r c) _ (unreached a p (innerRow {fs} zeroObj r′) w u)
+  -- A line of the added tables is the sum of that line over them.
+  rows-add : ∀ n k {L} u ks ts → All (λ t → length (rows t) ≡ L) ts
+           → rowAt n (rows (addRows (zeroRows u ks) ts)) k
+             ≡ Cuts.reduce (λ t → rowAt n (rows t) k) ts
+  rows-add n k u ks []       []      = rowAt-zeros n (zero-rows u ks) k
+  rows-add n k {L} u ks (t ∷ ts) (e ∷ a) = go t ts e a
     where
-      r′ = bindRow (evalExprs u r es) r
-
-      body : ORow fs → List CutEntry
-      body o = cutflow a (mkCutCtx (innerRow {fs} o r′) p w u false)
-
-      over : ∀ os t → All (_≡ 0#) (rows t)
-           → All (_≡ 0#) (rows (foldl (λ t o → zipWith mergeCutEntry t (body o)) t os))
-      over []       t z = z
-      over (o ∷ os) t z =
-        over os (zipWith mergeCutEntry t (body o))
-          (subst (All (_≡ 0#)) (sym (rows-merge t (body o)))
-                 (zip-zeros z (unreached a p (innerRow {fs} o r′) w u)))
+      go : ∀ t ts → length (rows t) ≡ L → All (λ s → length (rows s) ≡ L) ts
+         → rowAt n (rows (foldl (zipWith mergeCutEntry) t ts)) k
+           ≡ rowAt n (rows t) k ∙ Cuts.reduce (λ t → rowAt n (rows t) k) ts
+      go t []       _ _        = sym (Cuts.identityʳ _)
+      go t (s ∷ ss) e (e′ ∷ a) =
+        trans (go (zipWith mergeCutEntry t s) ss
+                  (trans (cong length (rows-merge t s))
+                         (trans (zip-length (rows t) (rows s) (trans e (sym e′))) e))
+                  a)
+          (trans (cong (_∙ Cuts.reduce (λ t → rowAt n (rows t) k) ss)
+                    (trans (cong (λ l → rowAt n l k) (rows-merge t s))
+                           (rowAt-zip n (rows t) (rows s) k (trans e (sym e′)))))
+                 (Reducer.assoc countsR (rowAt n (rows t) k) _ _))
 
   sites-length : ∀ (a : Analysis Γ) p r w u m
                → length (rows (cutflow a (mkCutCtx r p w u m))) ≡ length (cutSites p a)
@@ -262,89 +255,77 @@ private
   split-cuts : ∀ k xs ys → cutState k (xs ++ ys) ≡ cutState k xs ∙ cutState k ys
   split-cuts k = Cuts.reduce-++ (pickCut k)
 
+  -- What a leaf emits for its ticks is its lines.
+  leaf-rows : ∀ u p w n k m
+            → cutState k (emit p w n m)
+              ≡ rowAt n (rows (concatMap (tickEntry u p w true) m)) k
+  leaf-rows u p w n k []                = sym (rowAt-[] n k)
+  leaf-rows u p w n k (fillᵖ _ _ _ ∷ m) =
+    trans (Reducer.identityˡ countsR _) (leaf-rows u p w n k m)
+  leaf-rows u p w n k (tickᵖ name q ∷ m) =
+    trans (cong₂ _∙_
+             (trans (cong (λ x → if n ≡ᵇ k then x else 0#) (line u p name w q))
+                    (sym (rowAt-one n _ k)))
+             (leaf-rows u p w (suc n) k m))
+          (sym (rowAt-∷ n _ (rows (concatMap (tickEntry u p w true) m)) k))
+
 core-rows
   : ∀ (a : Analysis Γ) p n r w u k
   → cutState k (run u r w (elaborateAt p n a))
     ≡ rowAt n (rows (foldAnalysis cutflowAlg a (mkCutCtx r p w u true))) k
 private
   -- Two parts in a row, the second placed after the first one's cuts.
-  both : ∀ (a b : Analysis Γ) n r p w u k q q′ xs ys
-       → cutState k xs ≡ rowAt n (rows (cutflow a (mkCutCtx r p w u q))) k
+  both : ∀ (a b : Analysis Γ) n r p w u k xs ys
+       → cutState k xs ≡ rowAt n (rows (cutflow a (mkCutCtx r p w u true))) k
        → cutState k ys
-         ≡ rowAt (n + length (cutSites p a)) (rows (cutflow b (mkCutCtx r p w u q′))) k
+         ≡ rowAt (n + length (cutSites p a)) (rows (cutflow b (mkCutCtx r p w u true))) k
        → cutState k (xs ++ ys)
-         ≡ rowAt n (rows (cutflow a (mkCutCtx r p w u q)
-                           ++ cutflow b (mkCutCtx r p w u q′))) k
-  both a b n r p w u k q q′ xs ys eqa eqb =
+         ≡ rowAt n (rows (cutflow a (mkCutCtx r p w u true)
+                           ++ cutflow b (mkCutCtx r p w u true))) k
+  both a b n r p w u k xs ys eqa eqb =
     trans (split-cuts k xs ys)
       (trans (cong₂ _∙_ eqa
                 (trans eqb (cong (λ l → rowAt (n + l) (rows B) k)
-                                 (sym (sites-length a p r w u q)))))
+                                 (sym (sites-length a p r w u true)))))
         (trans (sym (rowAt-++ n (rows A) (rows B) k))
                (cong (λ l → rowAt n l k) (sym (map-++ counts-of A B)))))
     where
-      A = cutflow a (mkCutCtx r p w u q)
-      B = cutflow b (mkCutCtx r p w u q′)
-
-  -- A guarded part: what it would emit if the guard passes, nothing otherwise.
-  guarded : ∀ (a : Analysis Γ) p n r w u k (q : Bool)
-          → cutState k (run u r w (elaborateAt p n a))
-            ≡ rowAt n (rows (cutflow a (mkCutCtx r p w u true))) k
-          → cutState k (if q then run u r w (elaborateAt p n a) else [])
-            ≡ rowAt n (rows (cutflow a (mkCutCtx r p w u q))) k
-  guarded a p n r w u k true  eq = eq
-  guarded a p n r w u k false eq = sym (rowAt-zeros n (unreached a p r w u) k)
+      A = cutflow a (mkCutCtx r p w u true)
+      B = cutflow b (mkCutCtx r p w u true)
 
 core-rows empty p n r w u k = sym (rowAt-[] n k)
 core-rows (a ∥ b) p n r w u k =
-  both a b n r p w u k true true (run u r w (elaborateAt p n a)) _
+  both a b n r p w u k (run u r w (elaborateAt p n a)) _
        (core-rows a p n r w u k) (core-rows b p _ r w u k)
-core-rows (channel s a) p n r w u k = core-rows a (joinPath p s) n r w u k
-core-rows (guard c a) p n r w u k =
-  guarded a p n r w u k (evalExpr u r c) (core-rows a p n r w u k)
-core-rows (tally name c) p n r w u k = at-cut n k u p name w (evalExpr u r c)
-core-rows (withSF x v a) p n r w u k = core-rows a p n r (w * evalExpr u r v) u k
-core-rows (hist1D h x e) p n r w u k = sym (rowAt-[] n k)
-core-rows (bind es a) p n r w u k = core-rows a p n (bindRow (evalExprs u r es) r) w u k
-core-rows (along f a) p n r w u k =
-  trans (cong (cutState k) (run-along f (elaborateAt p n a) u r w))
-        (core-rows a p n (⟦ f ⟧⇒ u r) w u k)
-core-rows (each {fs} c es a) p n r w u k =
-  sym (trans (over (lookupRow r c) start (sites-length a p r₀ w u false))
-        (trans (cong (_∙ cutState k (concatMap emit (lookupRow r c)))
-                     (rowAt-zeros n (unreached a p r₀ w u) k))
-               (Reducer.identityˡ countsR _)))
+core-rows (leaf l) p n r w u k =
+  trans (cong (cutState k) (elaborate-leaf p n l u r w))
+        (leaf-rows u p w n k (payloadˡ u l r))
+core-rows (act g a) p n r w u k =
+  trans (cong (cutState k) (elaborate-gen g _ u r w))
+    (trans (Cuts.reduce-concatMap (pickCut k) emits ys)
+      (trans (over ys (gen-path u g r))
+        (trans (sym (Cuts.reduce-map (λ t → rowAt n (rows t) k) body ys))
+          (sym (rows-add n k u (cutSites p′ a) (map body ys) (lengths ys (gen-path u g r)))))))
   where
-    r′    = bindRow (evalExprs u r es) r
-    r₀    = innerRow {fs} zeroObj r′
-    start = cutflow a (mkCutCtx r₀ p w u false)
+    p′ = belowᵍ p g
+    ys = gen u g r
 
-    body : ORow fs → List CutEntry
-    body o = cutflow a (mkCutCtx (innerRow {fs} o r′) p w u true)
+    emits = λ (y : W × _) → run u (proj₂ y) (w * proj₂ (proj₁ y)) (elaborateAt p′ n a)
 
-    emit : ORow fs → List Emission
-    emit o = run u (innerRow {fs} o r′) w (elaborateAt p n a)
+    body = λ (y : W × _) → cutflow a (rowCtxᶜ (mkCutCtx r p w u true) y)
 
-    over : ∀ os t → length (rows t) ≡ length (cutSites p a)
-         → rowAt n (rows (foldl (λ t o → zipWith mergeCutEntry t (body o)) t os)) k
-           ≡ rowAt n (rows t) k ∙ cutState k (concatMap emit os)
-    over []       t _ = sym (Cuts.identityʳ _)
-    over (o ∷ os) t e =
-      trans (over os (zipWith mergeCutEntry t (body o))
-                  (trans (cong length (rows-merge t (body o)))
-                         (trans (zip-length (rows t) (rows (body o)) same) e)))
-        (trans (cong (_∙ rest)
-                  (trans (cong (λ l → rowAt n l k) (rows-merge t (body o)))
-                    (trans (rowAt-zip n (rows t) (rows (body o)) k same)
-                      (cong (rowAt n (rows t) k ∙_)
-                            (sym (core-rows a p n (innerRow {fs} o r′) w u k))))))
-          (trans (Reducer.assoc countsR (rowAt n (rows t) k) _ _)
-                 (cong (rowAt n (rows t) k ∙_)
-                       (sym (split-cuts k (emit o) (concatMap emit os))))))
-      where
-        rest = cutState k (concatMap emit os)
-        same : length (rows t) ≡ length (rows (body o))
-        same = trans e (sym (sites-length a p (innerRow {fs} o r′) w u true))
+    over : ∀ ys → All (λ y → proj₁ (proj₁ y) ≡ pathᵍ g) ys
+         → Cuts.reduce (λ y → cutState k (emits y)) ys
+           ≡ Cuts.reduce (λ y → rowAt n (rows (body y)) k) ys
+    over []                   []          = refl
+    over (((q , v) , x) ∷ ys) (refl ∷ ps) =
+      cong₂ _∙_ (core-rows a p′ n x (w * v) u k) (over ys ps)
+
+    lengths : ∀ ys → All (λ y → proj₁ (proj₁ y) ≡ pathᵍ g) ys
+            → All (λ t → length (rows t) ≡ length (cutSites p′ a)) (map body ys)
+    lengths []                   []          = []
+    lengths (((q , v) , x) ∷ ys) (refl ∷ ps) =
+      sites-length a p′ x (w * v) u true ∷ lengths ys ps
 
 ------------------------------------------------------------------------
 -- Streams of events: facts about every program and every output

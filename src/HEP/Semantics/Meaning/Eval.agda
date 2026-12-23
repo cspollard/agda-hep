@@ -6,8 +6,7 @@
 -- streams `embeds-event`, `embeds-stream`.
 module HEP.Semantics.Meaning.Eval where
 
-open import Data.Bool.Base using (true; false; if_then_else_)
-open import Data.List.Base using (List; []; _∷_; [_]; _++_; concatMap)
+open import Data.List.Base using (List; []; _∷_; [_]; _++_; map; concatMap; foldl)
 import Data.List.Properties as LP
 open import Data.Product.Base using (_,_)
 open import Data.Rational.Base using (ℚ; _*_)
@@ -17,13 +16,16 @@ open import Relation.Binary.PropositionalEquality
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
-open import HEP.DSL.Generators using (histᵍ; tallyᵍ)
+open import HEP.Semantics.Generators using (gen)
+open import HEP.Semantics.Output using (fillᵖ; tickᵖ; payloadˡ; place)
 open import HEP.DSL.Variations using (Universe; universes; variations)
 open import HEP.Backend.Eval
 open import HEP.Semantics using (⟦_⟧)
 open import HEP.Semantics.Meaning
 open import HEP.Semantics.Specification
 open import HEP.Semantics.Specification public using (at; fills; meaningEvent)
+
+open FreeAnalyses using (leaf; act)
 
 private variable
   Γ Δ : Schema
@@ -39,6 +41,17 @@ concatMap² f g []       = refl
 concatMap² f g (x ∷ xs) =
   trans (LP.concatMap-++ f (g x) _) (cong (concatMap f (g x) ++_) (concatMap² f g xs))
 
+at-++ : ∀ p q → at (p ++ q) ≡ foldl joinPath (at p) q
+at-++ p q = LP.foldl-++ joinPath "" p q
+
+private
+  -- The path of a leaf's records enters its fills only joined.
+  joined : ∀ u p w m → concatMap (fills u) (map (place [ at p ] w) m)
+                       ≡ concatMap (fills u) (map (place p w) m)
+  joined u p w []                = refl
+  joined u p w (fillᵖ _ _ _ ∷ m) = cong (_ ∷_) (joined u p w m)
+  joined u p w (tickᵖ _ _ ∷ m)   = joined u p w m
+
 embeds : (a : Analysis Γ) → ∀ u p w r
        → ⟦ a ⟧ (mkCtx r (at p) w u) ≡ concatMap (fills u) (meaning u a (p , w) r)
 embeds empty u p w r = cong (concatMap (fills u)) (sym (meaning-none u (p , w) r))
@@ -46,33 +59,17 @@ embeds (a ∥ b) u p w r =
   trans (cong₂ _++_ (embeds a u p w r) (embeds b u p w r))
     (trans (sym (LP.concatMap-++ (fills u) (meaning u a (p , w) r) _))
            (cong (concatMap (fills u)) (sym (meaning-∥ u a b (p , w) r))))
-embeds (channel s a) u p w r =
-  trans (cong (λ q → ⟦ a ⟧ (mkCtx r q w u)) (sym (at-within p s)))
-    (trans (embeds a u (p ++ [ s ]) w r)
-           (cong (concatMap (fills u)) (sym (meaning-within u s a p w r))))
-embeds (guard c a) u p w r =
-  trans (either (evalExpr u r c))
-        (cong (concatMap (fills u)) (sym (meaning-keep u c a (p , w) r)))
-  where
-    either : ∀ b → (if b then ⟦ a ⟧ (mkCtx r (at p) w u) else [])
-                   ≡ concatMap (fills u) (if b then meaning u a (p , w) r else [])
-    either true  = embeds a u p w r
-    either false = refl
-embeds (tally n c) u p w r =
-  cong (concatMap (fills u)) (sym (meaning-leaf u (tallyᵍ n c) (p , w) r))
-embeds (withSF k v a) u p w r =
-  trans (embeds a u p (w * evalExpr u r v) r)
-        (cong (concatMap (fills u)) (sym (meaning-weigh u k v a p w r)))
-embeds (hist1D h x e) u p w r =
-  cong (concatMap (fills u)) (sym (meaning-leaf u (histᵍ h x e) (p , w) r))
-embeds (along f a) u p w r =
-  trans (embeds a u p w _) (cong (concatMap (fills u)) (sym (meaning-arr u f a (p , w) r)))
-embeds (bind es a) u p w r =
-  trans (embeds a u p w _) (cong (concatMap (fills u)) (sym (meaning-bind u es a (p , w) r)))
-embeds (each c es a) u p w r =
-  trans (LP.concatMap-cong (λ o → embeds a u p w _) (lookupRow r c))
-    (trans (sym (concatMap² (fills u) _ (lookupRow r c)))
-           (cong (concatMap (fills u)) (sym (meaning-each u c es a (p , w) r))))
+embeds (leaf l) u p w r =
+  trans (joined u p w (payloadˡ u l r))
+        (cong (concatMap (fills u)) (sym (meaning-leaf u l (p , w) r)))
+embeds (act g a) u p w r =
+  trans (LP.concatMap-cong
+          (λ ((q , v) , x) →
+             trans (cong (λ s → ⟦ a ⟧ (mkCtx x s (w * v) u)) (sym (at-++ p q)))
+                   (embeds a u (p ++ q) (w * v) x))
+          (gen u g r))
+    (trans (sym (concatMap² (fills u) _ (gen u g r)))
+           (cong (concatMap (fills u)) (sym (meaning-act u g a (p , w) r))))
 
 embeds-event : (a : Analysis Γ) → ∀ vs e
              → evalUnder vs a e ≡ eventFillsUnder vs a e

@@ -57,23 +57,22 @@ So every histogram has a complete copy per variation, and a shift in a cut moves
 
 ### What a variation can change
 
-A fold over an analysis is **well-behaved** if it learns about an event only from the values of the expressions. `HEP.DSL.Algebra.ValueAlg` is that interface: each cut, scale factor and observable is handed to the fold already evaluated, together with its syntax (for labels), which is the same under every variation. State threaded from the root, such as the path and weight, goes in the carrier.
+An analysis learns about an event only through its generators and leaves, and each of those reads it only through expressions. `gen-unused` (`HEP.Semantics.Constructs`) says that of generators, and `payload-unused` of leaves.
 
-Two tests are read off the syntax (`HEP.DSL.Dependence`): `selects v a`, whether a cut or scale factor depends on `v`, and `observes v a`, whether an observable does; `mentions v a` is either. For **every** `ValueAlg` `φ` (`HEP.Semantics.Dependence`):
+Two tests are read off the syntax (`HEP.DSL.Dependence`): `selects v a`, whether a cut or scale factor depends on `v`, and `observes v a`, whether an observable does; `mentions v a` is either. Of `meaning` (`HEP.Semantics.Meaning.Nominal`):
 
 | Theorem | Hypothesis | Conclusion |
 |---|---|---|
-| `run-unmentioned` | `mentions v a ≡ false` | folding under `v` gives the nominal result |
-| `run-unselected` | `selects v a ≡ false`, and `φ` ignores observable values (`Blind φ`) | the same |
+| `meaning-unmentioned` | `mentions v a ≡ false` | the meaning under `v` is the nominal one |
+| `meaning-unselected` | `selects v a ≡ false` | the same, up to the values observed (`blanked`) |
 
-Both of the repository's event folds are instances, up to the variation tag each puts on its output (`eval-is-fold`, `cutflow-is-fold`), so:
+So:
 
-- **Histograms.** `slice h "" a` is the part of `a` that fills `h`, and `fills-slice` says it alone determines `h`. `reaches a v h` is `mentions v` of that slice, and `unreached-is-nominal` says an unreached copy equals nominal, fill for fill.
+- **Fills.** `eval-unmentioned` is the same of `Eval`. `slice h "" a` is the part of `a` that fills `h`, and `fills-slice` says it alone determines `h`. `reaches a v h` is `mentions v` of that slice, and `unreached-is-nominal` says an unreached copy equals nominal, fill for fill.
+- **Bins and rows.** `binContent-unreached` and `rowContent-unselected` (`HEP.Semantics.Meaning.Dependence`).
 - **Cutflows.** They ignore observables, so `cutflow-unselected` says a variation that no cut or scale factor depends on leaves the cutflow nominal. `HEP.Backend.Plan.cutVariations` lists the others.
 
-The specification has the same guarantees, since `meaning` is equal to a `ValueAlg` (`meaning-is-fold`, `HEP.Semantics.Meaning.Dependence`): `meaning-unmentioned`, `binContent-unreached` and `rowContent-unselected`.
-
-A new fold gets the same guarantees by being written as a `ValueAlg`, or by proving it equal to one. A syntactic fold (printing, the static audit, lowering) never sees an event, so these statements do not apply to it.
+A new construct gets these from its clauses of `gen-unused` or `payload-unused`. A syntactic fold (printing, the static audit, lowering) never sees an event, so these statements do not apply to it.
 
 The tests are sufficient, not necessary: a `v`-dependent expression whose value happens not to change (`varied v x x`) still counts. A variation the analysis never mentions passes them. Kernels use `reaches` to skip work ([`backends.md`](backends.md)); neither the specification nor the evaluator does.
 

@@ -72,5 +72,5 @@ select : F (A ⊎ B) → F (A → B) → F B
 from which `branch`, `ifS`, and `whenS` are derived. Unlike `>>=`, `select` never hides continuations inside arbitrary functions—both branches remain statically inspectable.
 
 Two canonical instances are provided:
-- **`ConstSelective`**: for any monoid `(M, _⊕_, ε)`, `Const M` is a `Selective` functor that combines both branches with `_⊕_`. It is the idea behind [`HEP.Backend.Static`](../src/HEP/Backend/Static.agda), which is nevertheless written directly as an `AnalysisAlg` and does not instantiate it.
+- **`ConstSelective`**: for any monoid `(M, _⊕_, ε)`, `Const M` is a `Selective` functor that combines both branches with `_⊕_`. It is the idea behind [`HEP.Backend.Static`](../src/HEP/Backend/Static.agda), which is nevertheless written as plain functions on the syntax and does not instantiate it.
 - **`IdSelective`**: executes only the taken branch at runtime (short-circuiting semantics).

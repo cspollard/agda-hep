@@ -24,7 +24,8 @@ open import Data.List.Relation.Unary.All using ([]; _∷_)
 open import Data.List.Relation.Unary.AllPairs using ([]; _∷_)
 open import Data.List.Relation.Unary.Unique.Propositional using (Unique)
 open import Data.Nat.Base using (ℕ; _+_)
-open import Data.Product.Base using (_,_)
+import Data.Nat.Properties as ℕP
+open import Data.Product.Base using (_×_; _,_; proj₁; proj₂)
 open import Data.Rational.Base using (ℚ; _*_)
 open import Data.String.Base using (String)
 open import Relation.Binary.PropositionalEquality
@@ -43,17 +44,22 @@ open import HEP.Core.Program
 open import HEP.Core.Elaborate
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis hiding (add)
-open import HEP.DSL.Generators using (histᵍ; tallyᵍ)
-open import HEP.DSL.Arrow using (valuesOf; columnsOf)
+open import HEP.DSL.Generators using (pathᵍ; belowᵍ)
+open import HEP.Semantics.Constructs
+  using (gen-path; payload-rows; tickNames; elaborate-gen; elaborate-leaf; emit)
+open import HEP.Semantics.Generators using (gen)
+open import HEP.Semantics.Output using (fillᵖ; tickᵖ; payloadˡ; place)
+open import HEP.Semantics.Weighted using (_·_)
 open import HEP.DSL.Variations using (Universe)
 open import HEP.Backend.Eval
 open import HEP.DSL.Sites using (cutSites; _≟ᵏ_)
 open import HEP.Semantics.Core using (core-fills; only-fills; fillEmission; core-rows; rows; rowAt)
 open import HEP.Semantics.Specification
 open import HEP.Semantics.Meaning
-open import HEP.Semantics.Arrow using (run-along)
 open import HEP.Semantics.Meaning.Eval
 open import HEP.Semantics.Meaning.Cutflow using (cutflow-meaning)
+
+open FreeAnalyses using (leaf; act)
 
 private variable
   Γ : Schema
@@ -83,6 +89,24 @@ emissionOf ks (filled p n x v w) =
 emissionOf ks (ticked p n q w) =
   emission counts (position (at p , n) ks) 0 (Reducer.act countsR w (entry counts q))
 
+private
+  -- A leaf's records, its ticks among the cuts `ks` after the ones in `pre`.
+  leaf-at : ∀ {ks} → Unique ks → ∀ p w m pre post
+          → ks ≡ pre ++ map (at p ,_) (tickNames m) ++ post
+          → emit (at p) w (length pre) m
+            ≡ map (emissionOf ks) (map (place p w) m)
+  leaf-at U p w []                pre post eq = refl
+  leaf-at U p w (fillᵖ _ _ _ ∷ m) pre post eq =
+    cong (_ ∷_) (leaf-at U p w m pre post eq)
+  leaf-at U p w (tickᵖ n q ∷ m)   pre post refl =
+    cong₂ _∷_
+      (cong (λ k → emission counts k 0 (Reducer.act countsR w (entry counts q)))
+            (sym (position-here pre U)))
+      (trans (cong (λ k → emit (at p) w k m)
+                   (sym (trans (LP.length-++ pre) (ℕP.+-comm (length pre) 1))))
+             (leaf-at U p w m (pre ++ [ at p , n ]) post
+                      (sym (LP.++-assoc pre [ at p , n ] _))))
+
 -- `a` among the cuts `ks`, after the ones in `pre`.
 private
   core-at : ∀ {ks} → Unique ks → (a : Analysis Γ) → ∀ u p w r pre post
@@ -102,38 +126,31 @@ private
           (trans (sym (LP.map-++ (emissionOf ks) (meaning u a (p , w) r) _))
                  (cong (map (emissionOf ks)) (sym (meaning-∥ u a b (p , w) r))))
     where as = cutSites (at p) a
-  core-at {ks = ks} U (channel s a) u p w r pre post eq =
-    trans (cong (λ q → run u r w (elaborateAt q (length pre) a)) (sym (at-within p s)))
-      (trans (core-at U a u (p ++ [ s ]) w r pre post
-                (trans eq (cong (λ q → pre ++ cutSites q a ++ post) (sym (at-within p s)))))
-             (cong (map (emissionOf ks)) (sym (meaning-within u s a p w r))))
-  core-at {ks = ks} U (guard c a) u p w r pre post eq =
-    trans (either (evalExpr u r c))
-          (cong (map (emissionOf ks)) (sym (meaning-keep u c a (p , w) r)))
+  core-at {ks = ks} U (leaf l) u p w r pre post eq =
+    trans (elaborate-leaf (at p) (length pre) l u r w)
+      (trans (leaf-at U p w (payloadˡ u l r) pre post
+                (trans eq (cong (λ ns → pre ++ map (at p ,_) ns ++ post)
+                                (sym (payload-rows u l r)))))
+             (cong (map (emissionOf ks)) (sym (meaning-leaf u l (p , w) r))))
+  core-at {ks = ks} U (act g a) u p w r pre post eq =
+    trans (elaborate-gen g _ u r w)
+      (trans (over (gen u g r) (gen-path u g r))
+        (trans (sym (LP.map-concatMap (emissionOf ks) _ (gen u g r)))
+               (cong (map (emissionOf ks)) (sym (meaning-act u g a (p , w) r)))))
     where
-      either : ∀ b → (if b then run u r w (elaborateAt (at p) (length pre) a) else [])
-                     ≡ map (emissionOf ks) (if b then meaning u a (p , w) r else [])
-      either true  = core-at U a u p w r pre post eq
-      either false = refl
-  core-at U (tally n c) u p w r pre post refl =
-    trans (cong (λ k → emission counts k 0 _ ∷ []) (sym (position-here pre U)))
-          (cong (map (emissionOf _)) (sym (meaning-leaf u (tallyᵍ n c) (p , w) r)))
-  core-at {ks = ks} U (withSF k v a) u p w r pre post eq =
-    trans (core-at U a u p (w * evalExpr u r v) r pre post eq)
-          (cong (map (emissionOf ks)) (sym (meaning-weigh u k v a p w r)))
-  core-at {ks = ks} U (hist1D h x e) u p w r pre post eq =
-    cong (map (emissionOf ks)) (sym (meaning-leaf u (histᵍ h x e) (p , w) r))
-  core-at {ks = ks} U (along f a) u p w r pre post eq =
-    trans (run-along f (elaborateAt (at p) (length pre) a) u r w)
-      (trans (core-at U a u p w _ pre post eq)
-             (cong (map (emissionOf ks)) (sym (meaning-arr u f a (p , w) r))))
-  core-at {ks = ks} U (bind es a) u p w r pre post eq =
-    trans (core-at U a u p w _ pre post eq)
-          (cong (map (emissionOf ks)) (sym (meaning-bind u es a (p , w) r)))
-  core-at {ks = ks} U (each c es a) u p w r pre post eq =
-    trans (LP.concatMap-cong (λ o → core-at U a u p w _ pre post eq) (lookupRow r c))
-      (trans (sym (LP.map-concatMap (emissionOf ks) _ (lookupRow r c)))
-             (cong (map (emissionOf ks)) (sym (meaning-each u c es a (p , w) r))))
+      prog = elaborateAt (belowᵍ (at p) g) (length pre) a
+
+      over : ∀ ys → All.All (λ y → proj₁ (proj₁ y) ≡ pathᵍ g) ys
+           → concatMap (λ ((_ , v) , x) → run u x (w * v) prog) ys
+             ≡ concatMap (λ (v , x) → map (emissionOf ks) (meaning u a ((p , w) · v) x)) ys
+      over []                   All.[]          = refl
+      over (((q , v) , x) ∷ ys) (refl All.∷ ps) =
+        cong₂ _++_
+          (trans (cong (λ s → run u x (w * v) (elaborateAt s (length pre) a))
+                       (sym (at-++ p q)))
+                 (core-at U a u (p ++ q) (w * v) x pre post
+                    (trans eq (cong (λ s → pre ++ cutSites s a ++ post) (sym (at-++ p q))))))
+          (over ys ps)
 
 core-meaning
   : (a : Analysis Γ) → Unique (cutSites "" a) → ∀ u w r

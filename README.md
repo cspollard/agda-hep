@@ -13,12 +13,13 @@ It is inspired by `haskell-atlas` and replaces dynamic hash-map monad transforme
 ```mermaid
 flowchart LR
   DSL["Analysis DSL\n(HEP.DSL.Analysis)"] --> ALG["AnalysisAlg R\nfoldAnalysis"]
-  ALG --> STATIC["Static: schema & SF audit"]
-  ALG --> EVAL["Specification; Eval proved equal"]
-  ALG --> CUT["Cutflow"]
-  ALG --> CORE["HEP.Core\n(reducers)"]
+  DSL --> STATIC["Static: schema & SF audit"]
+  DSL --> SPEC["Specification\n(images of meaning)"]
+  ALG --> EVAL["Eval, Cutflow\n(proved to agree with it)"]
+  DSL --> CORE["HEP.Core\n(reducers)"]
   CORE --> MLIR["HEP.MLIR.LowerAnalysis\n(agda-mlir)"]
-  MLIR --> C["native kernels\n(differential test vs the specification)"]
+  MLIR --> C["native kernels"]
+  SPEC -. "differential test" .-> C
   ALG --> SHOW["Show: pretty printer"]
 ```
 

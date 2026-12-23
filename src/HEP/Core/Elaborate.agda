@@ -17,22 +17,32 @@ open import HEP.DSL.Sites using (cutSites)
 open import HEP.Core.Program
 open import HEP.Core.Rename using (renameᵖ)
 open import HEP.DSL.Arrow using (valuesOf; columnsOf)
+open import HEP.DSL.Generators
+
+open FreeAnalyses using (leaf; act)
+
+-- A generator, around the program of what comes after it.
+elaborateᵍ : ∀ {Γ Δ} → Gen Γ Δ → Program Δ → Program Γ
+elaborateᵍ (withinᵍ _)  k = k
+elaborateᵍ (keepᵍ c)    k = onlyIf c k
+elaborateᵍ (weighᵍ _ w) k = scale w k
+-- The core has no arrows: bind the arrow's scalar columns and rename.
+elaborateᵍ (arrᵍ f)     k = define (valuesOf f) (renameᵖ (columnsOf f) k)
+elaborateᵍ (eachᵍ c es) k = forObjects c es k
+elaborateᵍ (bindᵍ es)   k = define es k
+
+-- A leaf at channel path `p`, its rows from number `n`.
+elaborateˡ : ∀ {Γ} → String → ℕ → Leaf Γ → Program Γ
+elaborateˡ p n (histᵍ h x e) = put moments (joinPath p h , x) e
+elaborateˡ p n (tallyᵍ _ c)  = put counts n c
 
 -- `elaborateAt p n a`: `a` at channel path `p`, with its cuts in rows `n`, …
 elaborateAt : ∀ {Γ} → String → ℕ → Analysis Γ → Program Γ
-elaborateAt p n empty         = skip
-elaborateAt p n (a ∥ b)       =
+elaborateAt p n empty     = skip
+elaborateAt p n (a ∥ b)   =
   elaborateAt p n a & elaborateAt p (n + length (cutSites p a)) b
-elaborateAt p n (channel s a) = elaborateAt (joinPath p s) n a
-elaborateAt p n (guard c a)   = onlyIf c (elaborateAt p n a)
-elaborateAt p n (tally _ c)   = put counts n c
-elaborateAt p n (withSF k w a) = scale w (elaborateAt p n a)
-elaborateAt p n (hist1D h x e) = put moments (joinPath p h , x) e
-elaborateAt p n (each c es a)  = forObjects c es (elaborateAt p n a)
-elaborateAt p n (bind es a)    = define es (elaborateAt p n a)
--- The core has no arrows: bind the arrow's scalar columns and rename.
-elaborateAt p n (along f a)    =
-  define (valuesOf f) (renameᵖ (columnsOf f) (elaborateAt p n a))
+elaborateAt p n (leaf l)  = elaborateˡ p n l
+elaborateAt p n (act g a) = elaborateᵍ g (elaborateAt (belowᵍ p g) n a)
 
 elaborate : ∀ {Γ} → Analysis Γ → Program Γ
 elaborate = elaborateAt "" 0

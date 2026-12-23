@@ -27,13 +27,14 @@ open import Data.Product.Base using (_×_; _,_)
 open import Data.Rational.Base using (ℚ; 0ℚ; _+_; _*_)
 open import Data.String.Base using (String)
 
-open import HEP.DSL.Types
-  using (Schema; Event; Row; row; weight; joinPath; inner; ORow; innerRow; zeroObj;
-         lookupRow; bindRow; _∷_; [])
+open import HEP.DSL.Types using (Schema; Event; Row; row; weight; joinPath)
 open import HEP.DSL.Analysis
 open import HEP.DSL.Algebra using (AnalysisAlg; foldAnalysis)
 open import HEP.DSL.Variations using (Universe; universes; variations)
-open import HEP.Semantics.Expr using (evalExpr; evalExprs; ⟦_⟧⇒)
+open import HEP.DSL.Generators using (belowᵍ)
+open import HEP.Semantics.Generators using (gen)
+open import HEP.Semantics.Weighted using (W)
+open import HEP.Semantics.Output using (Payload; fillᵖ; tickᵖ; payloadˡ)
 
 open import HEP.DSL.Sites public using (cutSites)
 open import HEP.Semantics.Output public
@@ -74,49 +75,41 @@ mergeCutEntry a b = mkCutEntry
   (passW a + passW b)
   (failW a + failW b)
 
-private
-  entryAt : ∀ {Γ} → CutCtx Γ → String → Bool → CutEntry
-  entryAt ctx name =
-    cutEntry (cVar ctx) (cPath ctx) name (cWeight ctx) (cReached ctx)
+-- A table with nothing counted.
+zeroRows : Universe → List (String × String) → List CutEntry
+zeroRows u = map (λ (p , n) → mkCutEntry u p n 0 0 0ℚ 0ℚ)
 
-  below : ∀ {Γ} → Bool → CutCtx Γ → CutCtx Γ
-  below p ctx = record ctx { cReached = cReached ctx ∧ p }
+-- The tables of some rows, added up line by line; `zero` if there are none.
+addRows : List CutEntry → List (List CutEntry) → List CutEntry
+addRows zero []       = zero
+addRows zero (t ∷ ts) = foldl (zipWith mergeCutEntry) t ts
+
+-- The line a leaf's record adds to the cutflow, if it is a tick.
+tickEntry : Universe → String → ℚ → Bool → Payload → List CutEntry
+tickEntry u path w reached (fillᵖ _ _ _) = []
+tickEntry u path w reached (tickᵖ n p)   = cutEntry u path n w reached p ∷ []
+
+-- The context of a row that a generator gives.
+rowCtxᶜ : ∀ {Γ Δ} → CutCtx Γ → W × Row Δ → CutCtx Δ
+rowCtxᶜ ctx ((p , w) , r) =
+  mkCutCtx r (foldl joinPath (cPath ctx) p) (cWeight ctx * w) (cVar ctx) (cReached ctx)
 
 -- Cutflow backend algebra:
---   * `onTally` records pass or fail, with the accumulated SF weight even on
---     failure.
---   * `onGuard` visits its body, which counts only if the cut passed.
---   * `onSF` updates the running weight before descending into children.
+--   * a tick records pass or fail, with the accumulated SF weight even on
+--     failure;
+--   * a generator's action adds up the body over the rows the generator gives.
+--     With no rows, as after a failed cut or over no objects, the body's lines
+--     are there with nothing counted (`cutSites`).
 cutflowAlg : AnalysisAlg CutflowM
 cutflowAlg = record
-  { onEmpty  = λ _ → []
-  ; onPar    = λ a b ctx → a ctx ++ b ctx
-  ; onChan   = λ label body ctx →
-                 body (record ctx { cPath = joinPath (cPath ctx) label })
-  ; onGuard  = λ cond body ctx →
-                 body (below (evalExpr (cVar ctx) (cRow ctx) cond) ctx)
-  ; onTally  = λ name cond ctx →
-                 entryAt ctx name (evalExpr (cVar ctx) (cRow ctx) cond) ∷ []
-  ; onSF     = λ _ wExpr body ctx →
-                 body (record ctx
-                   { cWeight = cWeight ctx * evalExpr (cVar ctx) (cRow ctx) wExpr })
-  ; onHist1D = λ _ _ _ _ → []
-  -- A cut inside `each` counts objects. The blank object gives the body's
-  -- lines with nothing counted, which is the result when there are none.
-  ; onEach   = λ {_} {fs} c es body ctx →
-                 let bound = bindRow (evalExprs (cVar ctx) (cRow ctx) es) (cRow ctx)
-                     at : ORow fs → Bool → CutCtx (inner fs _)
-                     at o reached = mkCutCtx (innerRow {fs} o bound) (cPath ctx)
-                                             (cWeight ctx) (cVar ctx) reached
-                 in foldl (λ t o → zipWith mergeCutEntry t (body (at o (cReached ctx))))
-                          (body (at zeroObj false))
-                          (lookupRow (cRow ctx) c)
-  ; onLet    = λ es body ctx →
-                 body (mkCutCtx (bindRow (evalExprs (cVar ctx) (cRow ctx) es) (cRow ctx))
-                                (cPath ctx) (cWeight ctx) (cVar ctx) (cReached ctx))
-  ; onArr    = λ f body ctx →
-                 body (mkCutCtx (⟦ f ⟧⇒ (cVar ctx) (cRow ctx))
-                                (cPath ctx) (cWeight ctx) (cVar ctx) (cReached ctx))
+  { onEmpty = λ _ → []
+  ; onPar   = λ a b ctx → a ctx ++ b ctx
+  ; onLeaf  = λ l ctx →
+                concatMap (tickEntry (cVar ctx) (cPath ctx) (cWeight ctx) (cReached ctx))
+                  (payloadˡ (cVar ctx) l (cRow ctx))
+  ; onAct   = λ g a body ctx →
+                addRows (zeroRows (cVar ctx) (cutSites (belowᵍ (cPath ctx) g) a))
+                  (map (λ y → body (rowCtxᶜ ctx y)) (gen (cVar ctx) g (cRow ctx)))
   }
 
 -- One event, under each universe in `universes vs`.
@@ -131,8 +124,7 @@ evalCutflow a = cutflowUnder (variations a) a
 -- Every row with nothing counted: the cutflow of no events.
 zeroCutflow : ∀ {Γ} → Analysis Γ → List CutEntry
 zeroCutflow a =
-  concatMap (λ u → map (λ (p , n) → mkCutEntry u p n 0 0 0ℚ 0ℚ) (cutSites "" a))
-            (universes (variations a))
+  concatMap (λ u → zeroRows u (cutSites "" a)) (universes (variations a))
 
 -- The cutflow of a stream of events.
 cutflowStream : ∀ {Γ} → Analysis Γ → List (Event Γ) → List CutEntry

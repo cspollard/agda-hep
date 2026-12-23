@@ -41,6 +41,7 @@ import HEP.DSL.Sites
 import HEP.DSL.Step
 import HEP.DSL.Surface
 import HEP.DSL.Types
+import HEP.DSL.Uses
 import HEP.DSL.Variations
 import HEP.Examples.Jets
 import HEP.Examples.Toy
@@ -69,6 +70,7 @@ import HEP.ScaleFactor
 import HEP.Semantics
 import HEP.Semantics.Arrow
 import HEP.Semantics.Bridge
+import HEP.Semantics.Constructs
 import HEP.Semantics.Core
 import HEP.Semantics.Counters
 import HEP.Semantics.Cutflow
@@ -82,6 +84,7 @@ import HEP.Semantics.Meaning.Core
 import HEP.Semantics.Meaning.Cutflow
 import HEP.Semantics.Meaning.Dependence
 import HEP.Semantics.Meaning.Eval
+import HEP.Semantics.Meaning.Nominal
 import HEP.Semantics.Meaning.Rename
 import HEP.Semantics.Observe
 import HEP.Semantics.Output
@@ -91,6 +94,7 @@ import HEP.Semantics.Rename
 import HEP.Semantics.Specification
 import HEP.Semantics.Step
 import HEP.Semantics.Transport
+import HEP.Semantics.Unused
 import HEP.Semantics.Weighted
 import HEP.Semantics.Yields
 import HEP.Stats.Model

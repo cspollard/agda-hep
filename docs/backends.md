@@ -1,6 +1,6 @@
 # Backends: Static, Eval, Cutflow & MLIR
 
-`Static`, `Eval` and `Cutflow` are each an `AnalysisAlg` (see [`dsl-and-algebras.md`](dsl-and-algebras.md)). The MLIR lowering goes through the core program of `HEP.Core.Elaborate` instead.
+`Eval` and `Cutflow` are each an `AnalysisAlg`, and `Static` is functions on the syntax (see [`dsl-and-algebras.md`](dsl-and-algebras.md)). The MLIR lowering goes through the core program of `HEP.Core.Elaborate` instead.
 
 - [`HEP.Backend.Static`](../src/HEP/Backend/Static.agda), with the tensor layout in [`HEP.Backend.Plan`](../src/HEP/Backend/Plan.agda)
 - [`HEP.Backend.Eval`](../src/HEP/Backend/Eval.agda)
@@ -13,7 +13,7 @@ plus the verified pass [`HEP.Transform.Optimize`](../src/HEP/Transform/Optimize.
 
 ## 1. Static Analysis Backend (`HEP.Backend.Static`)
 
-`staticAlg` is a `Const M`-style `AnalysisAlg` (it does not instantiate `HEP.Category.Selective`). Without running a single event, `analyze` extracts:
+`analyze` collects its report from the syntax and the elaborated program (it does not use `HEP.Category.Selective`). Without running a single event, `analyze` extracts:
 
 - `hists : List (String × Axis)` — all reachable histograms and their axes.
 - `sfSlots : List ℕ` — all referenced scale-factor slot IDs.

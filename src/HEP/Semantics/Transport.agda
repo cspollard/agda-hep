@@ -8,8 +8,9 @@
 --   * `transport-binState`: the histogram bins of a stream, per universe;
 --   * `transport-cutflow`: the cutflow entries, names and counts.
 --
--- The arrow is a generator of the syntax, so the fills and the cutflow are so by
--- definition, and the bins because `meaning` is (`meaning-arr`).
+-- The arrow is a generator of the syntax. The fills and the cutflow are so by
+-- what the evaluators do for it (`eval-arr`, `cut-arr`), and the bins by what
+-- `meaning` does (`meaning-arr`).
 module HEP.Semantics.Transport where
 
 open import Data.List.Base using (List; []; _∷_; map)
@@ -34,7 +35,7 @@ open import HEP.Semantics.Meaning using (meaning-arr)
 open import HEP.Semantics.Meaning.Eval using (meaningEvent)
 open import HEP.Semantics.Specification using (binTotal)
 open import HEP.Semantics.Meaning.Core using (binState-meaning)
-open import HEP.Semantics.Cutflow using (cutflow)
+open import HEP.Semantics.Cutflow using (cutflow; cut-arr)
 
 private variable
   Γ Δ : Schema
@@ -42,7 +43,7 @@ private variable
 transport-fills
   : (f : Γ ⇒ Δ) (a : Analysis Δ) → ∀ r p w u
   → ⟦ along f a ⟧ (mkCtx r p w u) ≡ ⟦ a ⟧ (mkCtx (⟦ f ⟧⇒ u r) p w u)
-transport-fills f a r p w u = refl
+transport-fills f a r p w u = eval-arr f a r p w u
 
 -- The event of `Δ` that `f` makes of an event of `Γ`, in one universe.
 arrowEvent : Γ ⇒ Δ → Universe → Event Γ → Event Δ
@@ -67,4 +68,4 @@ transport-cutflow
   : (f : Γ ⇒ Δ) (a : Analysis Δ) → ∀ r p w u q
   → cutflow (along f a) (mkCutCtx r p w u q)
     ≡ cutflow a (mkCutCtx (⟦ f ⟧⇒ u r) p w u q)
-transport-cutflow f a r p w u q = refl
+transport-cutflow f a r p w u q = cut-arr f a r p w u q

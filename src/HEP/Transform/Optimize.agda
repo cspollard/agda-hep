@@ -10,7 +10,7 @@ module HEP.Transform.Optimize where
 open import Data.Bool.Base using (Bool; true; false; _∧_; _∨_; not; if_then_else_)
 open import Data.List.Base using (List; []; _∷_; _++_)
 open import Data.List.Properties using (++-identityʳ; concatMap-cong)
-open import Data.Maybe.Base using (Maybe; just; nothing)
+open import Data.Maybe.Base using (Maybe; just; nothing; maybe′)
 open import Data.Nat.Base using (ℕ)
 open import Data.Product using (Σ; _,_)
 open import Data.Rational.Base using (ℚ; 0ℚ; 1ℚ; _+_; _*_)
@@ -26,10 +26,15 @@ open import HEP.DSL.Analysis
 open import HEP.DSL.Algebra using (foldAnalysis)
 open import HEP.DSL.Variations using (universes)
 open import HEP.Backend.Eval
+open import HEP.DSL.Generators
+open import HEP.Semantics using (eval-keep; eval-within; eval-weigh)
+open import HEP.Semantics.Generators using (gen)
+
+open FreeAnalyses using (leaf; act)
 
 private
   variable
-    Γ : Schema
+    Γ Δ : Schema
     τ : BTy
 
 ------------------------------------------------------------------------
@@ -189,17 +194,50 @@ mkSF k w a with isEmpty a
 ... | true  = empty
 ... | false = withSF k (simp w) a
 
+private
+  -- The generators an empty body removes, or that have more to simplify. Any
+  -- other keeps its place above the simplified body, which is always sound.
+  data Pruned : Gen Γ Δ → Set where
+    pruneᵏ : (c : Expr Γ bool) → Pruned (keepᵍ c)
+    pruneᶜ : (s : String) → Pruned (withinᵍ {Γ} s)
+    pruneʷ : (k : ℕ) (w : Expr Γ num) → Pruned (weighᵍ k w)
+
+  pruned? : (g : Gen Γ Δ) → Maybe (Pruned g)
+  pruned? (keepᵍ c)    = just (pruneᵏ c)
+  pruned? (withinᵍ s)  = just (pruneᶜ s)
+  pruned? (weighᵍ k w) = just (pruneʷ k w)
+  pruned? _            = nothing
+
+  prune : {g : Gen Γ Δ} → Pruned g → Analysis Δ → Analysis Γ
+  prune (pruneᵏ c)   = mkGuard c
+  prune (pruneᶜ s)   = mkChan s
+  prune (pruneʷ k w) = mkSF k w
+
+  mkAct : Gen Γ Δ → Analysis Δ → Analysis Γ
+  mkAct g a = maybe′ (λ v → prune v a) (act g a) (pruned? g)
+
+  -- A histogram's observable is simplified, and a count of a constant condition
+  -- dropped. Any other leaf is left as it is.
+  data Simplified : Leaf Γ → Set where
+    simpʰ : (n : String) (x : Axis) (e : Expr Γ num) → Simplified (histᵍ n x e)
+    simpᵗ : (n : String) (c : Expr Γ bool) → Simplified (tallyᵍ n c)
+
+  simplified? : (l : Leaf Γ) → Maybe (Simplified l)
+  simplified? (histᵍ n x e) = just (simpʰ n x e)
+  simplified? (tallyᵍ n c)  = just (simpᵗ n c)
+
+  simplifyᵛ : {l : Leaf Γ} → Simplified l → Analysis Γ
+  simplifyᵛ (simpʰ n x e) = hist1D n x (simp e)
+  simplifyᵛ (simpᵗ n c)   = mkTally n c
+
+  mkLeaf : Leaf Γ → Analysis Γ
+  mkLeaf l = maybe′ simplifyᵛ (leaf l) (simplified? l)
+
 deadBranchElim : Analysis Γ → Analysis Γ
-deadBranchElim empty          = empty
-deadBranchElim (a ∥ b)        = mkPar (deadBranchElim a) (deadBranchElim b)
-deadBranchElim (channel s a)  = mkChan s (deadBranchElim a)
-deadBranchElim (guard c a)    = mkGuard c (deadBranchElim a)
-deadBranchElim (tally n c)    = mkTally n c
-deadBranchElim (withSF k w a) = mkSF k w (deadBranchElim a)
-deadBranchElim (hist1D s x e) = hist1D s x (simp e)
-deadBranchElim (each c es a)  = each c es (deadBranchElim a)
-deadBranchElim (bind es a)    = bind es (deadBranchElim a)
-deadBranchElim (along f a)    = along f (deadBranchElim a)
+deadBranchElim empty     = empty
+deadBranchElim (a ∥ b)   = mkPar (deadBranchElim a) (deadBranchElim b)
+deadBranchElim (leaf l)  = mkLeaf l
+deadBranchElim (act g a) = mkAct g (deadBranchElim a)
 
 ------------------------------------------------------------------------
 -- 5. Machine-checked soundness of `deadBranchElim`
@@ -228,9 +266,15 @@ private
   mkGuard-sound : ∀ (c : Expr Γ bool) (a : Analysis Γ) ctx
                 → evalCtx (mkGuard c a) ctx ≡ evalCtx (guard c a) ctx
   mkGuard-sound c a ctx with literalB? (simp c) | simp-sound c (ctxVar ctx) (ctxRow ctx)
-  ... | just (true  , p) | s rewrite sym s | p (ctxVar ctx) (ctxRow ctx) = refl
-  ... | just (false , p) | s rewrite sym s | p (ctxVar ctx) (ctxRow ctx) = refl
-  ... | nothing          | s rewrite s = refl
+  ... | just (true  , p) | s =
+    sym (trans (eval-keep c a ctx)
+               (cong (λ b → if b then evalCtx a ctx else []) (trans (sym s) (p (ctxVar ctx) (ctxRow ctx)))))
+  ... | just (false , p) | s =
+    sym (trans (eval-keep c a ctx)
+               (cong (λ b → if b then evalCtx a ctx else []) (trans (sym s) (p (ctxVar ctx) (ctxRow ctx)))))
+  ... | nothing          | s =
+    trans (eval-keep (simp c) a ctx)
+      (trans (cong (λ b → if b then evalCtx a ctx else []) s) (sym (eval-keep c a ctx)))
 
   mkTally-sound : ∀ n (c : Expr Γ bool) ctx → evalCtx (mkTally n c) ctx ≡ []
   mkTally-sound n c ctx with literalB? (simp c)
@@ -239,15 +283,37 @@ private
 
   mkChan-sound : ∀ (s : String) (a : Analysis Γ) ctx
                → evalCtx (mkChan s a) ctx ≡ evalCtx (channel s a) ctx
-  mkChan-sound s a ctx with isEmpty a | isEmpty-sound a _
-  ... | true  | pa = sym (pa refl)
+  mkChan-sound s a ctx with isEmpty a | isEmpty-sound a (record ctx { ctxPath = joinPath (ctxPath ctx) s })
+  ... | true  | pa = sym (trans (eval-within s a ctx) (pa refl))
   ... | false | _  = refl
 
   mkSF-sound : ∀ (k : ℕ) (w : Expr Γ num) (a : Analysis Γ) ctx
              → evalCtx (mkSF k w a) ctx ≡ evalCtx (withSF k w a) ctx
-  mkSF-sound k w a ctx with isEmpty a | isEmpty-sound a _
-  ... | true  | pa = sym (pa refl)
-  ... | false | _  rewrite simp-sound w (ctxVar ctx) (ctxRow ctx) = refl
+  mkSF-sound k w a ctx
+    with isEmpty a
+       | isEmpty-sound a (record ctx { ctxWeight = ctxWeight ctx * evalIn ctx w })
+  ... | true  | pa = sym (trans (eval-weigh k w a ctx) (pa refl))
+  ... | false | _  =
+    trans (eval-weigh k (simp w) a ctx)
+      (trans (cong (λ x → evalCtx a (record ctx { ctxWeight = ctxWeight ctx * x }))
+                   (simp-sound w (ctxVar ctx) (ctxRow ctx)))
+             (sym (eval-weigh k w a ctx)))
+
+  mkAct-sound : ∀ {Δ} (g : Gen Γ Δ) (a : Analysis Δ) ctx
+              → evalCtx (mkAct g a) ctx ≡ evalCtx (act g a) ctx
+  mkAct-sound g a ctx with pruned? g
+  ... | just (pruneᵏ c)   = mkGuard-sound c a ctx
+  ... | just (pruneᶜ s)   = mkChan-sound s a ctx
+  ... | just (pruneʷ k w) = mkSF-sound k w a ctx
+  ... | nothing           = refl
+
+  mkLeaf-sound : ∀ (l : Leaf Γ) ctx → evalCtx (mkLeaf l) ctx ≡ evalCtx (leaf l) ctx
+  mkLeaf-sound l ctx with simplified? l
+  ... | just (simpʰ n x e) =
+    cong (λ v → mkFill _ (ctxVar ctx) x v (ctxWeight ctx) ∷ [])
+         (simp-sound e (ctxVar ctx) (ctxRow ctx))
+  ... | just (simpᵗ n c)   = mkTally-sound n c ctx
+  ... | nothing            = refl
 
 
 deadBranchElim-sound-ctx
@@ -259,23 +325,11 @@ deadBranchElim-sound-ctx (a ∥ b) ctx =
         (cong₂ _++_
                (deadBranchElim-sound-ctx a ctx)
                (deadBranchElim-sound-ctx b ctx))
-deadBranchElim-sound-ctx (channel s a) ctx =
-  trans (mkChan-sound s (deadBranchElim a) ctx)
-        (deadBranchElim-sound-ctx a _)
-deadBranchElim-sound-ctx (guard c a) ctx =
-  trans (mkGuard-sound c (deadBranchElim a) ctx)
-        (ite-cong {b₁ = evalIn ctx c} {y₁ = []} refl (deadBranchElim-sound-ctx a ctx) refl)
-deadBranchElim-sound-ctx (tally n c) ctx = mkTally-sound n c ctx
-deadBranchElim-sound-ctx (withSF k w a) ctx =
-  trans (mkSF-sound k w (deadBranchElim a) ctx)
-        (deadBranchElim-sound-ctx a _)
-deadBranchElim-sound-ctx (hist1D s x e) ctx =
-  cong (λ v → mkFill _ (ctxVar ctx) x v (ctxWeight ctx) ∷ [])
-       (simp-sound e (ctxVar ctx) (ctxRow ctx))
-deadBranchElim-sound-ctx (bind es a) ctx = deadBranchElim-sound-ctx a _
-deadBranchElim-sound-ctx (along f a) ctx = deadBranchElim-sound-ctx a _
-deadBranchElim-sound-ctx (each c es a) ctx =
-  concatMap-cong (λ o → deadBranchElim-sound-ctx a _) (lookupRow (ctxRow ctx) c)
+deadBranchElim-sound-ctx (leaf l) ctx = mkLeaf-sound l ctx
+deadBranchElim-sound-ctx (act g a) ctx =
+  trans (mkAct-sound g (deadBranchElim a) ctx)
+        (concatMap-cong (λ y → deadBranchElim-sound-ctx a (rowCtx ctx y))
+                        (gen (ctxVar ctx) g (ctxRow ctx)))
 
 -- Top-level theorem: `deadBranchElim` preserves every event's fills, under any
 -- choice of variations. (It may remove a variation that only dead code

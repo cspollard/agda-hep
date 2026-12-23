@@ -16,7 +16,9 @@
 module HEP.DSL.Step where
 
 open import Data.Empty using (⊥; ⊥-elim-irr)
+open import Data.Bool.Base using (T)
 open import Data.List.Base using (_∷_)
+open import Data.Maybe.Base using (just; nothing; is-just)
 open import Data.Nat.Base using (ℕ)
 open import Data.Product.Base using (_×_; _,_; proj₁; proj₂)
 open import Data.String.Base using (String)
@@ -24,7 +26,7 @@ open import Data.Unit.Base using (⊤; tt)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _◅_; _◅◅_)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive.Properties
   using (◅◅-assoc)
-open import Relation.Binary.PropositionalEquality using (_≡_; refl; cong)
+open import Relation.Binary.PropositionalEquality using (_≡_; refl; trans; cong)
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
@@ -95,12 +97,13 @@ via-⨾ = actˢ-◅◅
 -- A step of cuts, weights and arrows. For a concrete step the proof computes to
 -- `tt`s, and is found by itself.
 PlainGen : Gen Γ Δ → Set
-PlainGen (withinᵍ _) = ⊥
-PlainGen (keepᵍ _)   = ⊤
-PlainGen (weighᵍ _ _) = ⊤
-PlainGen (arrᵍ _)    = ⊤
-PlainGen (eachᵍ _ _) = ⊥
-PlainGen (bindᵍ _)   = ⊥
+PlainGen g = T (is-just (plain? g))
+
+-- What a plain generator is: a cut, a weight or an arrow (`plain?`).
+plainly : (g : Gen Γ Δ) → .(PlainGen g) → Plainly g
+plainly g p with plain? g
+... | just v  = v
+... | nothing = ⊥-elim-irr p
 
 Plain : Step Γ Δ → Set
 Plain idˢ     = ⊤
@@ -147,15 +150,16 @@ stepOf-⨾ (weighᶜ s w k) l = cong (weighᵍ s w ◅_) (stepOf-⨾ k l)
 stepOf-⨾ (countᶜ _ _ k) l = stepOf-⨾ k l
 stepOf-⨾ (arrᶜ f k)     l = cong (arrᵍ f ◅_) (stepOf-⨾ k l)
 
+-- A plain generator, before a counted step.
+countedᵍ : {g : Gen Γ Δ} → Plainly g → Counted Δ Θ → Counted Γ Θ
+countedᵍ (isKeep c)    = keepᶜ c
+countedᵍ (isWeigh s w) = weighᶜ s w
+countedᵍ (isArr f)     = arrᶜ f
+
 -- A plain step, as a counted step that records nothing.
 plain : (k : Step Γ Δ) .{_ : Plain k} → Counted Γ Δ
-plain idˢ                    = idᶜ
-plain (keepᵍ c ◅ k) {p}      = keepᶜ c (plain k {proj₂ p})
-plain (weighᵍ s w ◅ k) {p}   = weighᶜ s w (plain k {proj₂ p})
-plain (arrᵍ f ◅ k) {p}       = arrᶜ f (plain k {proj₂ p})
-plain (withinᵍ _ ◅ _) {p}    = ⊥-elim-irr (proj₁ p)
-plain (eachᵍ _ _ ◅ _) {p}    = ⊥-elim-irr (proj₁ p)
-plain (bindᵍ _ ◅ _) {p}      = ⊥-elim-irr (proj₁ p)
+plain idˢ           = idᶜ
+plain (g ◅ k) {p}   = countedᵍ (plainly g (proj₁ p)) (plain k {proj₂ p})
 
 -- One cutflow row, named or printed.
 countAs : String → Expr Γ bool → Counted Γ Γ
@@ -207,19 +211,31 @@ applyᶜ-⨾ (weighᶜ s w k) l a = cong (withSF s w) (applyᶜ-⨾ k l a)
 applyᶜ-⨾ (countᶜ n c k) l a = cong (tally n c ∥_) (applyᶜ-⨾ k l a)
 applyᶜ-⨾ (arrᶜ f k)     l a = cong (along f) (applyᶜ-⨾ k l a)
 
+private
+  countedᵍ-⨾ : {g : Gen Γ Δ} (v : Plainly g) (k : Counted Δ Θ) (l : Counted Θ Λ)
+             → countedᵍ v (k ⨾ᶜ l) ≡ countedᵍ v k ⨾ᶜ l
+  countedᵍ-⨾ (isKeep _)    k l = refl
+  countedᵍ-⨾ (isWeigh _ _) k l = refl
+  countedᵍ-⨾ (isArr _)     k l = refl
+
+  applyᶜ-countedᵍ : {g : Gen Γ Δ} (v : Plainly g) (k : Counted Δ Θ) (a : Analysis Θ)
+                  → applyᶜ (countedᵍ v k) a ≡ act g (applyᶜ k a)
+  applyᶜ-countedᵍ (isKeep _)    k a = refl
+  applyᶜ-countedᵍ (isWeigh _ _) k a = refl
+  applyᶜ-countedᵍ (isArr _)     k a = refl
+
 -- `plain` respects composition and application.
 plain-⨾ : (k : Step Γ Δ) (l : Step Δ Θ) (p : Plain k) (q : Plain l)
         → plain (k ⨾ l) {Plain-⨾ k l p q} ≡ plain k {p} ⨾ᶜ plain l {q}
-plain-⨾ idˢ              l p       q = refl
-plain-⨾ (keepᵍ c ◅ k)    l (_ , p) q = cong (keepᶜ c) (plain-⨾ k l p q)
-plain-⨾ (weighᵍ s w ◅ k) l (_ , p) q = cong (weighᶜ s w) (plain-⨾ k l p q)
-plain-⨾ (arrᵍ f ◅ k)     l (_ , p) q = cong (arrᶜ f) (plain-⨾ k l p q)
+plain-⨾ idˢ     l p       q = refl
+plain-⨾ (g ◅ k) l (x , p) q =
+  trans (cong (countedᵍ (plainly g x)) (plain-⨾ k l p q))
+        (countedᵍ-⨾ (plainly g x) (plain k {p}) (plain l {q}))
 
 applyᶜ-plain : (k : Step Γ Δ) (p : Plain k) (a : Analysis Δ) → applyᶜ (plain k {p}) a ≡ via k a
-applyᶜ-plain idˢ              p       a = refl
-applyᶜ-plain (keepᵍ c ◅ k)    (_ , p) a = cong (guard c) (applyᶜ-plain k p a)
-applyᶜ-plain (weighᵍ s w ◅ k) (_ , p) a = cong (withSF s w) (applyᶜ-plain k p a)
-applyᶜ-plain (arrᵍ f ◅ k)     (_ , p) a = cong (along f) (applyᶜ-plain k p a)
+applyᶜ-plain idˢ     p       a = refl
+applyᶜ-plain (g ◅ k) (x , p) a =
+  trans (applyᶜ-countedᵍ (plainly g x) (plain k {p}) a) (cong (act g) (applyᶜ-plain k p a))
 
 ------------------------------------------------------------------------
 -- The notation of analyses, as steps

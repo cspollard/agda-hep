@@ -45,16 +45,13 @@ Every generator and leaf is plain syntax, with no host functions, so every backe
 ## 3. Backends as Algebras (`HEP.DSL.Algebra`)
 
 - **`ExprAlg F G`** with `foldExpr : ExprAlg F G → Expr Γ τ → F Γ τ` (`G` for tuples); the schema is an argument because the parts of a `fold` have their own.
-- **`AnalysisAlg R`** with `foldAnalysis : AnalysisAlg R → Analysis Γ → R Γ` (the body of `each` has another schema, so there is a carrier for each):
+- **`AnalysisAlg R`** with `foldAnalysis : AnalysisAlg R → Analysis Γ → R Γ` (the body of `each` has another schema, so there is a carrier for each). It has one field for each constructor of the free presheaf:
   - `onEmpty`, `onPar` — monoidal fan-out
-  - `onChan` — channel label scoping
-  - `onTally`, `onGuard` — cutflow rows and cuts
-  - `onSF` — SF slot scopes
-  - `onHist1D` — leaf histogram reduction
-  - `onEach` — a result for the body's schema, made into one for this schema
-  - `onLet` — the same for the body of `bind`
-  - `onArr` — the same for the analysis after an arrow
+  - `onLeaf` — a histogram or a count
+  - `onAct` — a generator (a cut, scale factor, channel, loop, binding or arrow) on the analysis after it, given that analysis and its result
 
-A new backend is a new algebra; neither the DSL nor user analyses change. `HEP.DSL.Show` (the pretty printer) is the smallest example.
+What differs between generators is said once for each, in `HEP.DSL.Generators` and `HEP.Semantics.Constructs` ([`Meaning.md`](Meaning.md) §5 lists what a new one needs).
+
+A new backend is a new algebra, or a function on the four constructors; neither the DSL nor user analyses change. `HEP.DSL.Show` (the pretty printer) is the smallest example.
 
 What an analysis means as a whole is stated over `agda-categories` in `HEP.Semantics.Meaning` ([`Meaning.md`](Meaning.md)). The evaluators and the lowering are algebras and do not use it; it is proved that they agree with it.

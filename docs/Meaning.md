@@ -2,11 +2,11 @@
 
 This is the plan. For what it is about, read [`Introduction.lagda.md`](Introduction.lagda.md) first.
 
-The plan for step 3′ of the [roadmap](roadmap.md), before collections as values. It makes the categorical meaning of [`Categories.md`](Categories.md) §2 the definition, and everything else a consequence. Stages M0 to M3 are built (§3, §5): the syntax is the free presheaf, steps are the free category, the specification is made of images of its meaning, and the evaluators are proved equal to it.
+The plan for step 3′ of the [roadmap](roadmap.md), before collections as values. It makes the categorical meaning of [`Categories.md`](Categories.md) §2 the definition, and everything else a consequence. Stages M0 to M3 are built, and the part of M4 that makes a new construct cheap (§3, §5): the syntax is the free presheaf, steps are the free category, the specification is made of images of its meaning, and the evaluators are proved equal to it.
 
 ## 1. The problem
 
-Before this step an analysis had several meanings: the fills of `Eval`, the entries of `Cutflow`, the emissions of the core, and the observations of the bridge. Each was its own recursion on syntax, and theorems connected them. So a law had to be proved once per output. The bridge's observations are gone; the evaluators and the core remain as algorithms, so a new construct still needs a case in each.
+Before this step an analysis had several meanings: the fills of `Eval`, the entries of `Cutflow`, the emissions of the core, and the observations of the bridge. Each was its own recursion on syntax, and theorems connected them. So a law had to be proved once per output. The bridge's observations are gone. The evaluators and the core remain as algorithms, but since M4 (§5) they read a generator through its rows, so only the elaboration into the core has a case for each.
 
 The laws of `HEP.Semantics.Step` and `HEP.Semantics.Transport` were also functor laws and naturality, proved one by one. Since M2 they follow from `𝕄` and `meaning`, with the exceptions listed in §3.
 
@@ -75,7 +75,8 @@ A cutflow row is named when the analysis is written: `tally` takes a name, as `h
 | `HEP.Category.CMon` | `CMon`, `hom`, `Forget` |
 | `HEP.Category.FreePresheaf` | terms over any quiver and leaves, `_≈ᵗ_`, `Terms`; `interpret`, `natural`, `interpretation`, `unique`; `free : FreeObject …` |
 | `HEP.Semantics.Weighted` | the monad `weighted` of weighted lists |
-| `HEP.DSL.Generators` | `Gen`, `Leaf`, `Gens` |
+| `HEP.DSL.Generators` | `Gen`, `Leaf`, `Gens`, and the syntactic facts about each |
+| `HEP.Semantics.Constructs` | the facts about each generator and leaf that are proofs |
 | `HEP.DSL.Analysis`, `HEP.DSL.Step` | `Analysis` as `FreeAnalyses.Term`; `Step` as the chains, `via` as the action |
 | `HEP.Semantics.Generators` | `𝕂`, `gen`, `𝕄` |
 | `HEP.Semantics.Observe` | `𝕆`, and `post` for a homomorphism |
@@ -83,7 +84,7 @@ A cutflow row is named when the analysis is written: `tally` takes a name, as `h
 | `HEP.Semantics.Expr`, `HEP.Semantics.Output`, `HEP.DSL.Sites` | the values of expressions and arrows, binning and output records, the declared rows: what the specification and the evaluators share |
 | `HEP.Semantics.Specification` | fills, bins and cutflows, as images of `meaning`. Imports no evaluator |
 | `HEP.Semantics.Meaning.Eval`, `…Cutflow`, `…Core` | the evaluators and the core agree with the specification |
-| `HEP.Semantics.Meaning.Dependence` | `meaning` is a `ValueAlg`; what a variation can change |
+| `HEP.Semantics.Meaning.Nominal`, `…Dependence` | what a variation can change in `meaning`, and in bins |
 | `HEP.MLIR.KernelSpec` | the kernel theorems against the specification |
 | `HEP.Semantics.Meaning.Rename` | what a renaming does to `meaning` |
 | `HEP.Semantics.Step` | the laws of steps, from `𝕄` |
@@ -143,6 +144,7 @@ What is worth taking from `agda-reals` now is the method: say what a thing is by
 | **M2b. Steps are the free category** (done) | `Step` is the category's chains, `via` is the action, and an arrow is one generator. `bind` with a renaming appears only when elaborating to the core. `embed` goes | transport along an arrow is naturality, with no induction on analyses |
 | **M2c. Laws once** (done, with the exceptions of §3) | Transport, renaming and `via` from naturality. Fusing and commuting cuts and weights, from `𝕂`. The old theorems become corollaries, or go | no law of steps has more than one proof by induction on syntax |
 | **M3. The definition** (done) | `meaning` is the specification. The bridge shrinks to the general effect `N` | [`Semantics.md`](Semantics.md) and `CLAUDE.md` name one definition; `rt-test` compares kernels with it |
+| **M4. Cheap constructs** (in part) | What differs between generators is said once for each, and everything else is uniform in them (done). `varsᵍ` proved complete; `GStep` becomes `Step`; the folds that are left become `interpret` where they are one (left) | a new step needs only the clauses listed below, and none of them can be wrong unnoticed |
 
 **M3 as built.**
 
@@ -151,9 +153,50 @@ What is worth taking from `agda-reals` now is the method: say what a thing is by
 - The second translation (`Translate` and `Bridge.Instances`) is removed. `HEP.Semantics.Bridge` keeps only what relates the arrows of `Sim` to `𝕄`; the yields and variances of fills moved to `HEP.Semantics.Yields`, stated about `meaning`.
 - `make rt-test` takes its expected values from the specification. The kernels and the values are byte for byte what they were.
 
-M2 and M3 change many proofs and almost no behaviour. **M4**, after them: `foldAnalysis` and the algebras of `HEP.DSL.Algebra` become `interpret` in a presheaf where they are one. The checks that are not (scale-factor slots, `needScratch`) stay as folds on syntax, and are named as such. Also: `GStep` (`HEP.DSL.Surface`) still chains functions `Analysis → Analysis`, and should become `Step`.
+**M4, the part that is built: the cost of a new construct.** A definition or proof that treats all generators alike now has four clauses (`empty`, `∥`, a leaf, a generator on an analysis), and what differs is said once for each generator.
 
-**Then a new construct is a generator or a leaf, with one clause of meaning.** Transport and the laws of `∥` hold for it at once. `select` is the first to use this: it is an `arr` on collections, with weights.
+- What the syntax says of a generator is in `HEP.DSL.Generators`: its channel path, the variations it uses and names, its scale-factor slots, how often it repeats a row (`kindᵍ`), its printing and its renaming. A leaf has the same kind of facts.
+- What is proved of it is in `HEP.Semantics.Constructs`: each row is on its path; unused variations change nothing; `kindᵍ` is true; renaming commutes with `gen`; rescaling a slot scales weights once or not at all; the core runs its elaboration over the rows of `gen`.
+- `Eval`, `Cutflow`, the path and fill analyses, the static audit and the rewrites are uniform in the generator. A cut that fails gives no rows, so `Cutflow` starts from the zero rows of `cutSites` and merges the body over the rows of `gen`.
+- The guarantees about variations are proved of `meaning` itself (`HEP.Semantics.Meaning.Nominal`). `ValueAlg` and the theorems through it are gone.
+- What is left of the folds is `AnalysisAlg`, with four fields. `HEP.Semantics.Core` still has inductions of its own where its theorems do not assume distinct keys.
+
+**What is left of M4**, in order:
+
+1. **`varsᵍ` is complete**: a variation that is not in `varsᵍ g` is not used, `usesᵍ v g ≡ false`, and the same for `varsˡ` of a leaf. With `gen-unused`, no variation that could change a result is left out of `universes`. Until then a new generator with a wrong `varsᵍ` would silently skip a variation.
+2. `GStep` (`HEP.DSL.Surface`) still chains functions `Analysis → Analysis`, and should become `Step`.
+3. The folds that are left have not been made `interpret` in a presheaf.
+
+### Adding a generator
+
+A generator is a constructor of `Gen`. It needs the following, and coverage checking asks for each but the last two. Checked by adding one that gives a row twice, with two weights.
+
+| Module | Clauses |
+|---|---|
+| `HEP.DSL.Generators` | `pathᵍ`, `usesᵍ`, `varsᵍ`, `slotsᵍ`, `rescaleᵍ`, `kindᵍ`, `plain?`, `headerᵍ`, `renameᵍ`, `renameᵍ-id`, `renameᵍ-∘`, `renameᵍ-path`, `renameᵍ-vars` |
+| `HEP.Semantics.Generators` | `gen`: its meaning |
+| `HEP.Core.Elaborate` | `elaborateᵍ` |
+| `HEP.Semantics.Constructs` | `gen-path`, `gen-unused`, `gen-kind`, `gen-rename`, `gen-rescale`, `elaborate-gen` |
+| `HEP.DSL.Analysis` | a pattern synonym, if wanted |
+| `HEP.Transform.Optimize` | `pruned?`, only if an empty body removes it or it has expressions to simplify |
+
+- A generator that is **plain** (a cut, weight or arrow) also needs a constructor of `Plainly`, and then the clauses `HEP.Semantics.Step` and `HEP.Semantics.Bridge` ask for.
+- **Nothing checks `varsᵍ` against `usesᵍ`**, and it decides which universes run (a proof is next, above). Nor does anything check that `slotsᵍ` reports a scale factor: a slot it omits is not one, as far as the duplicate check knows.
+- If the core cannot express the generator, `HEP.Core.Program`, the lowering and its proofs change too.
+
+### Adding a leaf
+
+| Module | Clauses |
+|---|---|
+| `HEP.DSL.Generators` | `histNameˡ`, `rowNamesˡ`, `selectsˡ`, `observesˡ`, `varsˡ`, `showˡ`, `renameˡ`, `renameˡ-id`, `renameˡ-∘`, `renameˡ-rows`, `renameˡ-vars` |
+| `HEP.Semantics.Output` | `payloadˡ`: its meaning |
+| `HEP.Core.Elaborate` | `elaborateˡ` |
+| `HEP.Semantics.Constructs` | `payload-hists`, `payload-rows`, `payload-unused`, `payload-blind`, `payload-rename`, `elaborate-leaf` |
+| `HEP.Transform.Optimize` | `simplified?` |
+
+This is for a leaf that records fills and ticks. A new kind of record is a new constructor of `Payload`, and a new output: everything that reads records changes. A leaf fills at most one histogram (`histNameˡ`).
+
+**Then transport and the laws of `∥` hold for the new construct at once.** `select` is the first to use this: it is an `arr` on collections, with weights.
 
 **The categorical definition comes first, and the DSL is notation for it**, as in `agda-mlir`, where programs are the morphisms of a free category and the surface syntax only builds them. This replaces an earlier decision to keep `Analysis` as its own datatype.
 
@@ -161,7 +204,7 @@ In M2, kernels print the same text as before, byte for byte. Scale-factor slots 
 
 ## 6. What to watch
 
-- **The guarantees about variations** (`HEP.Semantics.Dependence`) hold of any `ValueAlg`. `meaning` is proved equal to one (`meaning-is-fold`).
+- **The guarantees about variations** are proved of `meaning` (`HEP.Semantics.Meaning.Nominal`), and rest on `gen-unused`.
 - **`make rt-test` runs the specification**, computing each event's bag once per universe.
 - **Checks on syntax stay.** `needScratch`, scale-factor slots and which variation reaches what are about programs, not meanings ([`Categories.md`](Categories.md) §5).
 - **Checking cost.** Keep `meaning` opaque, and reason by its equations.

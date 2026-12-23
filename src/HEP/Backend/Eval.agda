@@ -11,7 +11,8 @@ module HEP.Backend.Eval where
 
 open import Data.Bool.Base using (Bool; false; _∧_; _∨_; not; if_then_else_)
 open import Data.List.Base
-  using (List; []; _∷_; _++_; concatMap; applyUpTo; filterᵇ; length)
+  using (List; []; _∷_; [_]; _++_; concatMap; foldl)
+open import Data.Product.Base using (_×_; _,_)
 open import Data.Maybe.Base using (Maybe; just; nothing)
 open import Data.Nat.Base using (ℕ; suc; _∸_; _≡ᵇ_)
 open import Data.Rational.Base using (ℚ; 0ℚ; _+_; _*_; _-_; _≤ᵇ_)
@@ -26,6 +27,9 @@ open import HEP.Core.Algebra using (algebra; cata)
 open import HEP.DSL.Algebra using (ExprAlg; foldExpr; foldExprs; AnalysisAlg; foldAnalysis)
 open import HEP.DSL.Variations using (Universe; universes; variations)
 
+open import HEP.Semantics.Generators using (gen)
+open import HEP.Semantics.Weighted using (W)
+open import HEP.Semantics.Output using (records; fills)
 open import HEP.Semantics.Expr public
 open import HEP.Semantics.Output public
   using (module FillRecord; FillRecord; mkFill; histPath; varId; fillAxis; value; fillWgt; binOf)
@@ -49,37 +53,21 @@ EvalM : Schema → Set
 EvalM Γ = EvalCtx Γ → List FillRecord
 
 -- Reference evaluation backend.
+-- The context of a row that a generator gives: its channels and its weight.
+rowCtx : ∀ {Γ Δ} → EvalCtx Γ → W × Row Δ → EvalCtx Δ
+rowCtx ctx ((p , w) , r) =
+  mkCtx r (foldl joinPath (ctxPath ctx) p) (ctxWeight ctx * w) (ctxVar ctx)
+
 evalAlg : AnalysisAlg EvalM
 evalAlg = record
-  { onEmpty  = λ _ → []
-  ; onPar    = λ a b ctx → a ctx ++ b ctx
-  ; onChan   = λ label body ctx →
-                 body (record ctx { ctxPath = joinPath (ctxPath ctx) label })
-  ; onGuard  = λ cond body ctx →
-                 if evalIn ctx cond then body ctx else []
-  ; onTally  = λ _ _ _ → []
-  ; onSF     = λ _ wExpr body ctx →
-                 body (record ctx { ctxWeight = ctxWeight ctx * evalIn ctx wExpr })
-  ; onHist1D = λ name x obs ctx →
-                 mkFill
-                   (joinPath (ctxPath ctx) name)
-                   (ctxVar ctx)
-                   x
-                   (evalIn ctx obs)
-                   (ctxWeight ctx)
-                 ∷ []
-  ; onEach   = λ {_} {fs} c es body ctx →
-                 concatMap (λ o → body (mkCtx
-                              (innerRow {fs} o (bindRow (evalExprs (ctxVar ctx) (ctxRow ctx) es)
-                                                        (ctxRow ctx)))
-                              (ctxPath ctx) (ctxWeight ctx) (ctxVar ctx)))
-                           (lookupRow (ctxRow ctx) c)
-  ; onLet    = λ es body ctx →
-                 body (mkCtx (bindRow (evalExprs (ctxVar ctx) (ctxRow ctx) es) (ctxRow ctx))
-                             (ctxPath ctx) (ctxWeight ctx) (ctxVar ctx))
-  ; onArr    = λ f body ctx →
-                 body (mkCtx (⟦ f ⟧⇒ (ctxVar ctx) (ctxRow ctx))
-                             (ctxPath ctx) (ctxWeight ctx) (ctxVar ctx))
+  { onEmpty = λ _ → []
+  ; onPar   = λ a b ctx → a ctx ++ b ctx
+  ; onLeaf  = λ l ctx →
+                concatMap (fills (ctxVar ctx))
+                  (records (ctxVar ctx) l ([ ctxPath ctx ] , ctxWeight ctx) (ctxRow ctx))
+  -- The body, added up over the rows the generator gives.
+  ; onAct   = λ g _ body ctx →
+                concatMap (λ y → body (rowCtx ctx y)) (gen (ctxVar ctx) g (ctxRow ctx))
   }
 
 -- Evaluate over a single event, once per universe in `universes vs`. Every

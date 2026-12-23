@@ -43,6 +43,7 @@ open import HEP.DSL.Dependence using (sameHist)
 open import HEP.DSL.Sites using (cutSites; _≟ᵏ_)
 open import HEP.DSL.Variations using (Universe; universes; variations)
 open import HEP.Semantics.Output
+open import HEP.Semantics.Output public using (at; fills)
 open import HEP.Semantics.Meaning
 
 private
@@ -59,18 +60,9 @@ private
 meaningEvent : Universe → Analysis Γ → Event Γ → List Record
 meaningEvent u a e = meaning u a ([] , weight e) (row e)
 
--- A channel path, joined.
-at : List String → String
-at = foldl joinPath ""
-
 ------------------------------------------------------------------------
 -- Fills
 ------------------------------------------------------------------------
-
--- The fill a record is, if it is one, in the universe it was computed in.
-fills : Universe → Record → List FillRecord
-fills u (filled p n x v w) = [ mkFill (joinPath (at p) n) u x v w ]
-fills u (ticked _ _ _ _)   = []
 
 -- One event, once for each universe in `universes vs`.
 eventFillsUnder : List ℕ → Analysis Γ → Event Γ → List FillRecord

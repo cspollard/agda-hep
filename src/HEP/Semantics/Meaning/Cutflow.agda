@@ -46,7 +46,11 @@ open import HEP.Category.CMon
 open import HEP.Core.Reducer
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis hiding (add)
-open import HEP.DSL.Generators using (histᵍ; tallyᵍ)
+open import HEP.DSL.Generators using (Gen; pathᵍ; belowᵍ)
+open import HEP.Semantics.Constructs using (gen-path; payload-rows; tickNames)
+open import HEP.Semantics.Generators using (gen)
+open import HEP.Semantics.Output using (fillᵖ; tickᵖ; payloadˡ; place)
+open import HEP.Semantics.Weighted using (W; _·_)
 open import HEP.DSL.Variations using (Universe; universes; variations)
 open import HEP.Backend.Eval
 open import HEP.Backend.Cutflow
@@ -55,7 +59,9 @@ open import HEP.Semantics.Cutflow using (cutflow)
 open import HEP.Semantics.Meaning
 open import HEP.Semantics.Specification
 open import HEP.Semantics.Specification public using (Key; count; countAt; entryOf)
-open import HEP.Semantics.Meaning.Eval using (at-within)
+open import HEP.Semantics.Meaning.Eval using (at-++)
+
+open FreeAnalyses using (leaf; act)
 
 private
   variable
@@ -98,6 +104,12 @@ private
   widen f (filled _ _ _ _ _) _ = tt
   widen f (ticked _ _ _ _)   m = f m
 
+  among-leaf : ∀ p w m → All (Among (map (at p ,_) (tickNames m))) (map (place p w) m)
+  among-leaf p w []                = []
+  among-leaf p w (fillᵖ _ _ _ ∷ m) = tt ∷ among-leaf p w m
+  among-leaf p w (tickᵖ _ _ ∷ m)   =
+    here refl ∷ All.map (λ {x} → widen there x) (among-leaf p w m)
+
   among : (a : Analysis Γ) → ∀ u p w r
         → All (Among (cutSites (at p) a)) (meaning u a (p , w) r)
   among empty u p w r = subst (All _) (sym (meaning-none u (p , w) r)) []
@@ -105,30 +117,20 @@ private
     subst (All _) (sym (meaning-∥ u a b (p , w) r))
       (AllP.++⁺ (All.map (λ {x} → widen ∈-++⁺ˡ x) (among a u p w r))
                 (All.map (λ {x} → widen (∈-++⁺ʳ (cutSites (at p) a)) x) (among b u p w r)))
-  among (channel s a) u p w r =
-    subst (All _) (sym (meaning-within u s a p w r))
-      (subst (λ q → All (Among (cutSites q a)) (meaning u a (p ++ [ s ] , w) r))
-             (at-within p s) (among a u (p ++ [ s ]) w r))
-  among (guard c a) u p w r =
-    subst (All _) (sym (meaning-keep u c a (p , w) r)) (either (evalExpr u r c))
+  among (leaf l) u p w r =
+    subst (All _) (sym (meaning-leaf u l (p , w) r))
+      (subst (λ ns → All (Among (map (at p ,_) ns)) (map (place p w) (payloadˡ u l r)))
+             (payload-rows u l r) (among-leaf p w (payloadˡ u l r)))
+  among (act g a) u p w r =
+    subst (All _) (sym (meaning-act u g a (p , w) r))
+      (AllP.concat⁺ (AllP.map⁺ (All.map (λ {y} → one y) (gen-path u g r))))
     where
-      either : ∀ b → All (Among (cutSites (at p) a))
-                         (if b then meaning u a (p , w) r else [])
-      either true  = among a u p w r
-      either false = []
-  among (tally n c) u p w r =
-    subst (All _) (sym (meaning-leaf u (tallyᵍ n c) (p , w) r)) (here refl ∷ [])
-  among (withSF k v a) u p w r =
-    subst (All _) (sym (meaning-weigh u k v a p w r)) (among a u p (w * evalExpr u r v) r)
-  among (hist1D h x e) u p w r =
-    subst (All _) (sym (meaning-leaf u (histᵍ h x e) (p , w) r)) (tt ∷ [])
-  among (along f a) u p w r =
-    subst (All _) (sym (meaning-arr u f a (p , w) r)) (among a u p w _)
-  among (bind es a) u p w r =
-    subst (All _) (sym (meaning-bind u es a (p , w) r)) (among a u p w _)
-  among (each c es a) u p w r =
-    subst (All _) (sym (meaning-each u c es a (p , w) r))
-      (AllP.concat⁺ (AllP.map⁺ (All.universal (λ o → among a u p w _) (lookupRow r c))))
+      one : ∀ y → proj₁ (proj₁ y) ≡ pathᵍ g
+          → All (Among (cutSites (belowᵍ (at p) g) a))
+                (meaning u a ((p , w) · proj₁ y) (proj₂ y))
+      one ((q , v) , x) refl =
+        subst (λ s → All (Among (cutSites s a)) (meaning u a (p ++ q , w * v) x))
+              (at-++ p q) (among a u (p ++ q) (w * v) x)
 
   -- So another key counts none of them.
   silent : ∀ {ks K} → K ∉ ks → ∀ {xs} → All (Among ks) xs → count K xs ≡ 0#
@@ -166,6 +168,125 @@ private
   merge u f g []       = refl
   merge u f g (K ∷ ks) = cong (_ ∷_) (merge u f g ks)
 
+private
+  -- The lines of a leaf's ticks, whose keys are distinct.
+  leaf-rows : ∀ u p w b m → Unique (map (at p ,_) (tickNames m))
+            → concatMap (tickEntry u (at p) w b) m
+              ≡ table u (λ K → only b (count K (map (place p w) m)))
+                        (map (at p ,_) (tickNames m))
+  leaf-rows u p w b []                _ = refl
+  leaf-rows u p w b (fillᵖ h x v ∷ m) d =
+    trans (leaf-rows u p w b m d)
+      (table-cong u (map (at p ,_) (tickNames m)) λ {K} _ →
+         cong (only b) (sym (Reducer.identityˡ countsR (count K (map (place p w) m)))))
+  leaf-rows u p w b (tickᵖ n q ∷ m)   (fresh ∷ d) =
+    cong₂ _∷_ (head b)
+      (trans (leaf-rows u p w b m d)
+         (table-cong u ks λ {K} K∈ → cong (only b) (sym (tail K K∈))))
+    where
+      K₀   = at p , n
+      ks   = map (at p ,_) (tickNames m)
+      rest = map (place p w) m
+
+      K₀∉ : K₀ ∉ ks
+      K₀∉ i = All.lookup fresh i refl
+
+      tail : ∀ K → K ∈ ks → count K (ticked p n q w ∷ rest) ≡ count K rest
+      tail K K∈ rewrite dec-false (K₀ ≟ᵏ K) (λ e → K₀∉ (subst (_∈ ks) (sym e) K∈)) =
+        Reducer.identityˡ countsR _
+
+      first : count K₀ (ticked p n q w ∷ rest) ≡ tick q w
+      first rewrite dec-true (K₀ ≟ᵏ K₀) refl =
+        trans (cong (tick q w ∙_)
+                    (silent K₀∉ (subst (λ ns → All (Among (map (at p ,_) ns)) rest) refl
+                                       (among-leaf p w m))))
+              (Cn.identityʳ _)
+
+      line : ∀ b q → cutEntry u (at p) n w b q ≡ entryOf u K₀ (only b (tick q w))
+      line false q     = refl
+      line true  true  = refl
+      line true  false = refl
+
+      head : ∀ b → cutEntry u (at p) n w b q
+                   ≡ entryOf u K₀ (only b (count K₀ (ticked p n q w ∷ rest)))
+      head b = trans (line b q) (cong (λ c → entryOf u K₀ (only b c)) (sym (first′ q refl)))
+        where
+          first′ : ∀ q′ → q′ ≡ q → count K₀ (ticked p n q w ∷ rest) ≡ tick q w
+          first′ _ _ = first
+
+private
+  -- A generator's action: the body's tables, added up over the rows it gives.
+  cutflow-act
+    : ∀ {Δ} (g : Gen Γ Δ) (a : Analysis Δ) u
+    → (∀ p w r b → Unique (cutSites (at p) a)
+       → cutflow a (mkCutCtx r (at p) w u b)
+         ≡ map (λ K → entryOf u K (if b then count K (meaning u a (p , w) r) else 0#))
+               (cutSites (at p) a))
+    → ∀ p w r b → Unique (cutSites (at p) (act g a))
+    → cutflow (act g a) (mkCutCtx r (at p) w u b)
+      ≡ map (λ K → entryOf u K (if b then count K (meaning u (act g a) (p , w) r) else 0#))
+            (cutSites (at p) (act g a))
+  cutflow-act {Δ = Δ} g a u ih p w r b distinct =
+    trans (from (gen u g r) (gen-path u g r))
+      (table-cong u ks λ {K} _ →
+         cong (λ m → only b (count K m)) (sym (meaning-act u g a (p , w) r)))
+    where
+      ks  = cutSites (belowᵍ (at p) g) a
+      ctx = mkCutCtx r (at p) w u b
+
+      m : W × Row Δ → List Record
+      m (v , x) = meaning u a ((p , w) · v) x
+
+      body : W × Row Δ → List CutEntry
+      body y = cutflow a (rowCtxᶜ ctx y)
+
+      OnPath : W × Row Δ → Set
+      OnPath y = proj₁ (proj₁ y) ≡ pathᵍ g
+
+      one : ∀ y → OnPath y → body y ≡ table u (λ K → only b (count K (m y))) ks
+      one ((q , v) , x) refl =
+        trans (cong (λ s → cutflow a (mkCutCtx x s (w * v) u b)) (sym (at-++ p q)))
+          (trans (ih (p ++ q) (w * v) x b
+                    (subst (λ s → Unique (cutSites s a)) (sym (at-++ p q)) distinct))
+            (cong (λ s → table u (λ K → only b (count K (m ((q , v) , x)))) (cutSites s a))
+                  (at-++ p q)))
+
+      loop : ∀ ys → All OnPath ys → (acc : Key → Counts)
+           → foldl (zipWith mergeCutEntry) (table u acc ks) (map body ys)
+             ≡ table u (λ K → acc K ∙ only b (count K (concatMap m ys))) ks
+      loop [] [] acc =
+        table-cong u ks λ {K} _ →
+          sym (trans (cong (acc K ∙_) (none b)) (Cn.identityʳ _))
+        where
+          none : ∀ b → only b 0# ≡ 0#
+          none true  = refl
+          none false = refl
+      loop (y ∷ ys) (py ∷ ps) acc =
+        trans (cong (λ t → foldl (zipWith mergeCutEntry) t (map body ys))
+                 (trans (cong (zipWith mergeCutEntry (table u acc ks)) (one y py))
+                        (merge u acc (λ K → only b (count K (m y))) ks)))
+          (trans (loop ys ps (λ K → acc K ∙ only b (count K (m y))))
+            (table-cong u ks λ {K} _ →
+               trans (Reducer.assoc countsR (acc K) _ _)
+                 (cong (acc K ∙_)
+                   (sym (trans (cong (only b) (count-++ K (m y) (concatMap m ys)))
+                               (only-∙ b _ _))))))
+
+      from : ∀ ys → All OnPath ys
+           → addRows (zeroRows u ks) (map body ys)
+             ≡ table u (λ K → only b (count K (concatMap m ys))) ks
+      from [] [] = LP.map-cong (λ (s , n) → sym (none b (s , n))) ks
+        where
+          none : ∀ b K → entryOf u K (only b 0#) ≡ mkCutEntry u (proj₁ K) (proj₂ K) 0 0 0ℚ 0ℚ
+          none true  K = refl
+          none false K = refl
+      from (y ∷ ys) (py ∷ ps) =
+        trans (cong (λ t → foldl (zipWith mergeCutEntry) t (map body ys)) (one y py))
+          (trans (loop ys ps (λ K → only b (count K (m y))))
+            (table-cong u ks λ {K} _ →
+               sym (trans (cong (only b) (count-++ K (m y) (concatMap m ys)))
+                          (only-∙ b _ _))))
+
 cutflow-meaning
   : (a : Analysis Γ) → ∀ u p w r b → Unique (cutSites (at p) a)
   → cutflow a (mkCutCtx r (at p) w u b)
@@ -202,88 +323,13 @@ cutflow-meaning (a ∥ a′) u p w r b distinct with unique-++⁻ (cutSites (at 
           (trans (cong (_∙ count K m′)
                        (silent (λ i → apart (i , j)) (among a u p w r)))
                  (Reducer.identityˡ countsR _)))
-cutflow-meaning (channel s a) u p w r b distinct =
-  trans (cong (λ q → cutflow a (mkCutCtx r q w u b)) (sym (at-within p s)))
-    (trans (cutflow-meaning a u (p ++ [ s ]) w r b
-              (subst (λ q → Unique (cutSites q a)) (sym (at-within p s)) distinct))
-      (cong₂ (λ q m → table u (λ K → only b (count K m)) (cutSites q a))
-             (at-within p s) (sym (meaning-within u s a p w r))))
-cutflow-meaning (guard c a) u p w r b distinct =
-  trans (cutflow-meaning a u p w r (b ∧ evalExpr u r c) distinct)
-    (table-cong u _ λ {K} _ →
-       trans (both b (evalExpr u r c) K)
-             (cong (λ m → only b (count K m)) (sym (meaning-keep u c a (p , w) r))))
-  where
-    both : ∀ b q K → only (b ∧ q) (count K (meaning u a (p , w) r))
-                     ≡ only b (count K (if q then meaning u a (p , w) r else []))
-    both true  true  K = refl
-    both true  false K = refl
-    both false q     K = refl
-cutflow-meaning (tally n c) u p w r b _ =
-  cong (_∷ [])
-    (trans (line b (evalExpr u r c))
-           (cong (λ m → entryOf u K (only b (count K m)))
-                 (sym (meaning-leaf u (tallyᵍ n c) (p , w) r))))
-  where
-    K = at p , n
-
-    one : ∀ q → count K [ ticked p n q w ] ≡ tick q w
-    one q rewrite dec-true (K ≟ᵏ K) refl = Cn.identityʳ _
-
-    line : ∀ b q → cutEntry u (at p) n w b q ≡ entryOf u K (only b (count K [ ticked p n q w ]))
-    line false q     = refl
-    line true  true  = cong (entryOf u K) (sym (one true))
-    line true  false = cong (entryOf u K) (sym (one false))
-cutflow-meaning (withSF k v a) u p w r b distinct =
-  trans (cutflow-meaning a u p (w * evalExpr u r v) r b distinct)
-    (cong (λ m → table u (λ K → only b (count K m)) (cutSites (at p) a))
-          (sym (meaning-weigh u k v a p w r)))
-cutflow-meaning (hist1D h x e) u p w r b _ = refl
-cutflow-meaning (along f a) u p w r b distinct =
-  trans (cutflow-meaning a u p w _ b distinct)
-    (cong (λ m → table u (λ K → only b (count K m)) (cutSites (at p) a))
-          (sym (meaning-arr u f a (p , w) r)))
-cutflow-meaning (bind es a) u p w r b distinct =
-  trans (cutflow-meaning a u p w _ b distinct)
-    (cong (λ m → table u (λ K → only b (count K m)) (cutSites (at p) a))
-          (sym (meaning-bind u es a (p , w) r)))
-cutflow-meaning (each {fs} c es a) u p w r b distinct =
-  trans (cong (λ t → foldl (λ t o → zipWith mergeCutEntry t (body o b)) t (lookupRow r c))
-              (cutflow-meaning a u p w (innerRow {fs} zeroObj r′) false distinct))
-    (trans (loop (lookupRow r c) (λ _ → 0#))
-      (table-cong u ks λ {K} _ →
-         trans (Reducer.identityˡ countsR _)
-               (cong (λ l → only b (count K l)) (sym (meaning-each u c es a (p , w) r)))))
-  where
-    r′ = bindRow (evalExprs u r es) r
-    ks = cutSites (at p) a
-    m  : ORow fs → List Record
-    m o = meaning u a (p , w) (innerRow {fs} o r′)
-
-    body : ORow fs → Bool → List CutEntry
-    body o reached = cutflow a (mkCutCtx (innerRow {fs} o r′) (at p) w u reached)
-
-    loop : ∀ os (acc : Key → Counts)
-         → foldl (λ t o → zipWith mergeCutEntry t (body o b)) (table u acc ks) os
-           ≡ table u (λ K → acc K ∙ only b (count K (concatMap m os))) ks
-    loop [] acc =
-      table-cong u ks λ {K} _ →
-        sym (trans (cong (acc K ∙_) (none b)) (Cn.identityʳ _))
-      where
-        none : ∀ b → only b 0# ≡ 0#
-        none true  = refl
-        none false = refl
-    loop (o ∷ os) acc =
-      trans (cong (λ t → foldl (λ t o → zipWith mergeCutEntry t (body o b)) t os)
-               (trans (cong (zipWith mergeCutEntry (table u acc ks))
-                            (cutflow-meaning a u p w (innerRow {fs} o r′) b distinct))
-                      (merge u acc (λ K → only b (count K (m o))) ks)))
-        (trans (loop os (λ K → acc K ∙ only b (count K (m o))))
-          (table-cong u ks λ {K} _ →
-             trans (Reducer.assoc countsR (acc K) _ _)
-               (cong (acc K ∙_)
-                 (sym (trans (cong (only b) (count-++ K (m o) (concatMap m os)))
-                             (only-∙ b _ _))))))
+cutflow-meaning (leaf l) u p w r b distinct =
+  trans (leaf-rows u p w b (payloadˡ u l r)
+          (subst (λ ns → Unique (map (at p ,_) ns)) (sym (payload-rows u l r)) distinct))
+    (cong₂ (λ m ns → table u (λ K → only b (count K m)) (map (at p ,_) ns))
+           (sym (meaning-leaf u l (p , w) r)) (payload-rows u l r))
+cutflow-meaning (act g a) u p w r b distinct =
+  cutflow-act g a u (cutflow-meaning a u) p w r b distinct
 
 ------------------------------------------------------------------------
 -- Events and streams

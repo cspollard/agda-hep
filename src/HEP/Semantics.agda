@@ -11,7 +11,7 @@
 -- See `docs/Semantics.md`.
 module HEP.Semantics where
 
-open import Data.Bool.Base using (if_then_else_)
+open import Data.Bool.Base using (true; false; if_then_else_)
 open import Data.List.Base using (foldl; List; []; _∷_; _++_; foldr; concatMap)
 open import Data.List.Properties using (concatMap-++; ++-assoc)
 open import Data.List.Relation.Binary.Permutation.Propositional
@@ -20,7 +20,7 @@ open import Data.List.Relation.Binary.Permutation.Propositional.Properties
   using (++⁺)
 open import Data.Maybe.Base using (just)
 open import Data.Nat.Base using (ℕ)
-open import Data.Rational.Base using (ℚ; 0ℚ; _+_; _*_)
+open import Data.Rational.Base using (ℚ; 0ℚ; 1ℚ; _+_; _*_)
 import Data.Rational.Properties as ℚP
 open import Data.String.Base using (String)
 open import Relation.Binary.PropositionalEquality
@@ -31,10 +31,14 @@ open import HEP.Core.Algebra using (Algebra; algebra; cata)
 open import HEP.DSL.Types
 open import Data.List.Base using () renaming (_++_ to _++ˡ_)
 open import HEP.DSL.Analysis
+open import HEP.DSL.Generators using (Gen; withinᵍ; keepᵍ; weighᵍ; arrᵍ; eachᵍ; bindᵍ)
+open import HEP.Semantics.Generators using (gen)
 open import HEP.DSL.Arrow using (_⇒_)
 open import HEP.DSL.Algebra using (foldAnalysis)
 open import HEP.DSL.Variations using (Universe; universes; variations)
 open import HEP.Backend.Eval
+
+open FreeAnalyses using (act)
 
 private
   variable
@@ -77,15 +81,22 @@ exact p = mk≋ λ ctx → ↭-reflexive (p ctx)
 ∥-cong : a ≋ a′ → b ≋ b′ → (a ∥ b) ≋ (a′ ∥ b′)
 ∥-cong p q = mk≋ λ ctx → ++⁺ (at p ctx) (at q ctx)
 
+private
+  concatMap-↭ : ∀ {A : Set} {f g : A → List FillRecord} → (∀ x → f x ↭ g x)
+              → ∀ xs → concatMap f xs ↭ concatMap g xs
+  concatMap-↭ p []       = refl
+  concatMap-↭ p (x ∷ xs) = ++⁺ (p x) (concatMap-↭ p xs)
+
+-- Under any generator.
+act-cong : ∀ {Δ} (g : Gen Γ Δ) {a b : Analysis Δ} → a ≋ b → act g a ≋ act g b
+act-cong g p = mk≋ λ ctx →
+  concatMap-↭ (λ y → at p (rowCtx ctx y)) (gen (ctxVar ctx) g (ctxRow ctx))
+
 channel-cong : ∀ s → a ≋ b → channel s a ≋ channel s b
-channel-cong s p = mk≋ λ ctx → at p _
+channel-cong s = act-cong (withinᵍ s)
 
 guard-cong : ∀ (q : Expr Γ bool) → a ≋ b → guard q a ≋ guard q b
-guard-cong {Γ} {a} {b} q p = mk≋ λ ctx → go ctx (evalIn ctx q)
-  where
-    go : ∀ ctx x → (if x then ⟦ a ⟧ ctx else []) ↭ (if x then ⟦ b ⟧ ctx else [])
-    go ctx Data.Bool.Base.true  = at p ctx
-    go ctx Data.Bool.Base.false = refl
+guard-cong q = act-cong (keepᵍ q)
 
 when-cong : ∀ (q : Expr Γ bool) → a ≋ b → when q a ≋ when q b
 when-cong q p = mk≋ λ ctx → at (guard-cong q p) ctx
@@ -94,29 +105,68 @@ branch-cong : ∀ (q : Expr Γ bool) → a ≋ a′ → b ≋ b′ → branch q 
 branch-cong q p r = ∥-cong ≋-refl (∥-cong (guard-cong q p) (guard-cong (notB q) r))
 
 withSF-cong : ∀ k (w : Expr Γ num) → a ≋ b → withSF k w a ≋ withSF k w b
-withSF-cong k w p = mk≋ λ ctx → at p _
+withSF-cong k w = act-cong (weighᵍ k w)
 
 bind-cong : ∀ {vs} (es : Exprs Γ vs) {a b : Analysis (vars vs ++ˡ Γ)}
           → a ≋ b → bind es a ≋ bind es b
-bind-cong es p = mk≋ λ ctx → at p _
+bind-cong es = act-cong (bindᵍ es)
 
 along-cong : ∀ {Δ} (f : Γ ⇒ Δ) {a b : Analysis Δ} → a ≋ b → along f a ≋ along f b
-along-cong f p = mk≋ λ ctx → at p _
+along-cong f = act-cong (arrᵍ f)
 
 each-cong : ∀ {fs vs} (c : Ref Γ (objs fs)) (es : Exprs Γ vs)
               {a b : Analysis (inner fs (vars vs ++ˡ Γ))}
           → a ≋ b → each c es a ≋ each c es b
-each-cong {fs = fs} c es {a} {b} p = mk≋ λ ctx → go ctx (lookupRow (ctxRow ctx) c)
-  where
-    body : EvalCtx _ → ORow fs → EvalCtx (inner fs _)
-    body ctx o =
-      mkCtx (innerRow {fs} o (bindRow (evalExprs (ctxVar ctx) (ctxRow ctx) es) (ctxRow ctx)))
-            (ctxPath ctx) (ctxWeight ctx) (ctxVar ctx)
+each-cong c es = act-cong (eachᵍ c es)
 
-    go : ∀ ctx os → concatMap (λ o → ⟦ a ⟧ (body ctx o)) os
-                      ↭ concatMap (λ o → ⟦ b ⟧ (body ctx o)) os
-    go ctx []       = refl
-    go ctx (o ∷ os) = ++⁺ (at p (body ctx o)) (go ctx os)
+------------------------------------------------------------------------
+-- What each generator does to the context
+------------------------------------------------------------------------
+
+private
+  -- One row, of weight `v`.
+  one-row : ∀ (a : Analysis Γ) r p w u
+          → ⟦ a ⟧ (mkCtx r p (w * 1ℚ) u) ++ [] ≡ ⟦ a ⟧ (mkCtx r p w u)
+  one-row a r p w u =
+    ≡-trans (Data.List.Properties.++-identityʳ _)
+            (cong (λ v → ⟦ a ⟧ (mkCtx r p v u)) (ℚP.*-identityʳ w))
+
+eval-within : ∀ s (a : Analysis Γ) ctx
+            → ⟦ channel s a ⟧ ctx
+              ≡ ⟦ a ⟧ (record ctx { ctxPath = joinPath (ctxPath ctx) s })
+eval-within s a (mkCtx r p w u) = one-row a r (joinPath p s) w u
+
+eval-keep : ∀ (c : Expr Γ bool) a ctx
+          → ⟦ guard c a ⟧ ctx ≡ (if evalIn ctx c then ⟦ a ⟧ ctx else [])
+eval-keep c a (mkCtx r p w u) with evalExpr u r c
+... | true  = one-row a r p w u
+... | false = refl
+
+eval-weigh : ∀ k (v : Expr Γ num) a ctx
+           → ⟦ withSF k v a ⟧ ctx
+             ≡ ⟦ a ⟧ (record ctx { ctxWeight = ctxWeight ctx * evalIn ctx v })
+eval-weigh k v a ctx = Data.List.Properties.++-identityʳ _
+
+eval-arr : ∀ {Δ} (f : Γ ⇒ Δ) (a : Analysis Δ) r p w u
+         → ⟦ along f a ⟧ (mkCtx r p w u) ≡ ⟦ a ⟧ (mkCtx (⟦ f ⟧⇒ u r) p w u)
+eval-arr f a r p w u = one-row a (⟦ f ⟧⇒ u r) p w u
+
+eval-bind : ∀ {vs} (es : Exprs Γ vs) a r p w u
+          → ⟦ bind es a ⟧ (mkCtx r p w u)
+            ≡ ⟦ a ⟧ (mkCtx (bindRow (evalExprs u r es) r) p w u)
+eval-bind es a r p w u = one-row a (bindRow (evalExprs u r es) r) p w u
+
+eval-each : ∀ {fs vs} (c : Ref Γ (objs fs)) (es : Exprs Γ vs)
+              (a : Analysis (inner fs (vars vs ++ˡ Γ))) r p w u
+          → ⟦ each c es a ⟧ (mkCtx r p w u)
+            ≡ concatMap (λ o → ⟦ a ⟧ (mkCtx (innerRow o (bindRow (evalExprs u r es) r)) p w u))
+                        (lookupRow r c)
+eval-each c es a r p w u =
+  ≡-trans (Data.List.Properties.concatMap-map _ _ (lookupRow r c))
+    (Data.List.Properties.concatMap-cong
+       (λ o → cong (λ v → ⟦ a ⟧ (mkCtx (innerRow o (bindRow (evalExprs u r es) r)) p v u))
+                   (ℚP.*-identityʳ w))
+       (lookupRow r c))
 
 ------------------------------------------------------------------------
 -- Streams

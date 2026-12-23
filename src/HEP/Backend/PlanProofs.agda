@@ -37,6 +37,7 @@ open import Relation.Nullary.Decidable.Core using (yes; no; T?)
 open import HEP.DSL.Types using (Schema; Axis; Row; innerRow; lookupRow; bindRow)
 open import HEP.DSL.Analysis
 open import HEP.DSL.Arrow using (valuesOf)
+open import HEP.DSL.Generators using (varsˡ; varsᵍ)
 open import HEP.DSL.Variations using (Universe; universes; unionℕ; exprVars; exprsVars; variations)
 open import HEP.DSL.Dependence using (reaches; selects)
 open import HEP.Backend.Eval using (evalExprs; evalExpr)
@@ -44,6 +45,8 @@ open import HEP.Core.Program
 open import HEP.Backend.Static using (programHists)
 open import HEP.Backend.StaticProofs using (MemHist; unionHists-memˡ; unionHists-memʳ)
 open import HEP.Backend.Plan
+
+open FreeAnalyses using (leaf; act)
 
 private
   variable
@@ -94,19 +97,10 @@ exprsVars-unique done         = []
 exprsVars-unique (n ≔ e ⨾ es) = unionℕ-unique (exprVars e) (exprsVars-unique es)
 
 variations-unique : ∀ (a : Analysis Γ) → Unique (variations a)
-variations-unique empty          = []
-variations-unique (a ∥ b)        = unionℕ-unique (variations a) (variations-unique b)
-variations-unique (channel s a)  = variations-unique a
-variations-unique (guard c a)    = unionℕ-unique (exprVars c) (variations-unique a)
-variations-unique (tally n c)    = exprVars-unique c
-variations-unique (withSF k w a) = unionℕ-unique (exprVars w) (variations-unique a)
-variations-unique (hist1D n x e) = exprVars-unique e
-variations-unique (each c es a)  =
-  unionℕ-unique (exprsVars es) (variations-unique a)
-variations-unique (bind es a)    =
-  unionℕ-unique (exprsVars es) (variations-unique a)
-variations-unique (along f a)    =
-  unionℕ-unique (exprsVars (valuesOf f)) (variations-unique a)
+variations-unique empty     = []
+variations-unique (a ∥ b)   = unionℕ-unique (variations a) (variations-unique b)
+variations-unique (leaf l)  = unionℕ-unique (varsˡ l) []
+variations-unique (act g a) = unionℕ-unique (varsᵍ g) (variations-unique a)
 
 universes-unique : ∀ {vs} → Unique vs → Unique (universes vs)
 universes-unique {vs} u = fresh vs ∷ UniqueP.map⁺ just-injective u

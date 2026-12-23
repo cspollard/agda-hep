@@ -339,7 +339,7 @@ This is worth having when the calibration is expensive and the cut removes most 
 
 Suppose there are ten kinds of step and five kinds of output. If each pair can interact, there are fifty cases to get right, and a new step adds five more. Here a step is described once, by the rows it gives, and an output once, by how it adds, and the naturality above covers every pair.
 
-That is the state of the mathematics. The code is part of the way there: a new step still needs a case in each evaluator, and a proof that the case agrees with `meaning`, which is the specification. Removing those is what is left of the [plan](Meaning.md).
+That is the state of the mathematics. The code is close to that. The evaluators read a step only through its rows, so they need nothing new. A new step still says a few things about its syntax, such as which variations it reads and how to rename it, proves that they agree with its rows, and gives its lowering into the core ([the list](Meaning.md)).
 
 ## 8. From here to a kernel
 

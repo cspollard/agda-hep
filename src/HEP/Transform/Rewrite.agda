@@ -29,6 +29,8 @@ open import HEP.DSL.Show using (showExpr)
 open import HEP.Semantics
 open import HEP.Semantics.Laws
 
+open FreeAnalyses using (leaf; act)
+
 private
   variable
     Γ : Schema
@@ -85,26 +87,13 @@ fuseCuts (a ∥ b) =
   let rewritten a′ p s = fuseCuts a
       rewritten b′ q t = fuseCuts b
   in rewritten (a′ ∥ b′) (∥-cong p q) (s ++ t)
-fuseCuts (channel n a) =
-  let rewritten a′ p s = fuseCuts a
-  in rewritten (channel n a′) (channel-cong n p) s
 fuseCuts (guard c a) =
   let rewritten a′ p s = fuseCuts a
   in andThen (rewritten (guard c a′) (guard-cong c p) s) (fuse c a′)
-fuseCuts (tally n c) = keep (tally n c)
-fuseCuts (bind es a) =
+fuseCuts (leaf l) = keep (leaf l)
+fuseCuts (act g a) =
   let rewritten a′ p s = fuseCuts a
-  in rewritten (bind es a′) (bind-cong es p) s
-fuseCuts (along f a) =
-  let rewritten a′ p s = fuseCuts a
-  in rewritten (along f a′) (along-cong f p) s
-fuseCuts (each c es a) =
-  let rewritten a′ p s = fuseCuts a
-  in rewritten (each c es a′) (each-cong c es p) s
-fuseCuts (withSF k w a) =
-  let rewritten a′ p s = fuseCuts a
-  in rewritten (withSF k w a′) (withSF-cong k w p) s
-fuseCuts (hist1D n x e) = keep (hist1D n x e)
+  in rewritten (act g a′) (act-cong g p) s
 
 ------------------------------------------------------------------------
 -- Sharing across a fan-out
@@ -172,26 +161,10 @@ share (a ∥ b) =
   let rewritten a′ p s = share a
       rewritten b′ q t = share b
   in andThen (rewritten (a′ ∥ b′) (∥-cong p q) (s ++ t)) (merge a′ b′)
-share (channel n a) =
+share (leaf l) = keep (leaf l)
+share (act g a) =
   let rewritten a′ p s = share a
-  in rewritten (channel n a′) (channel-cong n p) s
-share (guard c a) =
-  let rewritten a′ p s = share a
-  in rewritten (guard c a′) (guard-cong c p) s
-share (tally n c) = keep (tally n c)
-share (bind es a) =
-  let rewritten a′ p s = share a
-  in rewritten (bind es a′) (bind-cong es p) s
-share (along f a) =
-  let rewritten a′ p s = share a
-  in rewritten (along f a′) (along-cong f p) s
-share (each c es a) =
-  let rewritten a′ p s = share a
-  in rewritten (each c es a′) (each-cong c es p) s
-share (withSF k w a) =
-  let rewritten a′ p s = share a
-  in rewritten (withSF k w a′) (withSF-cong k w p) s
-share (hist1D n x e) = keep (hist1D n x e)
+  in rewritten (act g a′) (act-cong g p) s
 
 optimise : (a : Analysis Γ) → Rewrite a
 optimise a =

@@ -52,6 +52,7 @@ open import HEP.Semantics.Expr using (evalExpr; evalExprs; ⟦_⟧⇒)
 open import HEP.Semantics.Weighted
 open import HEP.Semantics.Generators
 open import HEP.Semantics.Observe
+open import HEP.Semantics.Output public using (Record; filled; ticked; records)
 open FreeAnalyses using (_≈ᵗ_; _⇒ˢ_; actˢ; leaf; act; module Extend)
 
 private variable
@@ -59,16 +60,8 @@ private variable
   fs vs : Fields
   A   : Set
 
-data Record : Set where
-  filled : List String → String → Axis → (value weight : ℚ) → Record
-  ticked : List String → String → (passed : Bool) → (weight : ℚ) → Record
-
 Bag : CommutativeMonoid 0ℓ 0ℓ
 Bag = ++-commutativeMonoid {A = Record}
-
-records : Universe → Leaf Γ → W → Row Γ → List Record
-records u (histᵍ n x e) (p , w) r = [ filled p n x (evalExpr u r e) w ]
-records u (tallyᵍ n c)  (p , w) r = [ ticked p n (evalExpr u r c) w ]
 
 module Meaning (u : Universe) = Extend (Output.outputs Bag u) (records u)
 
@@ -126,6 +119,13 @@ add-concatMap : (o : W → A → List Record) → ∀ w (m : Weighted A)
               → add o w m ≡ concatMap (λ (v , x) → o (w · v) x) m
 add-concatMap o w []            = refl
 add-concatMap o w ((v , x) ∷ m) = cong (o (w · v) x ++_) (add-concatMap o w m)
+
+-- A generator's action, added up as lists.
+meaning-act : ∀ u (g : Gen Γ Δ) (a : Analysis Δ) w r
+           → meaning u (act g a) w r
+             ≡ concatMap (λ (v , x) → meaning u a (w · v) x) (gen u g r)
+meaning-act u g a w r =
+  trans (act-meaning u g a w r) (add-concatMap (meaning u a) w (gen u g r))
 
 private
   add-single : (o : W → A → List Record) → ∀ w v (x : A) → add o w [ v , x ] ≡ o (w · v) x

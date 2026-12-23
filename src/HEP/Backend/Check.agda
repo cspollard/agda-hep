@@ -8,7 +8,7 @@ open import Data.Bool.Base using (Bool; true; false; _∧_; _∨_; if_then_else_
 open import Data.Bool.ListAction using (all; any)
 open import Data.Char.Base using (Char; toℕ)
 open import Data.List.Base
-  using (List; []; _∷_; _++_; map; concatMap; filterᵇ; deduplicate; deduplicateᵇ)
+  using (fromMaybe; List; []; _∷_; _++_; map; concatMap; filterᵇ; deduplicate; deduplicateᵇ)
 open import Data.Nat.Base using (ℕ; zero; suc; _≤ᵇ_; _≡ᵇ_)
 open import Data.Nat.Show using (show)
 open import Data.Product.Base using (_×_; _,_; proj₁; proj₂; uncurry)
@@ -26,6 +26,9 @@ open import HEP.DSL.Sites public using (_≟ᵏ_)
 open import HEP.Backend.Static using (reapplied; clashes)
 open import HEP.Core.Program using (histSites)
 open import HEP.Core.Elaborate using (elaborate)
+open import HEP.DSL.Generators using (pathᵍ; histNameˡ)
+
+open FreeAnalyses using (leaf; act)
 
 data Problem : Set where
   duplicateSF   : (slot : ℕ) → Problem         -- applied inside itself
@@ -107,16 +110,10 @@ schemaProblems Γ = nameProblems (map colName Γ) ++ fieldProblems Γ
 
 -- The channel and histogram names, which are joined with '/' into paths.
 labels : ∀ {Γ} → Analysis Γ → List String
-labels empty          = []
-labels (a ∥ b)        = labels a ++ labels b
-labels (channel s a)  = s ∷ labels a
-labels (guard _ a)    = labels a
-labels (tally _ _)    = []
-labels (withSF _ _ a) = labels a
-labels (hist1D n _ _) = n ∷ []
-labels (each _ _ a)   = labels a
-labels (bind _ a)     = labels a
-labels (along _ a)    = labels a
+labels empty     = []
+labels (a ∥ b)   = labels a ++ labels b
+labels (leaf l)  = fromMaybe (histNameˡ l)
+labels (act g a) = pathᵍ g ++ labels a
 
 private
   hasSlash : String → Bool
