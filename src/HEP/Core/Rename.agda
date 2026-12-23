@@ -14,10 +14,10 @@ private variable
 renameᵖ : Ren Γ Δ → Program Δ → Program Γ
 renameᵖ ρ skip        = skip
 renameᵖ ρ (a & b)     = renameᵖ ρ a & renameᵖ ρ b
-renameᵖ ρ (guard c a) = guard (rename ρ c) (renameᵖ ρ a)
+renameᵖ ρ (onlyIf c a) = onlyIf (rename ρ c) (renameᵖ ρ a)
 renameᵖ ρ (scale v a) = scale (rename ρ v) (renameᵖ ρ a)
 renameᵖ ρ (put moments site e) = put moments site (rename ρ e)
 renameᵖ ρ (put counts k e)     = put counts k (rename ρ e)
-renameᵖ ρ (each {fs} {vs} c es a) =
-  each (ren ρ c) (renames ρ es) (renameᵖ (innerʳ fs (underʳ vs ρ)) a)
-renameᵖ ρ (bind {vs} es a) = bind (renames ρ es) (renameᵖ (underʳ vs ρ) a)
+renameᵖ ρ (forObjects {fs} {vs} c es a) =
+  forObjects (ren ρ c) (renames ρ es) (renameᵖ (innerʳ fs (underʳ vs ρ)) a)
+renameᵖ ρ (define {vs} es a) = define (renames ρ es) (renameᵖ (underʳ vs ρ) a)

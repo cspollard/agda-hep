@@ -1,9 +1,11 @@
 # DSL & Backend Algebras
 
-This document covers the deep-embedded analysis language and its initial-algebra interface:
+This document covers the analysis language and its interface for backends. For what an analysis means, and why it is built this way, read the [introduction](Introduction.lagda.md) first.
 
 - [`HEP.DSL.Types`](../src/HEP/DSL/Types.agda)
+- [`HEP.DSL.Generators`](../src/HEP/DSL/Generators.agda)
 - [`HEP.DSL.Analysis`](../src/HEP/DSL/Analysis.agda)
+- [`HEP.DSL.Step`](../src/HEP/DSL/Step.agda)
 - [`HEP.DSL.Surface`](../src/HEP/DSL/Surface.agda)
 - [`HEP.DSL.Algebra`](../src/HEP/DSL/Algebra.agda)
 - [`HEP.DSL.Show`](../src/HEP/DSL/Show.agda)
@@ -26,16 +28,17 @@ This document covers the deep-embedded analysis language and its initial-algebra
 Both syntax trees are indexed by the schema `Γ`:
 
 1. **`Expr Γ τ`** — the single, typed expression language: `col`, `lit`, `litB`, `add`, `mul`, `ge`, `eqN`, `andB`, `orB`, `notB`, branchless `ite`, the systematic `varied` and `fold` over a collection. `# "pt"` looks a column up by name; a missing column or a type mismatch is a type error.
-2. **`Analysis Γ`** — composable analysis graphs:
+2. **`Analysis Γ`** — composable analysis graphs. It is not a datatype of its own: it is the type of terms of the free presheaf of commutative monoids (`HEP.Category.FreePresheaf`) on the leaves, over the free category on the generators of `HEP.DSL.Generators`. Everything below is a leaf, `∅`, `∥`, or a generator in front of an analysis, and the names are notation (pattern synonyms) for them:
    - **Applicative / SMC fan-out:** `empty`, `_∥_` (shares a single event stream).
    - **Channel scoping:** `channel` (and helper `channelWithCut`).
    - **`Selective` control flow:** `when`, `branch` (and helper `condSF`).
    - **Scale factors:** `withSF` (slot ID + weight expression). Systematic variations are not a scope but an expression, `varied v nominal shifted`.
    - **Leaf reductions:** `hist1D` (name, axis, observable) and `tally` (name, cut), a cutflow row. `when c` is `tally` with the printed cut as its name, then `guard c`; `whenAs` and `cutAs` take a name.
-   - **Binding:** `bind` computes values once and runs an analysis on the row with them ahead of the columns. `letˢ` and arrows between schemas act through it ([`Categories.md`](Categories.md) §9).
+   - **Binding:** `bind` computes values once and runs an analysis on the row with them ahead of the columns.
+   - **Arrows:** `along f` runs an analysis of `Δ` on the columns that the arrow `f : Γ ⇒ Δ` computes; `letˢ` adds one column this way ([`Categories.md`](Categories.md) §9).
    - **Per object:** `each` (and `forEach` by name) runs an analysis of the collection's fields and the event's scalars once per object; `forEachWith` also passes in values computed once per event.
 
-Every constructor is plain syntax, with no host functions, so every backend can inspect the analysis before running any event. A schema column may be a collection of objects with scalar fields (`"jets" ∶* fields`); `fold` maps each object to items, then runs a step from a start state over them, the state being a tuple of scalars. Folds are values (`HEP.DSL.Fold`, see [`moore-and-histograms.md`](moore-and-histograms.md)) that combine with `map`, `zipWith`, `premap` and `prefilter` and run with `over`; `sumOver`, `countOf`, `maxOver`, `anyOf`, `allOf` and `leadingOf` are shorthands. Items read one object's fields and the event's scalars, so folds do not nest, and neither does `each`.
+Every generator and leaf is plain syntax, with no host functions, so every backend can inspect the analysis before running any event. A schema column may be a collection of objects with scalar fields (`"jets" ∶* fields`); `fold` maps each object to items, then runs a step from a start state over them, the state being a tuple of scalars. Folds are values (`HEP.DSL.Fold`, see [`moore-and-histograms.md`](moore-and-histograms.md)) that combine with `map`, `zipWith`, `premap` and `prefilter` and run with `over`; `sumOver`, `countOf`, `maxOver`, `anyOf`, `allOf` and `leadingOf` are shorthands. Items read one object's fields and the event's scalars, so folds do not nest, and neither does `each`.
 
 ---
 
@@ -50,7 +53,8 @@ Every constructor is plain syntax, with no host functions, so every backend can 
   - `onHist1D` — leaf histogram reduction
   - `onEach` — a result for the body's schema, made into one for this schema
   - `onLet` — the same for the body of `bind`
+  - `onArr` — the same for the analysis after an arrow
 
 A new backend is a new algebra; neither the DSL nor user analyses change. `HEP.DSL.Show` (the pretty printer) is the smallest example.
 
-What an analysis means as a whole is stated over `agda-categories` in `HEP.Semantics.Mean` ([`Meaning.md`](Meaning.md)). The pipeline does not use it.
+What an analysis means as a whole is stated over `agda-categories` in `HEP.Semantics.Mean` ([`Meaning.md`](Meaning.md)). The evaluators and the lowering are algebras and do not use it; it is proved that they agree with it.

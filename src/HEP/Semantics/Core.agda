@@ -45,6 +45,7 @@ open import HEP.Semantics.Dependence
 open import HEP.Core.Reducer
 open import HEP.Core.Program
 open import HEP.Core.Elaborate
+open import HEP.Semantics.Arrow using (⟦_⟧⇒; run-along)
 
 private
   variable
@@ -90,6 +91,9 @@ core-fills (tally _ c) p n r w u = refl
 core-fills (withSF k v a) p n r w u = core-fills a p n r (w * evalExpr u r v) u
 core-fills (hist1D h x e) p n r w u = refl
 core-fills (bind es a) p n r w u = core-fills a p n (bindRow (evalExprs u r es) r) w u
+core-fills (along f a) p n r w u =
+  trans (cong (filterᵇ isFill) (run-along f (elaborateAt p n a) u r w))
+        (core-fills a p n (⟦ f ⟧⇒ u r) w u)
 core-fills (each {fs} c es a) p n r w u = over (lookupRow r c)
   where
     r′ = bindRow (evalExprs u r es) r
@@ -214,6 +218,7 @@ private
   unreached (withSF k v a) p r w u = unreached a p r (w * evalExpr u r v) u
   unreached (hist1D h x e) p r w u = []
   unreached (bind es a) p r w u = unreached a p (bindRow (evalExprs u r es) r) w u
+  unreached (along f a) p r w u = unreached a p (⟦ f ⟧⇒ u r) w u
   unreached (each {fs} c es a) p r w u =
     over (lookupRow r c) _ (unreached a p (innerRow {fs} zeroObj r′) w u)
     where
@@ -301,6 +306,9 @@ core-rows (tally name c) p n r w u k = at-cut n k u p name w (evalExpr u r c)
 core-rows (withSF x v a) p n r w u k = core-rows a p n r (w * evalExpr u r v) u k
 core-rows (hist1D h x e) p n r w u k = sym (rowAt-[] n k)
 core-rows (bind es a) p n r w u k = core-rows a p n (bindRow (evalExprs u r es) r) w u k
+core-rows (along f a) p n r w u k =
+  trans (cong (cutState k) (run-along f (elaborateAt p n a) u r w))
+        (core-rows a p n (⟦ f ⟧⇒ u r) w u k)
 core-rows (each {fs} c es a) p n r w u k =
   sym (trans (over (lookupRow r c) start (sites-length a p r₀ w u false))
         (trans (cong (_∙ cutState k (concatMap emit (lookupRow r c)))

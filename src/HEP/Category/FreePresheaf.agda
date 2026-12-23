@@ -83,6 +83,11 @@ module Free (Gen : Quiver 0ℓ 0ℓ 0ℓ) (Leaf : Quiver.Obj Gen → Set) where
   actˢ ε       a = a
   actˢ (g ◅ k) a = act g (actˢ k a)
 
+  -- Composite chains act one after the other, on the nose.
+  actˢ-◅◅ : (k : X ⇒ˢ Y) (l : Y ⇒ˢ Z) (a : Term Z) → actˢ (k ◅◅ l) a ≡ actˢ k (actˢ l a)
+  actˢ-◅◅ ε       l a = ≡.refl
+  actˢ-◅◅ (g ◅ k) l a = ≡.cong (act g) (actˢ-◅◅ k l a)
+
   private
     same : {g : X ⇾ Y} → g ≈ᵍ g
     same = Quiver.Equiv.refl Gen
@@ -102,17 +107,13 @@ module Free (Gen : Quiver 0ℓ 0ℓ 0ℓ) (Leaf : Quiver.Obj Gen → Set) where
     actˢ-⊕ ε       a b = rfl
     actˢ-⊕ (g ◅ k) a b = tr (act-cong (same {g = g}) (actˢ-⊕ k a b)) (act-⊕ g _ _)
 
-    actˢ-◅◅ : (k : X ⇒ˢ Y) (l : Y ⇒ˢ Z) (a : Term Z) → actˢ (k ◅◅ l) a ≈ᵗ actˢ k (actˢ l a)
-    actˢ-◅◅ ε       l a = rfl
-    actˢ-◅◅ (g ◅ k) l a = act-cong (same {g = g}) (actˢ-◅◅ k l a)
-
   -- Terms are a presheaf of commutative monoids on steps.
   Terms : Category.Obj Presheaves
   Terms = record
     { F₀ = termMonoid
     ; F₁ = λ {X} {Y} k → hom {termMonoid X} {termMonoid Y} (actˢ k) (actˢ-refl k) (actˢ-none k) (actˢ-⊕ k)
     ; identity = λ _ → rfl
-    ; homomorphism = λ {_} {_} {_} {k} {l} a → actˢ-◅◅ l k a
+    ; homomorphism = λ {X} {_} {_} {k} {l} a → CM.reflexive (termMonoid _) (actˢ-◅◅ l k a)
     ; F-resp-≈ = λ p _ → actˢ-cong p rfl }
 
   -- Forget the sums and the steps: a family of setoids.

@@ -208,7 +208,7 @@ Applying a counted step to `a ∥ b` records once. Distributing it over `∥` re
 | `hist`, `tally` | a leaf | histograms, cutflow rows | `hist1D`, `tally` |
 | `∅`, `∥`, `channel` | parallel folds, keys | many outputs in one pass | as named |
 | `each` | add over a list (§2.3) | fill once per object | `each` |
-| `via k` | precomposition | apply a step to an analysis | `via`, a function on syntax |
+| `via k` | precomposition | apply a step to an analysis | `via`, the action on the free presheaf |
 | `map g` | postcomposition | ratios, efficiencies | missing for analyses |
 | **Counted** | | | |
 | `cut p` | `(tally p , where p)` | a cut with a cutflow row | `cut`, a `Counted` step, applied by `applyᶜ` |
@@ -265,13 +265,13 @@ Rewrites and compilation may use these. `=` means equality of effects in `N`: fo
 | **The bridge**, below | `HEP.Semantics.Bridge`, `HEP.Semantics.Bridge.Instances` |
 | Analyses up to the monoid laws are the free presheaf of commutative monoids on their leaves; fills, cutflows, core emissions and histogram bins are images of its interpretation `mean` ([`Meaning.md`](Meaning.md)) | `HEP.Category.FreePresheaf`, `HEP.Semantics.Mean` and `HEP.Semantics.Mean.*` |
 
-**The laws of §4 for the DSL.** `Step` is `idˢ`, `keep`, `weigh` and `arr`; `Counted` adds `countᶜ`. `guard`, `withSF` and `when` are steps applied to an analysis, by `refl` (`guard-via`, `withSF-via`, `when-apply`).
+**The laws of §4 for the DSL.** `Step` is the chains of generators (`HEP.DSL.Generators`). A *plain* step is a chain of `keep`, `weigh` and `arr`; `Counted` has these and `countᶜ`. `guard`, `withSF` and `when` are steps applied to an analysis, by `refl` (`guard-via`, `withSF-via`, `when-apply`).
 
 | Law | Claim | Name |
 |---|---|---|
 | 1 | `⨾` and `⨾ᶜ` are associative with identities; `via` and `applyᶜ` respect them; a step is a counted step (`plain`). Equalities of syntax | `⨾-assoc`, `via-⨾`, `via-id`, `⨾ᶜ-assoc`, `applyᶜ-⨾`, `applyᶜ-id`, `plain-⨾`, `applyᶜ-plain` |
 | 2 | `via k` preserves equivalence, `∅` and `∥`, for fills | `via-cong`, `via-empty`, `via-∥` |
-| 2 | The same for cutflows: the same rows in the same order in every universe (`≋ᶠ`, `HEP.Semantics.Cutflow`), for any step. `via-cong-rows` needs only equal counts | `via-congᶠ`, `via-emptyᶠ`, `via-∥ᶠ`, `cutSites-via`; `via-cong-rows` |
+| 2 | The same for cutflows: the same rows in the same order in every universe (`≋ᶠ`, `HEP.Semantics.Cutflow`), for plain steps. `via-cong-rows` needs only equal counts | `via-congᶠ`, `via-emptyᶠ`, `via-∥ᶠ`, `cutSites-via`; `via-cong-rows` |
 | 3 | Any two steps `Γ → Γ` of cuts and weights commute, for fills and for the cutflow rows of what follows. An arrow passes a cut or a weight that reads the same after it | `via-comm`, `via-commᶠ`; `arr-where`, `arr-weigh` |
 | 4 | Two cuts are one cut on `andB`; two weights are their product, in any one slot. For the same | `where-where`, `weigh-weigh`, `where-whereᶠ`, `weigh-weighᶠ` |
 | 5 | `via k a ∥ via k b` is `via k (a ∥ b)`, fills and cutflows | `via-fuse`, `via-fuseᶠ` |
@@ -389,7 +389,7 @@ The specification of `Σw²`, its proofs and the kernels are changed, and `Step`
 
 ## 9. Arrows between schemas
 
-Step 3 of the [roadmap](roadmap.md). Stages 3a to 3c of §9.6 are built: renamings, arrows, the `bind` node, `arr` steps and their kernels.
+Step 3 of the [roadmap](roadmap.md). Stages 3a to 3c of §9.6 are built: renamings, arrows, bindings, `arr` steps and their kernels.
 
 ### 9.1 What an arrow is
 
@@ -415,7 +415,7 @@ It means a function on rows, one per universe because an expression may contain 
 
 A collection is only passed on, whole. No expression has a collection as its value, so calibrating every jet is step 4.
 
-Built: `_⇒_` (`HEP.DSL.Arrow`), with constructors `[]`, `_∷ᵉ_` for a scalar and `_∷ᶜ_` for a collection, and `⟦_⟧⇒` (`HEP.Semantics.Arrow`).
+Built: `_⇒_` (`HEP.DSL.Arrow`), with constructors `[]`, `_∷ᵉ_` for a scalar and `_∷ᶜ_` for a collection, and `⟦_⟧⇒` (`HEP.Backend.Eval`; what is proved about it is in `HEP.Semantics.Arrow`).
 
 **Being generic in the schema adds nothing.** An analysis for every `Γ` with an arrow to `Δ`, natural in `Γ`, is an analysis on `Δ` (Yoneda). So write an analysis on the smallest schema it needs and move it with `via`. It stays syntax that can be inspected, which an Agda function of `Γ` is not. This is argued, not proved.
 
@@ -425,23 +425,25 @@ Built: `_⇒_` (`HEP.DSL.Arrow`), with constructors `[]`, `_∷ᵉ_` for a scala
 
 So an arrow is one **generator** of `Step`, `arr f`, beside `keep` and `weigh`. The composite is the sequence `arr f ⨾ arr g`, whose meaning is `⟦ g ⟧ u ∘ ⟦ f ⟧ u`. Law 1 still holds of the syntax. Two sequences of arrows are the same arrow when they have the same meaning.
 
-### 9.3 Every arrow is a binding and a renaming
+### 9.3 In the core, an arrow is a binding and a renaming
 
 A **renaming** `ρ` from `Δ` to `Γ` gives a reference into `Γ` for each column of `Δ`, scalar or collection. It acts on expressions and analyses by replacing references, including inside `fold` and `each`, and copies nothing. It needs no new constructor.
 
 `Ren Γ Δ` (`HEP.DSL.Rename`) is the renaming from `Δ` into `Γ`, a list of references; `rename`, `renames` and `renameᵃ` are the action, and `renameᵖ` (`HEP.Core.Rename`) the action on core programs. `innerʳ` and `underʳ` take it into fold items and `each` bodies. `byName` matches columns by name, and `byNameWith` takes pairs `(name in Δ , name in Γ)` for the columns named differently; a missing column, a type mismatch or a pair that names no column of `Δ` is a type error. There is no action on `Step` or `Counted`: rename the analysis after the step.
 
-A **binding** is a constructor of `Analysis` and of the core:
+A **binding** is a generator of steps (`bindᵍ`), written `bind` in front of an analysis. In the core it is the constructor `define`:
 
 ```
 bind : Exprs Γ vs → Analysis (vars vs ++ Γ) → Analysis Γ
 ```
 
-It computes the values `vs` once and puts them in front of the columns. The action of an arrow is derived (`along`, `HEP.DSL.Step`). With `valuesOf f` the scalar columns of `Δ`, and `columnsOf f` sending those to the bound values and each collection to its source in `Γ` (`HEP.DSL.Arrow`):
+It computes the values `vs` once and puts them in front of the columns. An arrow is a generator too, so `along f a` is `a` behind it, and transport along `f` holds by definition. The core has no arrows: `elaborate` turns one into a binding and a renaming. With `valuesOf f` the scalar columns of `Δ`, and `columnsOf f` sending those to the bound values and each collection to its source in `Γ` (`HEP.DSL.Arrow`):
 
 ```
-via (arr f k) a  =  bind (valuesOf f) (renameᵃ (columnsOf f) (via k a))
+elaborate (along f a)  =  define (valuesOf f) (renameᵖ (columnsOf f) (elaborate a))
 ```
+
+A renaming of `along f a` renames `f` and leaves `a` alone.
 
 `arrˢ f` is one arrow, and `letˢ n e` the arrow with one more column, `n`, which may hide an old one. `each r es a` already binds: it has the fills of `bind es (each r′ done a)` (`each-bind`). Removing the values from `each` is a later clean-up.
 
@@ -451,7 +453,7 @@ via (arr f k) a  =  bind (valuesOf f) (renameᵃ (columnsOf f) (via k a))
 
 1. **Renaming** (§7). If `ρ` relates two rows, meaning that it reads from one what the other holds (`Reads`), then an expression, an analysis and a core program do on one what their renamings do on the other. Relating rows column by column avoids function extensionality.
 2. **Transport** (`HEP.Semantics.Transport`). The fills of `along f a` on a row are those of `a` on `⟦ f ⟧⇒ u` of the row, in the same order; and the same for `binState` and the cutflow counts (`transport-fills`, `transport-binState`, `transport-cutflow`, the last on whole entries).
-3. **Laws 1, 2 and 5** of §4 hold with `arr`. For cutflows, `via-congᶠ`, `via-normalᶠ`, `via-emptyᶠ` and `via-∥ᶠ` are on whole entries, for any step.
+3. **Laws 1, 2 and 5** of §4 hold with `arr`. For cutflows, `via-congᶠ`, `via-normalᶠ`, `via-emptyᶠ` and `via-∥ᶠ` are on whole entries, for plain steps. Laws 2 and 5 for fills (`via-cong`, `via-empty`, `via-∥`) hold for every step.
 4. **Law 3, restated.** Scaling `pt` and cutting on `pt` do not commute (`test/TransportTests.agda`). `via-comm` and `via-commᶠ` are about steps made of cuts and weights (`ArrowFree`). For arrows: `arr f ⨾ where c` and `where c′ ⨾ arr f` have the same fills if `c′` on a row has the value of `c` on the row after `f`, in every universe (`arr-where`), and the same for weights (`arr-weigh`).
 5. **The kernel.** `kernel-bin` and its companions have their former statements, and hold for every analysis, with `bind`.
 
@@ -461,7 +463,7 @@ via (arr f k) a  =  bind (valuesOf f) (renameᵃ (columnsOf f) (via k a))
 
 ### 9.5 The kernel
 
-The lowering (`lowerIn`, `HEP.MLIR.Update`) works in a `Scope`: how the columns of a schema are read from the values a term has, and what `each` is there. `bind` computes its values once, adds them to those values, and lowers its body in the extended scope. Nothing is substituted, and no operation is added for `bind` itself.
+The lowering (`lowerIn`, `HEP.MLIR.Update`) works in a `Scope`: how the columns of a schema are read from the values a term has, and what a loop is there. `define`, the core's `bind`, computes its values once, adds them to those values, and lowers its body in the extended scope. Nothing is substituted, and no operation is added for `define` itself.
 
 - **At the root** (`RootSc`, `HEP.MLIR.LowerAnalysis`) a schema is the input schema with a list of bound values `ws` ahead of it, and a renaming into that. An expression is renamed, then lowered to loads and to projections of the bound values. Nested bindings extend the one list.
 - **Loops.** A bound value has no input buffer, and may have the name of one: a calibrated `pt` hides the input `pt`. So the bound values are operands of the loops, told apart by position. `foldOver` takes them, and a batched loop takes each lane's out of the vectors. `eachObj` takes them with the values of the `each`, and its body is renamed (`renameᵖ`).

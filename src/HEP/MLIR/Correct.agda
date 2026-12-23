@@ -44,7 +44,7 @@ open import HEP.Core.Elaborate using (elaborate)
 open import HEP.Core.Rename using (renameᵖ)
 open import HEP.DSL.Rename using (Ren; _∷_; ren; ren-id; rename; innerʳ)
 open import HEP.DSL.Arrow using (wk)
-open import HEP.Semantics.Rename using (Reads; rename-eval; inner-reads; run-rename)
+open import HEP.Semantics.Reads using (Reads; rename-eval; inner-reads; run-rename)
 open import HEP.MLIR.Sig
 open import Syntax.Ty using (Obj) renaming (_×_ to _×ₒ_)
 open import HEP.MLIR.Model
@@ -1044,7 +1044,7 @@ module _ (env : Env) where
                     (ctx : KernelCtx w I) (o : ⟦ StateObj p n s ⟧ₒ) c
                 → readAt s t (sem (loop σ r es body ctx) ((a , (t , ln)) , o)) c
                   ≡ readAt s t o c
-                    + Sum.reduce (addedAt w p n s needed a ln ρ (each r es body) ctx c)
+                    + Sum.reduce (addedAt w p n s needed a ln ρ (forObjects r es body) ctx c)
                                  (allFin (lanes w))
       loop-past : ∀ {Γ I fs vs} (σ : Cols Γ I) (a : ⟦ I ⟧ₒ) (r : Ref Γ (objs fs))
                     (es : Exprs Γ vs) (body : Program (inner fs (vars vs ++ Γ)))
@@ -1100,7 +1100,7 @@ module _ (env : Env) where
         ... | false = refl
         ... | true  = sym (Sum.reduce-++ (contrib s needed u (laneOf w ln l) c) (run u _ _ a) _)
 
-    lowerIn-correct σ {a₀} {ρ} h (guard cond a) ctx o c =
+    lowerIn-correct σ {a₀} {ρ} h (onlyIf cond a) ctx o c =
       trans (lowerIn-correct σ h a ctx′ o c)
             (cong (readAt s t o c +_) (Sum.reduce-cong narrowed (allFin (lanes w))))
       where
@@ -1109,7 +1109,7 @@ module _ (env : Env) where
         ctx′ = record ctx
           { kMask = gen (andI w) ∘ ⟨ KernelCtx.kMask ctx , lower σ u cond ⟩ }
 
-        narrowed : ∀ l → emitsAt a ctx′ c l ≡ emitsAt (guard cond a) ctx c l
+        narrowed : ∀ l → emitsAt a ctx′ c l ≡ emitsAt (onlyIf cond a) ctx c l
         narrowed l
           rewrite maskAt-masks w (λ l′ → maskAt w (sem (KernelCtx.kMask ctx) a₀) l′
                                       ∧ maskAt w (sem (lower σ u cond) a₀) l′) l
@@ -1177,9 +1177,9 @@ module _ (env : Env) where
             skipped (total (l′ , _))   l rewrite P.if-zero (toℕ l′ ≡ᵇ laneOf w ln l) =
               P.if-zero (maskAt w (sem (KernelCtx.kMask ctx) a₀) l)
 
-    lowerIn-correct σ h (each r es body) ctx o c = loop-ok h r es body ctx o c
+    lowerIn-correct σ h (forObjects r es body) ctx o c = loop-ok h r es body ctx o c
 
-    lowerIn-correct σ h (bind es a) ctx o c =
+    lowerIn-correct σ h (define es a) ctx o c =
       lowerIn-correct (extend _ σ) (extend-ok h (KernelCtx.kUniverse ctx) es) a (weaken ctx) o c
 
     -- An update leaves no stamp later than its own.
@@ -1225,7 +1225,7 @@ module _ (env : Env) where
     lowerIn-past σ a₀ skip ctx o past = past
     lowerIn-past σ a₀ (a & b) ctx o past =
       lowerIn-past σ a₀ b ctx _ (lowerIn-past σ a₀ a ctx o past)
-    lowerIn-past σ a₀ (guard cond a) ctx o past = lowerIn-past σ a₀ a _ o past
+    lowerIn-past σ a₀ (onlyIf cond a) ctx o past = lowerIn-past σ a₀ a _ o past
     lowerIn-past σ a₀ (scale v a) ctx o past = lowerIn-past σ a₀ a _ o past
     lowerIn-past σ a₀ (put moments (path , ax) e) ctx o past
       with needed moments (path , ax) (KernelCtx.kUniverse ctx)
@@ -1235,8 +1235,8 @@ module _ (env : Env) where
       with needed counts r (KernelCtx.kUniverse ctx)
     ... | true  = cut-past s r (lower σ (KernelCtx.kUniverse ctx) cond) ctx o past
     ... | false = past
-    lowerIn-past σ a₀ (each r es body) ctx o past = loop-past σ a₀ r es body ctx o past
-    lowerIn-past σ a₀ (bind es a) ctx o past =
+    lowerIn-past σ a₀ (forObjects r es body) ctx o past = loop-past σ a₀ r es body ctx o past
+    lowerIn-past σ a₀ (define es a) ctx o past =
       lowerIn-past (extend _ σ) _ a (weaken ctx) o past
 
 ------------------------------------------------------------------------
@@ -1574,7 +1574,7 @@ module _ (env : Env) where
                 (ctx : KernelCtx w I) (o : ⟦ StateObj p n s ⟧ₒ) c
             → readAt s t (sem (loopRoot w p n s needed σ r es body ctx) ((a , (t , ln)) , o)) c
               ≡ readAt s t o c
-                + Sum.reduce (addedAt w p n s needed a ln ρ′ (each r es body) ctx c)
+                + Sum.reduce (addedAt w p n s needed a ln ρ′ (forObjects r es body) ctx c)
                              (allFin (lanes w))
           loop-ok {Δ} {fs = fs} {vs} {σ} {a} {ρ′} h r es body ctx o c =
             trans (gained-reads s t
@@ -1602,7 +1602,7 @@ module _ (env : Env) where
 
               objects
                 : ∀ l
-                → adds s needed u (laneOf w ln l) c (run u (ρ′ l) (numAt w x l) (each r es body))
+                → adds s needed u (laneOf w ln l) c (run u (ρ′ l) (numAt w x l) (forObjects r es body))
                   ≡ Sum.reduce (emits l) (objectsOf env coll (eventAt w i l))
               objects l =
                 trans (Sum.reduce-concatMap (contrib s needed u (laneOf w ln l) c) perItem
@@ -1665,7 +1665,7 @@ module _ (env : Env) where
                 → (if maskAt w m l
                    then Sum.reduce (emits l) (objectsOf env coll (eventAt w i l))
                    else 0ℚ)
-                  ≡ addedAt w p n s needed a ln ρ′ (each r es body) ctx c l
+                  ≡ addedAt w p n s needed a ln ρ′ (forObjects r es body) ctx c l
               per-lane l = cong (λ z → if maskAt w m l then z else 0ℚ) (sym (objects l))
 
       rootHolds : ∀ i (l : Fin (lanes w))

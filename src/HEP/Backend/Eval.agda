@@ -18,6 +18,7 @@ open import Relation.Nullary.Decidable.Core using (does)
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis using (Expr; Exprs; Analysis)
+open import HEP.DSL.Arrow using (_⇒_; readArr)
 open import HEP.Core.Algebra using (algebra; cata)
 open import HEP.DSL.Algebra using (ExprAlg; foldExpr; foldExprs; AnalysisAlg; foldAnalysis)
 open import HEP.DSL.Variations using (Universe; universes; variations)
@@ -55,6 +56,11 @@ evalExpr u row e = foldExpr (evalExprAlg u) e row
 
 evalExprs : ∀ {Γ fs} → Universe → Row Γ → Exprs Γ fs → ORow fs
 evalExprs u row es = foldExprs (evalExprAlg u) es row
+
+-- What an arrow between schemas means (`docs/Categories.md` §9.1): a function
+-- on rows, one for each universe. What it does is in `HEP.Semantics.Arrow`.
+⟦_⟧⇒ : ∀ {Γ Δ} → Γ ⇒ Δ → Universe → Row Γ → Row Δ
+⟦ f ⟧⇒ u row = readArr (evalExpr u row) row f
 
 -- Reference binning. The compiled kernels mirror it (`HEP.MLIR.Sig`), but
 -- work in `f64`, so values very close to an edge may differ:
@@ -126,6 +132,9 @@ evalAlg = record
                            (lookupRow (ctxRow ctx) c)
   ; onLet    = λ es body ctx →
                  body (mkCtx (bindRow (evalExprs (ctxVar ctx) (ctxRow ctx) es) (ctxRow ctx))
+                             (ctxPath ctx) (ctxWeight ctx) (ctxVar ctx))
+  ; onArr    = λ f body ctx →
+                 body (mkCtx (⟦ f ⟧⇒ (ctxVar ctx) (ctxRow ctx))
                              (ctxPath ctx) (ctxWeight ctx) (ctxVar ctx))
   }
 

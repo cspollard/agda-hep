@@ -36,6 +36,7 @@ open import Relation.Nullary.Decidable.Core using (yes; no; T?)
 
 open import HEP.DSL.Types using (Schema; Axis; Row; innerRow; lookupRow; bindRow)
 open import HEP.DSL.Analysis
+open import HEP.DSL.Arrow using (valuesOf)
 open import HEP.DSL.Variations using (Universe; universes; unionℕ; exprVars; exprsVars; variations)
 open import HEP.DSL.Dependence using (reaches; selects)
 open import HEP.Backend.Eval using (evalExprs; evalExpr)
@@ -104,6 +105,8 @@ variations-unique (each c es a)  =
   unionℕ-unique (exprsVars es) (variations-unique a)
 variations-unique (bind es a)    =
   unionℕ-unique (exprsVars es) (variations-unique a)
+variations-unique (along f a)    =
+  unionℕ-unique (exprsVars (valuesOf f)) (variations-unique a)
 
 universes-unique : ∀ {vs} → Unique vs → Unique (universes vs)
 universes-unique {vs} u = fresh vs ∷ UniqueP.map⁺ just-injective u
@@ -169,14 +172,14 @@ run-sites skip u r w = []
 run-sites (a & b) u r w =
   AllP.++⁺ (weaken (λ _ → ∈-++⁺ˡ) (run-sites a u r w))
            (weaken (λ _ → ∈-++⁺ʳ (histSites a)) (run-sites b u r w))
-run-sites (guard c a) u r w with evalExpr u r c
+run-sites (onlyIf c a) u r w with evalExpr u r c
 ... | true  = run-sites a u r w
 ... | false = []
 run-sites (scale v a) u r w = run-sites a u r _
 run-sites (put moments s e) u r w = here refl ∷ []
 run-sites (put counts k e)  u r w = tt ∷ []
-run-sites (bind es a) u r w = run-sites a u _ w
-run-sites (each {fs} c es a) u r w =
+run-sites (define es a) u r w = run-sites a u _ w
+run-sites (forObjects {fs} c es a) u r w =
   AllP.concat⁺ (AllP.map⁺
     (All.universal (λ o → run-sites a u (innerRow {fs} o (bindRow (evalExprs u r es) r)) w)
                    (lookupRow r c)))
@@ -186,11 +189,11 @@ sites-planned : ∀ (prog : Program Γ) {s} → s ∈ histSites prog
 sites-planned (a & b) m with ∈-++⁻ (histSites a) m
 ... | inj₁ p = unionHists-memˡ (sites-planned a p)
 ... | inj₂ q = unionHists-memʳ {xs = programHists a} (sites-planned b q)
-sites-planned (guard c a) m = sites-planned a m
+sites-planned (onlyIf c a) m = sites-planned a m
 sites-planned (scale v a) m = sites-planned a m
 sites-planned (put moments site e) (here refl) = here refl
-sites-planned (each c es a) m = sites-planned a m
-sites-planned (bind es a) m = sites-planned a m
+sites-planned (forObjects c es a) m = sites-planned a m
+sites-planned (define es a) m = sites-planned a m
 
 ------------------------------------------------------------------------
 -- The slots copied from nominal

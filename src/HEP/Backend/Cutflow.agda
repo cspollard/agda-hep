@@ -28,7 +28,7 @@ open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.DSL.Algebra using (AnalysisAlg; foldAnalysis)
 open import HEP.DSL.Variations using (Universe; universes; variations)
-open import HEP.Backend.Eval using (evalExpr; evalExprs)
+open import HEP.Backend.Eval using (evalExpr; evalExprs; ⟦_⟧⇒)
 
 -- Pass/fail weighted and unweighted counts at one cut, in one universe.
 record CutEntry : Set where
@@ -119,6 +119,9 @@ cutflowAlg = record
   ; onLet    = λ es body ctx →
                  body (mkCutCtx (bindRow (evalExprs (cVar ctx) (cRow ctx) es) (cRow ctx))
                                 (cPath ctx) (cWeight ctx) (cVar ctx) (cReached ctx))
+  ; onArr    = λ f body ctx →
+                 body (mkCutCtx (⟦ f ⟧⇒ (cVar ctx) (cRow ctx))
+                                (cPath ctx) (cWeight ctx) (cVar ctx) (cReached ctx))
   }
 
 -- The cuts of `a`, placed at channel path `p`, as (path, name), in the
@@ -134,6 +137,7 @@ cutSites p (withSF k w a) = cutSites p a
 cutSites p (hist1D n x e) = []
 cutSites p (each c es a)  = cutSites p a
 cutSites p (bind es a)    = cutSites p a
+cutSites p (along f a)    = cutSites p a
 
 -- One event, under each universe in `universes vs`.
 cutflowUnder : ∀ {Γ} → List ℕ → Analysis Γ → Event Γ → List CutEntry

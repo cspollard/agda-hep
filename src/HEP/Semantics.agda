@@ -31,6 +31,7 @@ open import HEP.Core.Algebra using (Algebra; algebra; cata)
 open import HEP.DSL.Types
 open import Data.List.Base using () renaming (_++_ to _++ˡ_)
 open import HEP.DSL.Analysis
+open import HEP.DSL.Arrow using (_⇒_)
 open import HEP.DSL.Algebra using (foldAnalysis)
 open import HEP.DSL.Variations using (Universe; universes; variations)
 open import HEP.Backend.Eval
@@ -98,6 +99,9 @@ withSF-cong k w p = mk≋ λ ctx → at p _
 bind-cong : ∀ {vs} (es : Exprs Γ vs) {a b : Analysis (vars vs ++ˡ Γ)}
           → a ≋ b → bind es a ≋ bind es b
 bind-cong es p = mk≋ λ ctx → at p _
+
+along-cong : ∀ {Δ} (f : Γ ⇒ Δ) {a b : Analysis Δ} → a ≋ b → along f a ≋ along f b
+along-cong f p = mk≋ λ ctx → at p _
 
 each-cong : ∀ {fs vs} (c : Ref Γ (objs fs)) (es : Exprs Γ vs)
               {a b : Analysis (inner fs (vars vs ++ˡ Γ))}

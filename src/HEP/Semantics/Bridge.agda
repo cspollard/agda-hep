@@ -13,8 +13,9 @@
 --     (law A, so it respects `≈`).
 --   * `meaning`, `meaning-⨾`, `meaning-via`: a counted step of `HEP.DSL.Step`
 --     means a pair of what it records and an arrow (§2.6). For arrows between
---     schemas the leaves must not see a renaming: `translate-rename`, in
---     `Transport`, is precomposition with `pull`.
+--     schemas the step is `arrow′`, and translating `along f a` is precomposition
+--     with it by definition. `translate-rename`, in `Transport`, says that a
+--     renaming is precomposition with `pull`, for leaves that do not see it.
 --   * `translate-hom`: a monoid homomorphism may be applied to the leaves.
 --
 -- That the instances agree with the reference evaluator, the reference cutflow
@@ -35,6 +36,7 @@ import Data.Rational.Properties as ℚP
 open import Data.String.Base using (String)
 open import Level using (0ℓ)
 import Relation.Binary.Reasoning.Setoid as SetoidReasoning
+open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (_◅_)
 open import Relation.Binary.PropositionalEquality
   using (_≡_; refl; sym; trans; cong; cong₂)
 
@@ -44,12 +46,13 @@ open import HEP.DSL.Rename
 open import HEP.DSL.Arrow
 open import HEP.DSL.Algebra using (AnalysisAlg; foldAnalysis)
 open import HEP.DSL.Step
+open import HEP.DSL.Generators using (keepᵍ; weighᵍ; arrᵍ)
 open import HEP.DSL.Variations using (Universe)
 open import HEP.Backend.Eval using (evalExpr; evalExprs)
 open import HEP.Backend.Cutflow using (cutSites)
 open import HEP.Category.Effect using (Effect; Sim; module Steps)
-open import HEP.Semantics.Arrow using (⟦_⟧⇒; arrow-pull)
-open import HEP.Semantics.Rename
+open import HEP.Semantics.Arrow using (⟦_⟧⇒; arrow-rename)
+open import HEP.Semantics.Reads
   using (pull; pull-reads; reads-pull; rename-eval; renames-eval; inner-reads; under-reads)
 
 private variable
@@ -115,6 +118,12 @@ let-at : ∀ {vs} (es : Exprs Γ vs) {m : P (Row Γ)} → ∀ u {w r} → m u �
 let-at es {m} u {w} {r} q =
   trans (bind-local (let′ es) {m = m} {m′ = point w (just r)} u q)
         (cong (_, just (bindRow (evalExprs u r es) r)) (ℚP.*-identityʳ w))
+
+arrow-at : (f : Γ ⇒ Δ) {m : P (Row Γ)} → ∀ u {w r} → m u ≡ (w , just r)
+         → bind (arrow′ f) m u ≡ (w , just (⟦ f ⟧⇒ u r))
+arrow-at f {m} u {w} {r} q =
+  trans (bind-local (arrow′ f) {m = m} {m′ = point w (just r)} u q)
+        (cong (_, just (⟦ f ⟧⇒ u r)) (ℚP.*-identityʳ w))
 
 weigh-at : (v : Expr Γ num) {m : P (Row Γ)} → ∀ u {w r} → m u ≡ (w , just r)
          → bind (weigh′ v) m u ≡ (w * evalExpr u r v , just r)
@@ -265,6 +274,7 @@ module Translate
     ; onHist1D = histᵒ
     ; onEach   = eachᵒ
     ; onLet    = λ es → viaᵒ (let′ es)
+    ; onArr    = λ f → viaᵒ (arrow′ f)
     }
 
   translate : Analysis Γ → Obs Γ
@@ -291,6 +301,7 @@ module Translate
   sites-cutSites (hist1D s x e) p = refl
   sites-cutSites (each c es a)  p = sites-cutSites a p
   sites-cutSites (letᵃ es a)    p = sites-cutSites a p
+  sites-cutSites (along f a)    p = sites-cutSites a p
 
   -- A failed event contributes nothing.
   failed : (a : Analysis Γ) → ∀ p n m u w → m u ≡ (w , nothing)
@@ -308,6 +319,8 @@ module Translate
     reflexive (cong (at (histL (joinPath p s) x e u)) q)
   failed (letᵃ es a) p n m u w q =
     failed a p n (bind (let′ es) m) u (w * 1ℚ) (bind-local (let′ es) {m = m} {m′ = point w nothing} u q)
+  failed (along f a) p n m u w q =
+    failed a p n (bind (arrow′ f) m) u (w * 1ℚ) (bind-local (arrow′ f) {m = m} {m′ = point w nothing} u q)
   failed (each c es a) p n m u w q = reflexive (local (eachᵒ c es (translate a)) p n {m = m} {m′ = point w nothing} u q)
 
   ----------------------------------------------------------------------
@@ -477,11 +490,11 @@ module Translate
   count-step _ c k r u = η-bind (proj₂ (meaning k)) r u
 
   -- A plain step records nothing.
-  plain-record : (k : Step Γ Δ) → proj₁ (meaning (plain k)) ≋ᵒ emptyᵒ
-  plain-record idˢ           = ≋ᵒ-refl
-  plain-record (keep c k)    = records-nothing (where′ c) (plain-record k)
-  plain-record (weigh _ w k) = records-nothing (weigh′ w) (plain-record k)
-  plain-record (arr f k)     = records-nothing (arrow′ f) (plain-record k)
+  plain-record : (k : Step Γ Δ) (p : Plain k) → proj₁ (meaning (plain k {p})) ≋ᵒ emptyᵒ
+  plain-record idˢ              p       = ≋ᵒ-refl
+  plain-record (keepᵍ c ◅ k)    (_ , p) = records-nothing (where′ c) (plain-record k p)
+  plain-record (weighᵍ _ w ◅ k) (_ , p) = records-nothing (weigh′ w) (plain-record k p)
+  plain-record (arrᵍ f ◅ k)     (_ , p) = records-nothing (arrow′ f) (plain-record k p)
 
   ----------------------------------------------------------------------
   -- Transport: leaves that do not see a renaming
@@ -505,6 +518,7 @@ module Translate
     sites-rename ρ (hist1D s x e) = refl
     sites-rename ρ (each {fs} {vs} c es a) = sites-rename (innerʳ fs (underʳ vs ρ)) a
     sites-rename ρ (letᵃ {vs} es a) = sites-rename (underʳ vs ρ) a
+    sites-rename ρ (along f a)    = refl
 
     private
       -- Two leaves that agree through the renaming.
@@ -589,6 +603,11 @@ module Translate
                                       (point w (just (right o))) u ∙ s) ε os
             over []       = ≈-refl
             over (o ∷ os) = ∙-cong (body o) (over os)
+    renamed ρ (along f a) p n m u =
+      reflexive (local (translate a) p n u
+        (trans (bind-arrow m u (λ r → cong (λ x → 1ℚ , just x)
+                  (arrow-rename ρ r (pull ρ r) (pull-reads ρ r) f u)))
+               (sym (bind-bind (pulled ρ) (arrow′ f) m u))))
     renamed ρ (letᵃ {vs} es a) p n m u =
       through ρ (underʳ vs ρ) (let′ (renames ρ es)) (let′ es) (let-natural ρ es)
               (translate (renameᵃ (underʳ vs ρ) a)) (translate a)
@@ -598,17 +617,11 @@ module Translate
                      → translate (renameᵃ ρ a) ≋ᵒ viaᵒ (pulled ρ) (translate a)
     translate-rename ρ a = mk≋ᵒ (sites-rename ρ a) (renamed ρ a)
 
-    -- What an arrow does to an analysis is precomposition with it.
+    -- What an arrow does to an analysis is precomposition with it: the syntax
+    -- has the arrow as a generator.
     along-meaning : (f : Γ ⇒ Δ) (a : Analysis Δ)
                   → translate (along f a) ≋ᵒ viaᵒ (arrow′ f) (translate a)
-    along-meaning f a =
-      ≋ᵒ-trans (viaᵒ-cong {f = let′ (valuesOf f)} {g = let′ (valuesOf f)} (λ _ _ → refl)
-                  (translate-rename (columnsOf f) a))
-        (≋ᵒ-trans (≋ᵒ-sym (viaᵒ-⨾ (let′ (valuesOf f)) (pulled (columnsOf f)) (translate a)))
-          (viaᵒ-cong {f = λ r → bind (pulled (columnsOf f)) (let′ (valuesOf f) r)}
-                     {g = arrow′ f}
-                     (λ r u → cong (λ x → 1ℚ , just x) (arrow-pull f u r))
-                     (≋ᵒ-refl {a = translate a})))
+    along-meaning f a = ≋ᵒ-refl
 
     -- The translation of `applyᶜ k a` is the meaning of `k` applied to that of `a`.
     meaning-via : (k : Counted Γ Δ) (a : Analysis Δ)
@@ -624,8 +637,7 @@ module Translate
     meaning-via (weighᶜ _ w k) a =
       precompose (weigh′ w) (meaning k) (translate a) (meaning-via k a)
     meaning-via (arrᶜ f k) a =
-      ≋ᵒ-trans (along-meaning f (applyᶜ k a))
-        (precompose (arrow′ f) (meaning k) (translate a) (meaning-via k a))
+      precompose (arrow′ f) (meaning k) (translate a) (meaning-via k a)
 
 ------------------------------------------------------------------------
 -- A monoid homomorphism may be applied at the leaves
@@ -678,6 +690,7 @@ module _
     ... | w , just r  = h-hist (joinPath p s) x e u w r
     ... | w , nothing = h-ε
     translate-hom (letᵃ es a) p n m u = translate-hom a p n (bind (let′ es) m) u
+    translate-hom (along f a) p n m u = translate-hom a p n (bind (arrow′ f) m) u
     translate-hom (each {fs} c es a) p n m u with m u
     ... | w , nothing = h-ε
     ... | w , just r  = over (lookupRow r c)

@@ -8,6 +8,8 @@ This literate Agda tutorial walks through a single end-to-end example in `agda-h
 4. Lower it to MLIR kernels, scalar and width-8 batched, via `deps/agda-mlir`.
 5. Compile them and compare with the evaluator (`make rt-test`).
 
+For what an analysis *means*, and what the categories underneath are for, see the [introduction](Introduction.lagda.md).
+
 Everything in this file is typechecked by Agda with `--without-K --safe`:
 
 ```agda
@@ -76,7 +78,7 @@ demo = buildAnalysis do
   fillHist "njets" nJetsAxis (# "njets")
 ```
 
-`# "pt"` looks the column up at type-checking time: a misspelled name, or using a `bool` column as a number, does not typecheck. `demo` uses Agda's `do`-notation over `GStep` (from [`HEP.DSL.Surface`](../src/HEP/DSL/Surface.agda)) and is a pure first-order `Analysis` AST.
+`# "pt"` looks the column up at type-checking time: a misspelled name, or using a `bool` column as a number, does not typecheck. `demo` uses Agda's `do`-notation over `GStep` (from [`HEP.DSL.Surface`](../src/HEP/DSL/Surface.agda)) and builds an ordinary `Analysis`: first-order data that every backend can inspect.
 
 ---
 

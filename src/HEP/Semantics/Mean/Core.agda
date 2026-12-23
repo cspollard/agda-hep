@@ -38,15 +38,16 @@ open import HEP.Core.Reducer
 open import HEP.Core.Program
 open import HEP.Core.Elaborate
 open import HEP.DSL.Types
-import HEP.DSL.Analysis as D
+open import HEP.DSL.Analysis hiding (add)
+open import HEP.DSL.Generators using (histᵍ; tallyᵍ)
+open import HEP.DSL.Arrow using (valuesOf; columnsOf)
 open import HEP.DSL.Variations using (Universe)
 open import HEP.Backend.Eval
 open import HEP.Backend.Cutflow using (cutSites)
 open import HEP.Backend.Check using (_≟ᵏ_)
 open import HEP.Semantics.Core using (core-fills; only-fills; fillEmission)
 open import HEP.Semantics.Mean
-open import HEP.Semantics.Generators using (tally; hist)
-open import HEP.Semantics.Mean.Embed
+open import HEP.Semantics.Arrow using (run-along)
 open import HEP.Semantics.Mean.Eval
 open import HEP.Semantics.Mean.Cutflow using (Key)
 
@@ -80,13 +81,13 @@ emissionOf ks (ticked p n q w) =
 
 -- `a` among the cuts `ks`, after the ones in `pre`.
 private
-  core-at : ∀ {ks} → Unique ks → (a : D.Analysis Γ) → ∀ u p w r pre post
+  core-at : ∀ {ks} → Unique ks → (a : Analysis Γ) → ∀ u p w r pre post
           → ks ≡ pre ++ cutSites (at p) a ++ post
           → run u r w (elaborateAt (at p) (length pre) a)
-            ≡ map (emissionOf ks) (mean u (embed a) (p , w) r)
-  core-at {ks = ks} U D.empty u p w r pre post eq =
+            ≡ map (emissionOf ks) (mean u a (p , w) r)
+  core-at {ks = ks} U empty u p w r pre post eq =
     cong (map (emissionOf ks)) (sym (mean-none u (p , w) r))
-  core-at {ks = ks} U (a D.∥ b) u p w r pre post eq =
+  core-at {ks = ks} U (a ∥ b) u p w r pre post eq =
     trans (cong₂ _++_
              (core-at U a u p w r pre (cutSites (at p) b ++ post)
                 (trans eq (cong (pre ++_) (LP.++-assoc as (cutSites (at p) b) post))))
@@ -94,46 +95,50 @@ private
                     (core-at U b u p w r (pre ++ as) post
                        (trans eq (trans (cong (pre ++_) (LP.++-assoc as (cutSites (at p) b) post))
                                         (sym (LP.++-assoc pre as _)))))))
-          (trans (sym (LP.map-++ (emissionOf ks) (mean u (embed a) (p , w) r) _))
-                 (cong (map (emissionOf ks)) (sym (mean-⊕ u (embed a) (embed b) (p , w) r))))
+          (trans (sym (LP.map-++ (emissionOf ks) (mean u a (p , w) r) _))
+                 (cong (map (emissionOf ks)) (sym (mean-∥ u a b (p , w) r))))
     where as = cutSites (at p) a
-  core-at {ks = ks} U (D.channel s a) u p w r pre post eq =
+  core-at {ks = ks} U (channel s a) u p w r pre post eq =
     trans (cong (λ q → run u r w (elaborateAt q (length pre) a)) (sym (at-within p s)))
       (trans (core-at U a u (p ++ [ s ]) w r pre post
                 (trans eq (cong (λ q → pre ++ cutSites q a ++ post) (sym (at-within p s)))))
-             (cong (map (emissionOf ks)) (sym (mean-within u s (embed a) p w r))))
-  core-at {ks = ks} U (D.guard c a) u p w r pre post eq =
+             (cong (map (emissionOf ks)) (sym (mean-within u s a p w r))))
+  core-at {ks = ks} U (guard c a) u p w r pre post eq =
     trans (either (evalExpr u r c))
-          (cong (map (emissionOf ks)) (sym (mean-keep u c (embed a) (p , w) r)))
+          (cong (map (emissionOf ks)) (sym (mean-keep u c a (p , w) r)))
     where
       either : ∀ b → (if b then run u r w (elaborateAt (at p) (length pre) a) else [])
-                     ≡ map (emissionOf ks) (if b then mean u (embed a) (p , w) r else [])
+                     ≡ map (emissionOf ks) (if b then mean u a (p , w) r else [])
       either true  = core-at U a u p w r pre post eq
       either false = refl
-  core-at U (D.tally n c) u p w r pre post refl =
+  core-at U (tally n c) u p w r pre post refl =
     trans (cong (λ k → emission counts k 0 _ ∷ []) (sym (position-here pre U)))
-          (cong (map (emissionOf _)) (sym (mean-leaf u (tally n c) (p , w) r)))
-  core-at {ks = ks} U (D.withSF k v a) u p w r pre post eq =
+          (cong (map (emissionOf _)) (sym (mean-leaf u (tallyᵍ n c) (p , w) r)))
+  core-at {ks = ks} U (withSF k v a) u p w r pre post eq =
     trans (core-at U a u p (w * evalExpr u r v) r pre post eq)
-          (cong (map (emissionOf ks)) (sym (mean-weigh u v (embed a) p w r)))
-  core-at {ks = ks} U (D.hist1D h x e) u p w r pre post eq =
-    cong (map (emissionOf ks)) (sym (mean-leaf u (hist h x e) (p , w) r))
-  core-at {ks = ks} U (D.bind es a) u p w r pre post eq =
+          (cong (map (emissionOf ks)) (sym (mean-weigh u k v a p w r)))
+  core-at {ks = ks} U (hist1D h x e) u p w r pre post eq =
+    cong (map (emissionOf ks)) (sym (mean-leaf u (histᵍ h x e) (p , w) r))
+  core-at {ks = ks} U (along f a) u p w r pre post eq =
+    trans (run-along f (elaborateAt (at p) (length pre) a) u r w)
+      (trans (core-at U a u p w _ pre post eq)
+             (cong (map (emissionOf ks)) (sym (mean-arr u f a (p , w) r))))
+  core-at {ks = ks} U (bind es a) u p w r pre post eq =
     trans (core-at U a u p w _ pre post eq)
           (cong (map (emissionOf ks)) (sym (mean-bind u es a (p , w) r)))
-  core-at {ks = ks} U (D.each c es a) u p w r pre post eq =
+  core-at {ks = ks} U (each c es a) u p w r pre post eq =
     trans (LP.concatMap-cong (λ o → core-at U a u p w _ pre post eq) (lookupRow r c))
       (trans (sym (LP.map-concatMap (emissionOf ks) _ (lookupRow r c)))
              (cong (map (emissionOf ks)) (sym (mean-each u c es a (p , w) r))))
 
 core-mean
-  : (a : D.Analysis Γ) → Unique (cutSites "" a) → ∀ u w r
+  : (a : Analysis Γ) → Unique (cutSites "" a) → ∀ u w r
   → run u r w (elaborate a)
-    ≡ map (emissionOf (cutSites "" a)) (mean u (embed a) ([] , w) r)
+    ≡ map (emissionOf (cutSites "" a)) (mean u a ([] , w) r)
 core-mean a U u w r = core-at U a u [] w r [] [] (sym (LP.++-identityʳ _))
 
 core-mean-stream
-  : (a : D.Analysis Γ) → Unique (cutSites "" a) → ∀ u es
+  : (a : Analysis Γ) → Unique (cutSites "" a) → ∀ u es
   → runStream u (elaborate a) es
     ≡ map (emissionOf (cutSites "" a)) (concatMap (meanEvent u a) es)
 core-mean-stream a U u es =
@@ -152,7 +157,7 @@ binTotal : Universe → String → ℕ → Category._⇒_ CMon Bag Moments.commu
 binTotal u h b = reducing momentsR (recordBin u h b)
 
 private
-  total : (a : D.Analysis Γ) → ∀ u h b (e : Event Γ)
+  total : (a : Analysis Γ) → ∀ u h b (e : Event Γ)
         → histState h b (run u (row e) (weight e) (elaborate a))
           ≡ ⟦ binTotal u h b ⟧ʰ (meanEvent u a e)
   total a u h b e =
@@ -164,7 +169,7 @@ private
              (Moments.reduce-concatMap (pickHist h b) _ (meanEvent u a e)))
 
 binState-mean
-  : (a : D.Analysis Γ) → ∀ u h b es
+  : (a : Analysis Γ) → ∀ u h b es
   → binState h b (runEvents u (elaborate a) es)
     ≡ Moments.reduce (λ e → endBin (⟦ binTotal u h b ⟧ʰ (meanEvent u a e))) es
 binState-mean a u h b es =

@@ -2,11 +2,14 @@
 
 -- Pure arrows between schemas (`docs/Categories.md` §9.1): for each column of
 -- `Δ`, how to get it from `Γ`. A scalar column is an expression. A collection
--- is only passed on, whole. What an arrow means is in `HEP.Semantics.Arrow`.
+-- is only passed on, whole. An arrow is one generator of the steps
+-- (`HEP.DSL.Generators`); what it means on a row is `⟦_⟧⇒`
+-- (`HEP.Backend.Eval`).
 --
--- An arrow acts on an analysis of `Δ` by binding its scalar columns
--- (`valuesOf`) and renaming the analysis to read them (`columnsOf`); that is
--- `arr` in `HEP.DSL.Step`.
+--   * A renaming acts on an arrow by renaming its columns' sources
+--     (`renameArr`), and that action is one (`renameArr-id`, `renameArr-∘`).
+--   * For the core, which has no arrows, an arrow is a binding of its scalar
+--     columns (`valuesOf`) and a renaming that reads them (`columnsOf`).
 --
 -- Arrows are not composed here: the composite of two need not be an arrow
 -- (§9.2).
@@ -14,10 +17,13 @@ module HEP.DSL.Arrow where
 
 open import Data.List.Base using ([]; _∷_) renaming (_++_ to _++ˡ_)
 open import Data.Product.Base using (_,_)
+open import Data.String.Base using (String; _++_)
+open import Relation.Binary.PropositionalEquality using (_≡_; refl; cong; cong₂)
 
 open import HEP.DSL.Types
-open import HEP.DSL.Analysis
-open import HEP.DSL.Rename
+open import HEP.DSL.Expr
+  using (Expr; Exprs; col; done; _≔_⨾_; showExpr)
+open import HEP.DSL.Renaming
 
 private variable
   Γ Δ : Schema
@@ -54,6 +60,43 @@ collAt (y ∷ᶜ f) here      = y
 collAt (_ ∷ᵉ f) (there x) = collAt f x
 collAt (_ ∷ᶜ f) (there x) = collAt f x
 
+-- The row an arrow makes, given what expressions on the row evaluate to.
+readArr : (∀ {τ} → Expr Γ τ → ⟦ τ ⟧ᵀ) → Row Γ → Γ ⇒ Δ → Row Δ
+readArr value r []       = []
+readArr value r (e ∷ᵉ f) = value e ∷ readArr value r f
+readArr value r (x ∷ᶜ f) = lookupRow r x ∷ readArr value r f
+
+-- Each column and what it is got from, for printing.
+showArr : Γ ⇒ Δ → String
+showArr []                   = ""
+showArr (_∷ᵉ_ {n} e [])      = n ++ " := " ++ showExpr e
+showArr (_∷ᵉ_ {n} e f)       = n ++ " := " ++ showExpr e ++ ", " ++ showArr f
+showArr (_∷ᶜ_ {n} x [])      = n ++ " := " ++ refName x
+showArr (_∷ᶜ_ {n} x f)       = n ++ " := " ++ refName x ++ ", " ++ showArr f
+
+------------------------------------------------------------------------
+-- Renaming the sources
+------------------------------------------------------------------------
+
+private variable
+  Θ : Schema
+
+renameArr : Ren Θ Γ → Γ ⇒ Δ → Θ ⇒ Δ
+renameArr ρ []       = []
+renameArr ρ (e ∷ᵉ f) = rename ρ e ∷ᵉ renameArr ρ f
+renameArr ρ (x ∷ᶜ f) = ren ρ x ∷ᶜ renameArr ρ f
+
+renameArr-id : (f : Γ ⇒ Δ) → renameArr idʳ f ≡ f
+renameArr-id []       = refl
+renameArr-id (e ∷ᵉ f) = cong₂ _∷ᵉ_ (rename-id e) (renameArr-id f)
+renameArr-id (x ∷ᶜ f) = cong₂ _∷ᶜ_ (ren-id x) (renameArr-id f)
+
+renameArr-∘ : ∀ {Λ} (ρ : Ren Λ Θ) (σ : Ren Θ Γ) (f : Γ ⇒ Δ)
+            → renameArr (ρ ∘ʳ σ) f ≡ renameArr ρ (renameArr σ f)
+renameArr-∘ ρ σ []       = refl
+renameArr-∘ ρ σ (e ∷ᵉ f) = cong₂ _∷ᵉ_ (rename-∘ ρ σ e) (renameArr-∘ ρ σ f)
+renameArr-∘ ρ σ (x ∷ᶜ f) = cong₂ _∷ᶜ_ (ren-∘ ρ σ x) (renameArr-∘ ρ σ f)
+
 ------------------------------------------------------------------------
 -- An arrow as a binding and a renaming
 ------------------------------------------------------------------------
@@ -81,3 +124,9 @@ columnsOf : Γ ⇒ Δ → Ren (vars (scalarFields Δ) ++ˡ Γ) Δ
 columnsOf []                 = []
 columnsOf (e ∷ᵉ f)           = here ∷ wk (columnsOf f)
 columnsOf (_∷ᶜ_ {Δ = Δ} x f) = past (scalarFields Δ) x ∷ columnsOf f
+
+valuesOf-rename : ∀ {Θ} (ρ : Ren Θ Γ) (f : Γ ⇒ Δ)
+                → valuesOf (renameArr ρ f) ≡ renames ρ (valuesOf f)
+valuesOf-rename ρ []       = refl
+valuesOf-rename ρ (e ∷ᵉ f) = cong (_ ≔ _ ⨾_) (valuesOf-rename ρ f)
+valuesOf-rename ρ (_ ∷ᶜ f) = valuesOf-rename ρ f

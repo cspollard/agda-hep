@@ -25,7 +25,9 @@ open import HEP.Category.CMon
 open import HEP.DSL.Types using (Schema; Row)
 open import HEP.DSL.Variations using (Universe)
 open import HEP.Semantics.Weighted
-open import HEP.Semantics.Generators using (𝕊; 𝕂; 𝕄; ∘-extend)
+open import HEP.DSL.Analysis using (module FreeAnalyses)
+open import HEP.Semantics.Generators using (𝕂; 𝕄; ∘-extend)
+open FreeAnalyses using (𝕊)
 
 private variable
   A B : Set

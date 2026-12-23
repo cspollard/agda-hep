@@ -13,6 +13,7 @@ open import Relation.Nullary.Decidable.Core using (does)
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.DSL.Algebra
+open import HEP.DSL.Arrow using (showArr)
 open import HEP.DSL.Expr public using (showExprAlg; showExpr)
 
 -- Each node renders itself at a given indentation.
@@ -31,6 +32,7 @@ showAlg = record
   ; onEach   = λ c es a i →
                  block i ("each " ++ refName c ++ bound es) (a (deeper i))
   ; onLet    = λ es a i → block i ("let " ++ foldExprs showExprAlg es) (a (deeper i))
+  ; onArr    = λ f a i → block i ("along " ++ showArr f) (a (deeper i))
   }
   where
     -- The row's name, if it is not the printed cut.

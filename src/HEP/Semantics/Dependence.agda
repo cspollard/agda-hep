@@ -24,6 +24,7 @@ open import Relation.Nullary.Decidable.Core using (T?; does)
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
+open import HEP.DSL.Arrow using (_⇒_; []; _∷ᵉ_; _∷ᶜ_; valuesOf)
 open import HEP.DSL.Algebra using (foldAnalysis; ValueAlg; reading)
 open import HEP.DSL.Dependence
 open import HEP.DSL.Variations using (Universe)
@@ -107,6 +108,14 @@ evalExprs-unused v r (n ≔ e ⨾ es) p =
   cong₂ _∷_ (evalExpr-unused v r e (∨-false (uses v e) p))
             (evalExprs-unused v r es (∨-falseʳ (uses v e) p))
 
+arr-unused : ∀ {Δ} v (r : Row Γ) (f : Γ ⇒ Δ) → usesAll v (valuesOf f) ≡ false
+           → ⟦ f ⟧⇒ (just v) r ≡ ⟦ f ⟧⇒ nothing r
+arr-unused v r []       _ = refl
+arr-unused v r (e ∷ᵉ f) p =
+  cong₂ _∷_ (evalExpr-unused v r e (∨-false (uses v e) p))
+            (arr-unused v r f (∨-falseʳ (uses v e) p))
+arr-unused v r (x ∷ᶜ f) p = cong (lookupRow r x ∷_) (arr-unused v r f p)
+
 ------------------------------------------------------------------------
 -- Any well-behaved fold
 ------------------------------------------------------------------------
@@ -167,6 +176,11 @@ run-nominal φ v r (bind es a) p o =
     (run-nominal φ v (bindRow (evalExprs (just v) r es) r) a (∨-falseʳ (usesAll v es) p) o)
     (cong (λ b → run φ nothing (bindRow b r) a)
           (evalExprs-unused v r es (∨-false (usesAll v es) p)))
+run-nominal φ v r (along f a) p o =
+  trans
+    (run-nominal φ v (⟦ f ⟧⇒ (just v) r) a (∨-falseʳ (usesAll v (valuesOf f)) p) o)
+    (cong (λ r′ → run φ nothing r′ a)
+          (arr-unused v r f (∨-false (usesAll v (valuesOf f)) p)))
 
 run-unmentioned
   : ∀ (φ : ValueAlg S) v (r : Row Γ) a → mentions v a ≡ false
@@ -220,6 +234,7 @@ eval-is-fold (withSF k x a) r p w u = eval-is-fold a r p (w * evalExpr u r x) u
 eval-is-fold (hist1D n x e) r p w u = refl
 eval-is-fold (bind es a) r p w u =
   eval-is-fold a (bindRow (evalExprs u r es) r) p w u
+eval-is-fold (along f a) r p w u = eval-is-fold a (⟦ f ⟧⇒ u r) p w u
 eval-is-fold (each {fs} c es a) r p w u = over (lookupRow r c)
   where
     r′ = bindRow (evalExprs u r es) r
@@ -269,6 +284,7 @@ unfilled h (tally n c) ctx p = refl
 unfilled h (withSF k w a) ctx p = unfilled h a _ p
 unfilled h (hist1D n x e) ctx p rewrite p = refl
 unfilled h (bind es a) ctx p = unfilled h a _ p
+unfilled h (along f a) ctx p = unfilled h a _ p
 unfilled h (each {fs} c es a) ctx p = over (lookupRow (ctxRow ctx) c)
   where
     at : ORow fs → EvalCtx (inner fs _)
@@ -297,6 +313,9 @@ fills-slice h (guard c a) ctx with fills h (ctxPath ctx) a in eq
 fills-slice h (tally n c) ctx = refl
 fills-slice h (bind es a) ctx with fills h (ctxPath ctx) a in eq
 ... | false = unfilled h (bind es a) ctx eq
+... | true  = fills-slice h a _
+fills-slice h (along f a) ctx with fills h (ctxPath ctx) a in eq
+... | false = unfilled h (along f a) ctx eq
 ... | true  = fills-slice h a _
 fills-slice h (withSF k w a) ctx with fills h (ctxPath ctx) a in eq
 ... | false = unfilled h (withSF k w a) ctx eq
@@ -400,6 +419,7 @@ cutflow-is-fold (withSF k x a) r p w u m =
 cutflow-is-fold (hist1D n x e) r p w u m = refl
 cutflow-is-fold (bind es a) r p w u m =
   cutflow-is-fold a (bindRow (evalExprs u r es) r) p w u m
+cutflow-is-fold (along f a) r p w u m = cutflow-is-fold a (⟦ f ⟧⇒ u r) p w u m
 cutflow-is-fold (each {fs} c es a) r p w u m =
   over (lookupRow r c) _ _ (cutflow-is-fold a (innerRow {fs} zeroObj r′) p w u false)
   where
@@ -459,6 +479,7 @@ cutflow-sites a r p w u m =
     keys (withSF k x a) r p w m = keys a r p _ m
     keys (hist1D n x e) r p w m = refl
     keys (bind es a) r p w m = keys a (bindRow (evalExprs u r es) r) p w m
+    keys (along f a) r p w m = keys a (⟦ f ⟧⇒ u r) p w m
     keys (each {fs} c es a) r p w m =
       over (lookupRow r c) _ (keys a (innerRow {fs} zeroObj r′) p w false)
       where

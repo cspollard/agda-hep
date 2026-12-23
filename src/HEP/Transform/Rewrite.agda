@@ -95,6 +95,9 @@ fuseCuts (tally n c) = keep (tally n c)
 fuseCuts (bind es a) =
   let rewritten a′ p s = fuseCuts a
   in rewritten (bind es a′) (bind-cong es p) s
+fuseCuts (along f a) =
+  let rewritten a′ p s = fuseCuts a
+  in rewritten (along f a′) (along-cong f p) s
 fuseCuts (each c es a) =
   let rewritten a′ p s = fuseCuts a
   in rewritten (each c es a′) (each-cong c es p) s
@@ -179,6 +182,9 @@ share (tally n c) = keep (tally n c)
 share (bind es a) =
   let rewritten a′ p s = share a
   in rewritten (bind es a′) (bind-cong es p) s
+share (along f a) =
+  let rewritten a′ p s = share a
+  in rewritten (along f a′) (along-cong f p) s
 share (each c es a) =
   let rewritten a′ p s = share a
   in rewritten (each c es a′) (each-cong c es p) s

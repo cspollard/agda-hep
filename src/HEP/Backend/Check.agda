@@ -119,6 +119,7 @@ labels (withSF _ _ a) = labels a
 labels (hist1D n _ _) = n ∷ []
 labels (each _ _ a)   = labels a
 labels (bind _ a)     = labels a
+labels (along _ a)    = labels a
 
 private
   hasSlash : String → Bool

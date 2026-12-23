@@ -21,6 +21,7 @@ open import Relation.Nullary.Decidable.Core using (does)
 
 open import HEP.DSL.Types using (Schema; joinPath)
 open import HEP.DSL.Analysis
+open import HEP.DSL.Arrow using (valuesOf)
 
 -- Can the value of `e` differ from nominal when `v` is active? The shifted
 -- side of a `varied` for another variation is never evaluated, so it does not
@@ -59,6 +60,7 @@ fills h p (withSF k w a) = fills h p a
 fills h p (hist1D n x e) = sameHist (joinPath p n) h
 fills h p (each c es a)  = fills h p a
 fills h p (bind es a)    = fills h p a
+fills h p (along f a)    = fills h p a
 
 -- Does a cut or scale factor anywhere in `a` depend on `v`? These decide which
 -- events are kept and with what weight.
@@ -73,6 +75,7 @@ selects v (hist1D n x e) = false
 -- A cut in the body may read a bound value, so those count as cuts.
 selects v (each c es a)  = usesAll v es ∨ selects v a
 selects v (bind es a)    = usesAll v es ∨ selects v a
+selects v (along f a)    = usesAll v (valuesOf f) ∨ selects v a
 
 -- Does an observable anywhere in `a` depend on `v`?
 observes : ∀ {Γ} → ℕ → Analysis Γ → Bool
@@ -85,6 +88,7 @@ observes v (withSF k w a) = observes v a
 observes v (hist1D n x e) = uses v e
 observes v (each c es a)  = observes v a
 observes v (bind es a)    = observes v a
+observes v (along f a)    = observes v a
 
 -- Does any expression of `a` depend on `v`?
 mentions : ∀ {Γ} → ℕ → Analysis Γ → Bool
@@ -103,6 +107,7 @@ slice h p (hist1D n x e) =
   if sameHist (joinPath p n) h then hist1D n x e else empty
 slice h p (each c es a)  = if fills h p a then each c es (slice h p a) else empty
 slice h p (bind es a)    = if fills h p a then bind es (slice h p a) else empty
+slice h p (along f a)    = if fills h p a then along f (slice h p a) else empty
 
 -- Can variation `v` change histogram `h` of `a`?
 reaches : ∀ {Γ} → Analysis Γ → ℕ → String → Bool

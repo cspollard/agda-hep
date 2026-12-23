@@ -44,15 +44,14 @@ open import Categories.Category.Core using (Category)
 open import HEP.Category.CMon
 open import HEP.Core.Reducer
 open import HEP.DSL.Types
-import HEP.DSL.Analysis as D
+open import HEP.DSL.Analysis hiding (add)
+open import HEP.DSL.Generators using (histᵍ; tallyᵍ)
 open import HEP.DSL.Variations using (Universe; universes; variations)
 open import HEP.Backend.Eval
 open import HEP.Backend.Cutflow
 open import HEP.Backend.Check using (_≟ᵏ_)
 open import HEP.Semantics.Cutflow using (cutflow)
 open import HEP.Semantics.Mean
-open import HEP.Semantics.Generators using (tally; hist)
-open import HEP.Semantics.Mean.Embed
 open import HEP.Semantics.Mean.Eval using (at; at-within; meanEvent)
 
 private
@@ -117,33 +116,35 @@ private
   widen f (filled _ _ _ _ _) _ = tt
   widen f (ticked _ _ _ _)   m = f m
 
-  among : (a : D.Analysis Γ) → ∀ u p w r
-        → All (Among (cutSites (at p) a)) (mean u (embed a) (p , w) r)
-  among D.empty u p w r = subst (All _) (sym (mean-none u (p , w) r)) []
-  among (a D.∥ b) u p w r =
-    subst (All _) (sym (mean-⊕ u (embed a) (embed b) (p , w) r))
+  among : (a : Analysis Γ) → ∀ u p w r
+        → All (Among (cutSites (at p) a)) (mean u a (p , w) r)
+  among empty u p w r = subst (All _) (sym (mean-none u (p , w) r)) []
+  among (a ∥ b) u p w r =
+    subst (All _) (sym (mean-∥ u a b (p , w) r))
       (AllP.++⁺ (All.map (λ {x} → widen ∈-++⁺ˡ x) (among a u p w r))
                 (All.map (λ {x} → widen (∈-++⁺ʳ (cutSites (at p) a)) x) (among b u p w r)))
-  among (D.channel s a) u p w r =
-    subst (All _) (sym (mean-within u s (embed a) p w r))
-      (subst (λ q → All (Among (cutSites q a)) (mean u (embed a) (p ++ [ s ] , w) r))
+  among (channel s a) u p w r =
+    subst (All _) (sym (mean-within u s a p w r))
+      (subst (λ q → All (Among (cutSites q a)) (mean u a (p ++ [ s ] , w) r))
              (at-within p s) (among a u (p ++ [ s ]) w r))
-  among (D.guard c a) u p w r =
-    subst (All _) (sym (mean-keep u c (embed a) (p , w) r)) (either (evalExpr u r c))
+  among (guard c a) u p w r =
+    subst (All _) (sym (mean-keep u c a (p , w) r)) (either (evalExpr u r c))
     where
       either : ∀ b → All (Among (cutSites (at p) a))
-                         (if b then mean u (embed a) (p , w) r else [])
+                         (if b then mean u a (p , w) r else [])
       either true  = among a u p w r
       either false = []
-  among (D.tally n c) u p w r =
-    subst (All _) (sym (mean-leaf u (tally n c) (p , w) r)) (here refl ∷ [])
-  among (D.withSF k v a) u p w r =
-    subst (All _) (sym (mean-weigh u v (embed a) p w r)) (among a u p (w * evalExpr u r v) r)
-  among (D.hist1D h x e) u p w r =
-    subst (All _) (sym (mean-leaf u (hist h x e) (p , w) r)) (tt ∷ [])
-  among (D.bind es a) u p w r =
+  among (tally n c) u p w r =
+    subst (All _) (sym (mean-leaf u (tallyᵍ n c) (p , w) r)) (here refl ∷ [])
+  among (withSF k v a) u p w r =
+    subst (All _) (sym (mean-weigh u k v a p w r)) (among a u p (w * evalExpr u r v) r)
+  among (hist1D h x e) u p w r =
+    subst (All _) (sym (mean-leaf u (histᵍ h x e) (p , w) r)) (tt ∷ [])
+  among (along f a) u p w r =
+    subst (All _) (sym (mean-arr u f a (p , w) r)) (among a u p w _)
+  among (bind es a) u p w r =
     subst (All _) (sym (mean-bind u es a (p , w) r)) (among a u p w _)
-  among (D.each c es a) u p w r =
+  among (each c es a) u p w r =
     subst (All _) (sym (mean-each u c es a (p , w) r))
       (AllP.concat⁺ (AllP.map⁺ (All.universal (λ o → among a u p w _) (lookupRow r c))))
 
@@ -184,12 +185,12 @@ private
   merge u f g (K ∷ ks) = cong (_ ∷_) (merge u f g ks)
 
 cutflow-mean
-  : (a : D.Analysis Γ) → ∀ u p w r b → Unique (cutSites (at p) a)
+  : (a : Analysis Γ) → ∀ u p w r b → Unique (cutSites (at p) a)
   → cutflow a (mkCutCtx r (at p) w u b)
-    ≡ map (λ K → entryOf u K (if b then count K (mean u (embed a) (p , w) r) else 0#))
+    ≡ map (λ K → entryOf u K (if b then count K (mean u a (p , w) r) else 0#))
           (cutSites (at p) a)
-cutflow-mean D.empty u p w r b _ = refl
-cutflow-mean (a D.∥ a′) u p w r b distinct with unique-++⁻ (cutSites (at p) a) distinct
+cutflow-mean empty u p w r b _ = refl
+cutflow-mean (a ∥ a′) u p w r b distinct with unique-++⁻ (cutSites (at p) a) distinct
 ... | ua , ua′ , apart =
   trans (cong₂ _++_ (cutflow-mean a u p w r b ua) (cutflow-mean a′ u p w r b ua′))
     (sym (trans (LP.map-++ _ (cutSites (at p) a) (cutSites (at p) a′))
@@ -197,12 +198,12 @@ cutflow-mean (a D.∥ a′) u p w r b distinct with unique-++⁻ (cutSites (at p
          (table-cong u _ λ {K} i → trans (cong (only b) (split K)) (left i))
          (table-cong u _ λ {K} j → trans (cong (only b) (split K)) (right j)))))
   where
-    m  = mean u (embed a) (p , w) r
-    m′ = mean u (embed a′) (p , w) r
-    mm = mean u (embed (a D.∥ a′)) (p , w) r
+    m  = mean u a (p , w) r
+    m′ = mean u a′ (p , w) r
+    mm = mean u (a ∥ a′) (p , w) r
 
     split : ∀ K → count K mm ≡ count K (m ++ m′)
-    split K = cong (count K) (mean-⊕ u (embed a) (embed a′) (p , w) r)
+    split K = cong (count K) (mean-∥ u a a′ (p , w) r)
 
     left : ∀ {K} → K ∈ cutSites (at p) a → only b (count K (m ++ m′)) ≡ only b (count K m)
     left {K} i =
@@ -219,28 +220,28 @@ cutflow-mean (a D.∥ a′) u p w r b distinct with unique-++⁻ (cutSites (at p
           (trans (cong (_∙ count K m′)
                        (silent (λ i → apart (i , j)) (among a u p w r)))
                  (Reducer.identityˡ countsR _)))
-cutflow-mean (D.channel s a) u p w r b distinct =
+cutflow-mean (channel s a) u p w r b distinct =
   trans (cong (λ q → cutflow a (mkCutCtx r q w u b)) (sym (at-within p s)))
     (trans (cutflow-mean a u (p ++ [ s ]) w r b
               (subst (λ q → Unique (cutSites q a)) (sym (at-within p s)) distinct))
       (cong₂ (λ q m → table u (λ K → only b (count K m)) (cutSites q a))
-             (at-within p s) (sym (mean-within u s (embed a) p w r))))
-cutflow-mean (D.guard c a) u p w r b distinct =
+             (at-within p s) (sym (mean-within u s a p w r))))
+cutflow-mean (guard c a) u p w r b distinct =
   trans (cutflow-mean a u p w r (b ∧ evalExpr u r c) distinct)
     (table-cong u _ λ {K} _ →
        trans (both b (evalExpr u r c) K)
-             (cong (λ m → only b (count K m)) (sym (mean-keep u c (embed a) (p , w) r))))
+             (cong (λ m → only b (count K m)) (sym (mean-keep u c a (p , w) r))))
   where
-    both : ∀ b q K → only (b ∧ q) (count K (mean u (embed a) (p , w) r))
-                     ≡ only b (count K (if q then mean u (embed a) (p , w) r else []))
+    both : ∀ b q K → only (b ∧ q) (count K (mean u a (p , w) r))
+                     ≡ only b (count K (if q then mean u a (p , w) r else []))
     both true  true  K = refl
     both true  false K = refl
     both false q     K = refl
-cutflow-mean (D.tally n c) u p w r b _ =
+cutflow-mean (tally n c) u p w r b _ =
   cong (_∷ [])
     (trans (line b (evalExpr u r c))
            (cong (λ m → entryOf u K (only b (count K m)))
-                 (sym (mean-leaf u (tally n c) (p , w) r))))
+                 (sym (mean-leaf u (tallyᵍ n c) (p , w) r))))
   where
     K = at p , n
 
@@ -251,16 +252,20 @@ cutflow-mean (D.tally n c) u p w r b _ =
     line false q     = refl
     line true  true  = cong (entryOf u K) (sym (one true))
     line true  false = cong (entryOf u K) (sym (one false))
-cutflow-mean (D.withSF k v a) u p w r b distinct =
+cutflow-mean (withSF k v a) u p w r b distinct =
   trans (cutflow-mean a u p (w * evalExpr u r v) r b distinct)
     (cong (λ m → table u (λ K → only b (count K m)) (cutSites (at p) a))
-          (sym (mean-weigh u v (embed a) p w r)))
-cutflow-mean (D.hist1D h x e) u p w r b _ = refl
-cutflow-mean (D.bind es a) u p w r b distinct =
+          (sym (mean-weigh u k v a p w r)))
+cutflow-mean (hist1D h x e) u p w r b _ = refl
+cutflow-mean (along f a) u p w r b distinct =
+  trans (cutflow-mean a u p w _ b distinct)
+    (cong (λ m → table u (λ K → only b (count K m)) (cutSites (at p) a))
+          (sym (mean-arr u f a (p , w) r)))
+cutflow-mean (bind es a) u p w r b distinct =
   trans (cutflow-mean a u p w _ b distinct)
     (cong (λ m → table u (λ K → only b (count K m)) (cutSites (at p) a))
           (sym (mean-bind u es a (p , w) r)))
-cutflow-mean (D.each {fs} c es a) u p w r b distinct =
+cutflow-mean (each {fs} c es a) u p w r b distinct =
   trans (cong (λ t → foldl (λ t o → zipWith mergeCutEntry t (body o b)) t (lookupRow r c))
               (cutflow-mean a u p w (innerRow {fs} zeroObj r′) false distinct))
     (trans (loop (lookupRow r c) (λ _ → 0#))
@@ -271,7 +276,7 @@ cutflow-mean (D.each {fs} c es a) u p w r b distinct =
     r′ = bindRow (evalExprs u r es) r
     ks = cutSites (at p) a
     m  : ORow fs → List Record
-    m o = mean u (embed a) (p , w) (innerRow {fs} o r′)
+    m o = mean u a (p , w) (innerRow {fs} o r′)
 
     body : ORow fs → Bool → List CutEntry
     body o reached = cutflow a (mkCutCtx (innerRow {fs} o r′) (at p) w u reached)
@@ -320,7 +325,7 @@ private
       go (K ∷ xs) = cong (_ ∷_) (go xs)
 
 cutflow-event
-  : (a : D.Analysis Γ) → Unique (cutSites "" a) → ∀ vs e
+  : (a : Analysis Γ) → Unique (cutSites "" a) → ∀ vs e
   → cutflowUnder vs a e
     ≡ concatMap (λ u → map (λ K → entryOf u K (count K (meanEvent u a e))) (cutSites "" a))
                 (universes vs)
@@ -328,7 +333,7 @@ cutflow-event a distinct vs e =
   LP.concatMap-cong (λ u → cutflow-mean a u [] (weight e) (row e) true distinct) (universes vs)
 
 cutflow-stream
-  : (a : D.Analysis Γ) → Unique (cutSites "" a) → ∀ e es
+  : (a : Analysis Γ) → Unique (cutSites "" a) → ∀ e es
   → cutflowStream a (e ∷ es)
     ≡ concatMap (λ u → map (λ K → entryOf u K (count K (concatMap (meanEvent u a) (e ∷ es))))
                            (cutSites "" a))

@@ -66,12 +66,12 @@ entry counts  false = mkCounts 0 1 (Reducer.ε sumℚ) 1ℚ
 data Program (Γ : Schema) : Set where
   skip  : Program Γ
   _&_   : Program Γ → Program Γ → Program Γ
-  guard : Expr Γ bool → Program Γ → Program Γ
+  onlyIf : Expr Γ bool → Program Γ → Program Γ
   scale : Expr Γ num → Program Γ → Program Γ
   put   : (s : Summary) → Site s → Expr Γ (Arg s) → Program Γ
-  each  : ∀ {fs vs} → Ref Γ (objs fs) → Exprs Γ vs
+  forObjects  : ∀ {fs vs} → Ref Γ (objs fs) → Exprs Γ vs
         → Program (inner fs (vars vs ++ˡ Γ)) → Program Γ
-  bind  : ∀ {vs} → Exprs Γ vs → Program (vars vs ++ˡ Γ) → Program Γ
+  define  : ∀ {vs} → Exprs Γ vs → Program (vars vs ++ˡ Γ) → Program Γ
 
 infixr 4 _&_
 
@@ -93,14 +93,14 @@ private
 run : Universe → Row Γ → ℚ → Program Γ → List Emission
 run u r w skip        = []
 run u r w (a & b)     = run u r w a ++ run u r w b
-run u r w (guard c a) = if evalExpr u r c then run u r w a else []
+run u r w (onlyIf c a) = if evalExpr u r c then run u r w a else []
 run u r w (scale v a) = run u r (w * evalExpr u r v) a
 run u r w (put s k e) =
   let x = evalExpr u r e
   in emission s k (index s k x) (Reducer.act (reducer s) w (entry s x)) ∷ []
-run u r w (each {fs} c es a) =
+run u r w (forObjects {fs} c es a) =
   concatMap (λ o → run u (innerRow {fs} o (bindRow (evalExprs u r es) r)) w a) (lookupRow r c)
-run u r w (bind es a) = run u (bindRow (evalExprs u r es) r) w a
+run u r w (define es a) = run u (bindRow (evalExprs u r es) r) w a
 
 runStream : Universe → Program Γ → List (Event Γ) → List Emission
 runStream u p = concatMap (λ e → run u (row e) (weight e) p)
@@ -109,12 +109,12 @@ runStream u p = concatMap (λ e → run u (row e) (weight e) p)
 histSites : Program Γ → List (String × Axis)
 histSites skip                  = []
 histSites (a & b)               = histSites a ++ histSites b
-histSites (guard c a)           = histSites a
+histSites (onlyIf c a)           = histSites a
 histSites (scale v a)           = histSites a
 histSites (put moments site e)  = site ∷ []
 histSites (put counts k e)      = []
-histSites (each c es a)         = histSites a
-histSites (bind es a)           = histSites a
+histSites (forObjects c es a)         = histSites a
+histSites (define es a)           = histSites a
 
 ------------------------------------------------------------------------
 -- Weights act on the output
@@ -130,7 +130,7 @@ run-scale u r v w skip    = refl
 run-scale u r v w (a & b) =
   trans (cong₂ _++_ (run-scale u r v w a) (run-scale u r v w b))
         (sym (map-++ (scaleEmission v) (run u r w a) (run u r w b)))
-run-scale u r v w (guard c a) with evalExpr u r c
+run-scale u r v w (onlyIf c a) with evalExpr u r c
 ... | true  = run-scale u r v w a
 ... | false = refl
 run-scale u r v w (scale x a) =
@@ -139,8 +139,8 @@ run-scale u r v w (scale x a) =
 run-scale u r v w (put s k e) =
   cong (λ z → emission s k _ z ∷ [])
        (sym (Reducer.act-act (reducer s) v w _))
-run-scale u r v w (bind es a) = run-scale u (bindRow (evalExprs u r es) r) v w a
-run-scale u r v w (each {fs} c es a) = over (lookupRow r c)
+run-scale u r v w (define es a) = run-scale u (bindRow (evalExprs u r es) r) v w a
+run-scale u r v w (forObjects {fs} c es a) = over (lookupRow r c)
   where
     at : ORow fs → Row (inner fs _)
     at o = innerRow {fs} o (bindRow (evalExprs u r es) r)

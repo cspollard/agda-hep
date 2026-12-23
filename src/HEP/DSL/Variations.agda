@@ -13,6 +13,7 @@ open import Data.Nat.Base using (ℕ; _≡ᵇ_)
 open import HEP.DSL.Types using (Schema)
 open import HEP.DSL.Analysis
 open import HEP.DSL.Algebra
+open import HEP.DSL.Arrow using (valuesOf)
 
 -- The variation an evaluation runs under; `nothing` is nominal.
 Universe : Set
@@ -62,6 +63,7 @@ variationsAlg = record
   ; onHist1D = λ _ _ e → exprVars e
   ; onEach   = λ _ es vs → unionℕ (exprsVars es) vs
   ; onLet    = λ es vs → unionℕ (exprsVars es) vs
+  ; onArr    = λ f vs → unionℕ (exprsVars (valuesOf f)) vs
   }
 
 variations : ∀ {Γ} → Analysis Γ → List ℕ

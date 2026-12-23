@@ -20,7 +20,7 @@ open import Data.List.Base using () renaming (_++_ to _++ˡ_)
 open import HEP.DSL.Variations using (Universe)
 open import HEP.Backend.Plan
 open import HEP.Core.Program
-  using (Summary; moments; counts; Site; Program; skip; _&_; guard; scale; put; each; bind)
+  using (Summary; moments; counts; Site; Program; skip; _&_; onlyIf; scale; put; forObjects; define)
 open import HEP.MLIR.Sig
 open import Syntax.Free ΣHEP using (_⇒_; _∘_; gen; !; π₁; π₂; ⟨_,_⟩)
 
@@ -150,7 +150,7 @@ module _ {w : Width} {p : Plan} {n : ℕ} {s : Scratch}
   lowerIn : ∀ {Γ I} → Cols Γ I → Program Γ → KernelCtx w I → KernelFn p n s I
   lowerIn σ skip        ctx = π₂
   lowerIn σ (a & b)     ctx = lowerIn σ b ctx ∘ ⟨ π₁ , lowerIn σ a ctx ⟩
-  lowerIn σ (guard c a) ctx =
+  lowerIn σ (onlyIf c a) ctx =
     lowerIn σ a
       (record ctx { kMask = gen (andI w) ∘ ⟨ kMask ctx , lower σ (kUniverse ctx) c ⟩ })
   lowerIn σ (scale v a) ctx =
@@ -162,7 +162,7 @@ module _ {w : Width} {p : Plan} {n : ℕ} {s : Scratch}
   lowerIn σ (put counts k c) ctx =
     if needed counts k (kUniverse ctx)
     then putCut w p n s k (lower σ (kUniverse ctx) c) ctx else π₂
-  lowerIn σ (each c es a) ctx = loop σ c es a ctx
-  lowerIn σ (bind {vs = vs} es a) ctx =
+  lowerIn σ (forObjects c es a) ctx = loop σ c es a ctx
+  lowerIn σ (define {vs = vs} es a) ctx =
     lowerIn (extend vs σ) a (weaken ctx)
       ∘ ⟨ ⟨ ⟨ π₁ ∘ π₁ , lowerAll (lower σ) (kUniverse ctx) es ∘ π₁ ∘ π₁ ⟩ , π₂ ∘ π₁ ⟩ , π₂ ⟩

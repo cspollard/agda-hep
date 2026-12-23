@@ -49,7 +49,8 @@ open import HEP.Semantics.Dependence using (cutflow-sites; cutKey)
 open import HEP.Semantics.Core
   using (counts-of; rows; rowAt; core-rows; core-fills; only-fills; fillEmission)
 open import HEP.Semantics.Bridge
-open import HEP.Semantics.Rename using (pull-reads; rename-eval)
+open import HEP.Semantics.Reads using (pull-reads; rename-eval)
+open import HEP.Semantics.Arrow using (run-along)
 open import HEP.Core.Reducer
 open import HEP.Core.Program using (run; runStream; pickHist; pickCut; histState; cutState;
                                     module Moments; module Cuts; Emission; emission;
@@ -96,6 +97,8 @@ fills (guard c a) p n m u w r q with evalExpr u r c | where-at c {m} u q
 ... | false | at = fills-failed a p n (bind (where′ c) m) u w at
 fills (letᵃ es a) p n m u w r q =
   fills a p n (bind (let′ es) m) u w _ (let-at es {m} u q)
+fills (along f a) p n m u w r q =
+  fills a p n (bind (arrow′ f) m) u w _ (arrow-at f {m} u q)
 fills (tally name c) p n m u w r q =
   Fill.local (Fill.translate (tally name c)) p n {m = m} {m′ = point w (just r)} u q
 fills (withSF k v a) p n m u w r q =
@@ -239,6 +242,9 @@ cut-run (withSF x v a) p n m u w r q k =
   cut-run a p n (bind (weigh′ v) m) u (w * evalExpr u r v) r (weigh-at v {m} u q) k
 cut-run (letᵃ es a) p n m u w r q k =
   cut-run a p n (bind (let′ es) m) u w _ (let-at es {m} u q) k
+cut-run (along f a) p n m u w r q k =
+  trans (cut-run a p n (bind (arrow′ f) m) u w _ (arrow-at f {m} u q) k)
+        (sym (cong (cutState k) (run-along f (elaborateAt p n a) u r w)))
 cut-run (hist1D h x e) p n m u w r q k =
   trans (cong (λ t → t k)
           (Cut.local (Cut.translate (hist1D h x e)) p n {m = m} {m′ = point w (just r)} u q))

@@ -90,7 +90,7 @@ private
   _ = refl
 
   -- A rejected analysis, kernel name or batch size gives no MLIR.
-  _ : compile nothing "k" (hist1D {Toy} "none" (axis 0 0 1) (# "pt"))
+  _ : compile nothing "k" (hist1D "none" (axis 0 0 1) (#_ {Toy} "pt"))
       ≡ inj₁ (emptyAxis "none" ∷ [])
   _ = refl
 

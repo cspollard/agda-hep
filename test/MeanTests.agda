@@ -23,7 +23,6 @@ open import HEP.Backend.Cutflow
 open import HEP.Examples.Toy
 open import HEP.Examples.Jets
 open import HEP.Semantics.Mean
-open import HEP.Semantics.Mean.Embed using (embed)
 open import HEP.Semantics.Mean.Eval using (meanEvent)
 open import HEP.Semantics.Mean.Cutflow using (count)
 

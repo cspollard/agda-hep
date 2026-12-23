@@ -43,6 +43,7 @@ open import Relation.Nullary.Decidable.Core using (T?; Dec; yes; no; does)
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
+open import HEP.DSL.Arrow using (_⇒_)
 open import HEP.DSL.Variations using (Universe)
 open import HEP.DSL.Dependence using (reaches; sameHist; fills)
 open import HEP.DSL.Equality using (_≟ᴱ_)
@@ -50,6 +51,7 @@ open import HEP.Category.Fold using (BinMoments; mkMoments; sumw; sumw2; sumwx)
 open import HEP.Backend.Eval
 open import HEP.Backend.FillsOnce
 open import HEP.Semantics using (⟦_⟧; _≋_)
+open import HEP.Semantics.Arrow using (⟦_⟧⇒)
 open import HEP.Semantics.Dependence using (fillsAt; unfilled)
 open import HEP.Semantics.Core using (≋-core; core-unreached)
 open import HEP.Semantics.Bridge.Instances
@@ -297,6 +299,13 @@ private
   not-false : ∀ x → not x ≡ false → x ≡ true
   not-false true _ = refl
 
+  -- Under a `bind` or an arrow the leaves of the body are on another row. They
+  -- exclude each other, so the body fills `h` once at most.
+  fits : ∀ {Δ} u (r : Row Γ) (r′ : Row Δ) css {n} → n ≤ passing u r′ css
+       → pairwise css ≡ true → n ≤ passing u r (if null css then [] else [] ∷ [])
+  fits u r r′ []         le _  = le
+  fits u r r′ (cs ∷ css) le pw = ℕP.≤-trans le (pairwise-once u r′ (cs ∷ css) pw)
+
   -- Outside loops, an event fills `h` no more often than it passes leaves of `h`.
   fills-≤-leaves
     : ∀ h (a : Analysis Γ) ctx → loops h (ctxPath ctx) a ≡ false
@@ -326,21 +335,23 @@ private
   fills-≤-leaves h (tally n c) ctx _ = z≤n
   fills-≤-leaves h (withSF k w a) ctx q = fills-≤-leaves h a _ q
   fills-≤-leaves h (bind es a) ctx q =
-    fits (leaves h p a)
-         (fills-≤-leaves h a ctx′ (∨-false (loops h p a) q))
+    fits u r (bindRow (evalExprs u r es) r) (leaves h p a)
+         (fills-≤-leaves h a (mkCtx (bindRow (evalExprs u r es) r) p (ctxWeight ctx) u)
+            (∨-false (loops h p a) q))
          (not-false (pairwise (leaves h p a)) (∨-falseʳ (loops h p a) q))
     where
       u = ctxVar ctx
       r = ctxRow ctx
       p = ctxPath ctx
-      r′ = bindRow (evalExprs u r es) r
-      ctx′ = mkCtx r′ p (ctxWeight ctx) u
-
-      -- The leaves of the body exclude each other, so it fills `h` once at most.
-      fits : ∀ css {n} → n ≤ passing u r′ css → pairwise css ≡ true
-           → n ≤ passing u r (if null css then [] else [] ∷ [])
-      fits []         le _  = le
-      fits (cs ∷ css) le pw = ℕP.≤-trans le (pairwise-once u r′ (cs ∷ css) pw)
+  fills-≤-leaves h (along f a) ctx q =
+    fits u r (⟦ f ⟧⇒ u r) (leaves h p a)
+         (fills-≤-leaves h a (mkCtx (⟦ f ⟧⇒ u r) p (ctxWeight ctx) u)
+            (∨-false (loops h p a) q))
+         (not-false (pairwise (leaves h p a)) (∨-falseʳ (loops h p a) q))
+    where
+      u = ctxVar ctx
+      r = ctxRow ctx
+      p = ctxPath ctx
   fills-≤-leaves h (hist1D n x e) ctx _ with sameHist (joinPath (ctxPath ctx) n) h
   ... | true  = s≤s z≤n
   ... | false = z≤n
@@ -404,6 +415,8 @@ private
   unfilled-leaves h p (each c es a)  _ = refl
   unfilled-leaves h p (bind es a)    q =
     cong (λ l → if null l then [] else [] ∷ []) (unfilled-leaves h p a q)
+  unfilled-leaves h p (along f a)    q =
+    cong (λ l → if null l then [] else [] ∷ []) (unfilled-leaves h p a q)
 
   unfilled-loops : ∀ h p (a : Analysis Γ) → fills h p a ≡ false → loops h p a ≡ false
   unfilled-loops h p empty          _ = refl
@@ -417,6 +430,9 @@ private
   unfilled-loops h p (hist1D n x e) _ = refl
   unfilled-loops h p (each c es a)  q = q
   unfilled-loops h p (bind es a)    q =
+    cong₂ _∨_ (unfilled-loops h p a q)
+              (cong (λ l → not (pairwise l)) (unfilled-leaves h p a q))
+  unfilled-loops h p (along f a)    q =
     cong₂ _∨_ (unfilled-loops h p a q)
               (cong (λ l → not (pairwise l)) (unfilled-leaves h p a q))
 
@@ -440,6 +456,7 @@ private
   filled-listed h p (hist1D n x e) q = here (sym (same⇒≡ (joinPath p n) h q))
   filled-listed h p (each c es a)  q = filled-listed h p a q
   filled-listed h p (bind es a)    q = filled-listed h p a q
+  filled-listed h p (along f a)    q = filled-listed h p a q
 
   listed-passes : ∀ (ok : String → Bool) {h} l → Listed h l
                 → filterᵇ (λ x → not (ok x)) l ≡ [] → ok h ≡ true

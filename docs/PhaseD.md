@@ -140,8 +140,8 @@ The cutflow does fall out: one `put counts` beside each cut, and `core-rows` pro
 Differences from the sketch in §3:
 
 - `Analysis` stays as the language users write, and is elaborated into the core. `Eval` and `Cutflow` stay as the specification. So `Static`, the rewrites and the printer are unchanged.
-- There is no `label`: elaboration puts the channel path into the output's site. There is no `Δ`; D3 adds `for` as `each`.
-- A `branch` records one cut, so it becomes one `put counts` and two guards, not two `when`s.
+- There is no `label`: elaboration puts the channel path into the output's site. There is no `Δ`; D3 adds `for`, as `forObjects` in the core and `each` in the DSL.
+- A `branch` records one cut, so it becomes one `put counts` and two `onlyIf`s, not two `when`s.
 - The kinds of output are a closed type, `Summary`. A new one needs a constructor, a reducer with its proofs and a lowering case. User-defined reducers, and a lowering that needs no new case, are still to do.
 - Kernels skip variations using `reaches` and `selects` on the `Analysis`, as before.
 
@@ -211,7 +211,7 @@ Differences from the sketches in §3 and §4:
 |---|---|
 | `each c body` (and `forEach` by name): an ordinary analysis, run once per object | `HEP.DSL.Analysis` |
 | Its meaning in `Eval` and `Cutflow` | `HEP.Backend.Eval`, `HEP.Backend.Cutflow` |
-| `each` in the core program, and elaboration correct for it | `HEP.Core.Program`, `HEP.Semantics.Core` |
+| `forObjects`, the core program's `each`, and elaboration correct for it | `HEP.Core.Program`, `HEP.Semantics.Core` |
 | The variation theorems, for analyses with `each` | `HEP.Semantics.Dependence` |
 | The program lowering, generic in where it reads from | `HEP.MLIR.Update` |
 | The `eachObj` operation, its body's lowering, the loop printer | `HEP.MLIR.Sig`, `HEP.MLIR.Body` |

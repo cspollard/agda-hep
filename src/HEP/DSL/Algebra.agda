@@ -28,6 +28,7 @@ open import HEP.DSL.Types
   using (Schema; num; bool; ⟦_⟧ᵀ; objs; inner; vars; Ref; Axis; Row; innerRow; zeroObj;
          lookupRow; ORow; bindRow)
 open import HEP.DSL.Analysis
+open import HEP.DSL.Arrow using (_⇒_; readArr)
 open import HEP.DSL.Expr public using (ExprAlg; foldExpr; foldExprs)
 
 -- The body of an `each` is an analysis in another schema, so an algebra over
@@ -44,6 +45,7 @@ record AnalysisAlg (R : Schema → Set) : Set where
     onEach   : ∀ {Γ fs vs} → Ref Γ (objs fs) → Exprs Γ vs
              → R (inner fs (vars vs ++ˡ Γ)) → R Γ
     onLet    : ∀ {Γ vs} → Exprs Γ vs → R (vars vs ++ˡ Γ) → R Γ
+    onArr    : ∀ {Γ Δ} → Γ ⇒ Δ → R Δ → R Γ
 
 -- Catamorphism (fold) over `Analysis`.
 module _ {R : Schema → Set} (alg : AnalysisAlg R) where
@@ -59,6 +61,7 @@ module _ {R : Schema → Set} (alg : AnalysisAlg R) where
   foldAnalysis (hist1D s x e) = onHist1D s x e
   foldAnalysis (each c es a)  = onEach c es (foldAnalysis a)
   foldAnalysis (bind es a)    = onLet es (foldAnalysis a)
+  foldAnalysis (along f a)    = onArr f (foldAnalysis a)
 
 -- A fold over an analysis that is told what each expression evaluated to. It
 -- also gets the expression itself, for labels: the syntax is the same under
@@ -95,5 +98,6 @@ reading φ value values = record
                  in vEach c es (body (innerRow {fs} zeroObj r′))
                           (map (λ o → body (innerRow {fs} o r′)) (lookupRow r c))
   ; onLet    = λ es body r → body (bindRow (values r es) r)
+  ; onArr    = λ f body r → body (readArr (value r) r f)
   }
   where open ValueAlg φ

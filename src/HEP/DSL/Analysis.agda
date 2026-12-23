@@ -1,17 +1,17 @@
 {-# OPTIONS --without-K --safe #-}
 
--- Deep-embedded HEP Analysis DSL, indexed by a column `Schema`.
+-- Analyses of events of a column `Schema`. An analysis is an observation of an
+-- event. It is a term of the free presheaf of commutative monoids
+-- (`HEP.Category.FreePresheaf`) on the leaves and over the steps of
+-- `HEP.DSL.Generators`: a leaf, `empty`, a sum `∥`, or a step's action on an
+-- analysis. The names below are notation for these terms: pattern synonyms, so
+-- they build and match them.
 --
--- Design goals (from docs/Design-notes.md):
---   1. No opaque host closures: every expression and branch is inspectable AST.
---   2. Applicative / SMC fan-out (`empty`, `_∥_`) for multi-histogram analyses.
---   3. Selective branching (`when`, `branch`) for cuts, triggers, and
---      conditional scale factors — lowered to masked updates.
---   4. Explicit SF slot nodes (`withSF`) and systematic variations (`varied`)
---      so static-analysis backends can collect slots and variations without
---      running a single event.
---   5. Backends are algebras (see `HEP.DSL.Algebra`), i.e. catamorphisms out
---      of this initial syntax!
+--   * No host closures: every expression and branch is data.
+--   * `∥` runs both analyses on the same events.
+--   * Scale factors have slots, and variations are named in expressions, so
+--     backends can collect both without running an event.
+--   * A backend is a fold over this syntax (`HEP.DSL.Algebra`).
 module HEP.DSL.Analysis where
 
 open import Data.Bool.Base using (T)
@@ -21,45 +21,44 @@ open import Data.Nat.Base using (ℕ)
 open import Data.Product.Base using (_,_; proj₁; proj₂)
 open import Data.String.Base using (String)
 
+open import HEP.Category.FreePresheaf using (module Free)
 open import HEP.DSL.Types
+open import HEP.DSL.Generators
 open import HEP.DSL.Expr using (showExpr)
+open import HEP.DSL.Arrow using (_⇒_)
 open import HEP.DSL.Expr public
   using (Expr; Exprs; col; lit; litB; add; mul; ge; eqN; andB; orB; notB; ite;
          varied; fold; done; _≔_⨾_; litN; #_)
 
--- Composable Analysis DSL. An analysis is an observation of an event: the
--- constructors are what can be observed (`hist1D`, `tally`), how observations
--- combine (`empty`, `∥`, `channel`), and the action of each generating step on
--- them (`guard`, `withSF`, `each`; see `HEP.DSL.Step`).
-data Analysis (Γ : Schema) : Set where
-  -- Applicative / monoidal unit and fan-out (shares one event stream!).
-  empty    : Analysis Γ
-  _∥_      : Analysis Γ → Analysis Γ → Analysis Γ
-  -- Named channel scoping (corresponds to `channelWithLabel`).
-  channel  : String → Analysis Γ → Analysis Γ
-  -- A silent cut: nothing is counted. `when` is the counted one.
-  guard    : Expr Γ bool → Analysis Γ → Analysis Γ
-  -- One cutflow row: its name, and how many pass the condition and how many
-  -- fail it, under the enclosing cuts and weights. It fills no histogram. A row
-  -- is identified by its channel path and name, so `HEP.Backend.Check` refuses
-  -- a name repeated in a channel. No rewrite or renaming touches the name.
-  tally    : String → Expr Γ bool → Analysis Γ
-  -- Named scale-factor slot application (slot id + weight expression).
-  withSF   : ℕ → Expr Γ num → Analysis Γ → Analysis Γ
-  -- Leaf reduction: 1D histogram fill (name, axis, observable).
-  hist1D   : String → Axis → Expr Γ num → Analysis Γ
-  -- Run the body once per object of a collection. It is an ordinary analysis,
-  -- so cuts, scale factors and histograms work per object. It reads the
-  -- object's fields, the event's scalars, and the named values, which are
-  -- computed once per event (and so can use folds). It cannot nest.
-  each     : ∀ {fs vs} → Ref Γ (objs fs) → Exprs Γ vs
-           → Analysis (inner fs (vars vs ++ˡ Γ)) → Analysis Γ
-  -- New scalar columns, computed once per event, in front of the schema. A new
-  -- name hides an old one. It is what an arrow between schemas does to an
-  -- analysis (`HEP.DSL.Step`).
-  bind     : ∀ {vs} → Exprs Γ vs → Analysis (vars vs ++ˡ Γ) → Analysis Γ
+module FreeAnalyses = Free Gens Leaf
+open FreeAnalyses using (leaf; act)
+open FreeAnalyses public using () renaming (Term to Analysis; none to empty; _⊕_ to _∥_)
 
-infixr 4 _∥_
+-- Named channel scoping (corresponds to `channelWithLabel`).
+pattern channel s a = act (withinᵍ s) a
+-- A silent cut: nothing is counted. `when` is the counted one.
+pattern guard c a = act (keepᵍ c) a
+-- One cutflow row: its name, and how many pass the condition and how many fail
+-- it, under the enclosing cuts and weights. It fills no histogram. A row is
+-- identified by its channel path and name, so `HEP.Backend.Check` refuses a name
+-- repeated in a channel. No rewrite or renaming touches the name.
+pattern tally n c = leaf (tallyᵍ n c)
+-- A named scale-factor slot (slot id and weight expression).
+pattern withSF k w a = act (weighᵍ k w) a
+-- A 1D histogram fill: name, axis, observable.
+pattern hist1D n x e = leaf (histᵍ n x e)
+-- Run the body once per object of a collection. It is an ordinary analysis, so
+-- cuts, scale factors and histograms work per object. It reads the object's
+-- fields, the event's scalars, and the named values, which are computed once
+-- per event (and so can use folds). It cannot nest.
+pattern each {fs} {vs} c es a = act (eachᵍ {fs} {vs} c es) a
+-- New scalar columns, computed once per event, in front of the schema. A new
+-- name hides an old one.
+pattern bind {vs} es a = act (bindᵍ {vs} es) a
+
+-- The analysis after an arrow between schemas: it reads the columns that the
+-- arrow makes (`HEP.DSL.Arrow`).
+pattern along f a = act (arrᵍ f) a
 
 -- A cut that is counted in the cutflow, in a row called `name`.
 whenAs : ∀ {Γ} → String → Expr Γ bool → Analysis Γ → Analysis Γ

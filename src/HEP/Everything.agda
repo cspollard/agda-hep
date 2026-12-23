@@ -33,7 +33,9 @@ import HEP.DSL.Dependence
 import HEP.DSL.Equality
 import HEP.DSL.Expr
 import HEP.DSL.Fold
+import HEP.DSL.Generators
 import HEP.DSL.Rename
+import HEP.DSL.Renaming
 import HEP.DSL.Show
 import HEP.DSL.Step
 import HEP.DSL.Surface
@@ -76,10 +78,11 @@ import HEP.Semantics.Laws
 import HEP.Semantics.Mean
 import HEP.Semantics.Mean.Core
 import HEP.Semantics.Mean.Cutflow
-import HEP.Semantics.Mean.Embed
 import HEP.Semantics.Mean.Eval
+import HEP.Semantics.Mean.Rename
 import HEP.Semantics.Observe
 import HEP.Semantics.PerEvent
+import HEP.Semantics.Reads
 import HEP.Semantics.Rename
 import HEP.Semantics.Step
 import HEP.Semantics.Transport

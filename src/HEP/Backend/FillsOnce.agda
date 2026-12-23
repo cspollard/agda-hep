@@ -77,6 +77,8 @@ leaves h p (each c es a)  = []
 -- body that fills counts as one leaf with no cuts, and `loops` asks that its
 -- own leaves exclude each other.
 leaves h p (bind es a)    = if null (leaves h p a) then [] else [] ∷ []
+-- The same under an arrow.
+leaves h p (along f a)    = if null (leaves h p a) then [] else [] ∷ []
 
 -- Does an `each` fill `h`? Its body may run any number of times.
 loops : String → String → Analysis Γ → Bool
@@ -89,6 +91,7 @@ loops h p (withSF k w a) = loops h p a
 loops h p (hist1D n x e) = false
 loops h p (each c es a)  = fills h p a
 loops h p (bind es a)    = loops h p a ∨ not (pairwise (leaves h p a))
+loops h p (along f a)    = loops h p a ∨ not (pairwise (leaves h p a))
 
 -- The histogram `h` is filled at most once by each event.
 fillsOnceAt : String → Analysis Γ → Bool
@@ -105,6 +108,7 @@ paths p (withSF k w a) = paths p a
 paths p (hist1D n x e) = joinPath p n ∷ []
 paths p (each c es a)  = paths p a
 paths p (bind es a)    = paths p a
+paths p (along f a)    = paths p a
 
 -- The histograms some event may fill twice.
 refilled : Analysis Γ → List String

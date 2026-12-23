@@ -59,6 +59,7 @@ rescale k c (withSF j w a) =
 rescale k c (hist1D n x e) = hist1D n x e
 rescale k c (each r es a)  = each r es (rescale k c a)
 rescale k c (bind es a)    = bind es (rescale k c a)
+rescale k c (along f a)    = along f (rescale k c a)
 
 -- `g` is `f` with its weight multiplied by `m`.
 Scaled : ℚ → FillRecord → FillRecord → Set
@@ -125,6 +126,7 @@ below k c m s (withSF j w a) k∈ q ctx with j ≡ᵇ k in eq
     subst-ctx refl p = p
 below k c m s (hist1D n x e) k∈ q ctx = refl ∷ []
 below k c m s (bind es a) k∈ q ctx = below k c m s a k∈ q _
+below k c m s (along f a) k∈ q ctx = below k c m s a k∈ q _
 below k c m s (each r es a) k∈ q ctx =
   concatMap-pw _ _ (λ o → below k c m s a k∈ q _) (lookupRow (ctxRow ctx) r)
 
@@ -157,6 +159,7 @@ once k c s (withSF j w a) q ctx with j ≡ᵇ k in eq
     subst-ctx refl p = p
 once k c s (hist1D n x e) q ctx = inj₁ refl ∷ []
 once k c s (bind es a) q ctx = once k c s a q _
+once k c s (along f a) q ctx = once k c s a q _
 once k c s (each r es a) q ctx =
   concatMap-pw _ _ (λ o → once k c s a q _) (lookupRow (ctxRow ctx) r)
 

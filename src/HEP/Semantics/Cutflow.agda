@@ -18,6 +18,7 @@ open import Relation.Binary.PropositionalEquality
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
+open import HEP.DSL.Arrow using (_⇒_)
 open import HEP.DSL.Algebra using (foldAnalysis)
 open import Data.List.Base using () renaming (_++_ to _++ˡ_)
 open import HEP.DSL.Variations using (universes)
@@ -63,6 +64,9 @@ withSF-congᶠ k w p = mk≋ᶠ λ ctx → rows-at p _
 bind-congᶠ : ∀ {vs} (es : Exprs Γ vs) {a b : Analysis (vars vs ++ˡ Γ)}
            → a ≋ᶠ b → bind es a ≋ᶠ bind es b
 bind-congᶠ es p = mk≋ᶠ λ ctx → rows-at p _
+
+along-congᶠ : ∀ {Δ} (f : Γ ⇒ Δ) {a b : Analysis Δ} → a ≋ᶠ b → along f a ≋ᶠ along f b
+along-congᶠ f p = mk≋ᶠ λ ctx → rows-at p _
 
 ∥-assocᶠ : ((a ∥ b) ∥ c) ≋ᶠ (a ∥ (b ∥ c))
 ∥-assocᶠ {a = a} {b} {c} =

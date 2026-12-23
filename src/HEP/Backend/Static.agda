@@ -30,7 +30,7 @@ open import HEP.DSL.Types using (Axis; nBins; sameAxis; joinPath)
 open import HEP.DSL.Analysis
 open import HEP.DSL.Algebra using (AnalysisAlg; foldAnalysis)
 open import HEP.DSL.Variations using (unionℕ; variations)
-open import HEP.Core.Program using (Program; skip; _&_; guard; scale; put; each; bind; moments; counts; histSites)
+open import HEP.Core.Program using (Program; skip; _&_; onlyIf; scale; put; forObjects; define; moments; counts; histSites)
 open import HEP.Core.Elaborate using (elaborate)
 
 private
@@ -83,6 +83,7 @@ reapplied s (withSF k _ a) =
 reapplied s (hist1D _ _ _) = []
 reapplied s (each _ _ a)   = reapplied s a
 reapplied s (bind _ a)     = reapplied s a
+reapplied s (along _ a)    = reapplied s a
 
 record StaticReport : Set where
   constructor mkReport
@@ -125,18 +126,19 @@ staticAlg = record
   ; onHist1D = λ name x _ → mkReport ((name , x) ∷ []) [] [] false false
   ; onEach   = λ _ _ r → r
   ; onLet    = λ _ r → r
+  ; onArr    = λ _ r → r
   }
 
 -- The histograms of a program, one per path.
 programHists : ∀ {Γ} → Program Γ → List (String × Axis)
 programHists skip                 = []
 programHists (a & b)              = unionHists (programHists a) (programHists b)
-programHists (guard c a)          = programHists a
+programHists (onlyIf c a)          = programHists a
 programHists (scale v a)          = programHists a
 programHists (put moments site e) = site ∷ []
 programHists (put counts k e)     = []
-programHists (each c es a)        = programHists a
-programHists (bind es a)          = programHists a
+programHists (forObjects c es a)        = programHists a
+programHists (define es a)          = programHists a
 
 nonNull : ∀ {A : Set} → List A → Bool
 nonNull []      = false
