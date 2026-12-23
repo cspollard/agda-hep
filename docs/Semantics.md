@@ -25,7 +25,7 @@ The one expression form that looks at the active variation is `varied v nominal 
 
 ### The same meaning as a natural transformation
 
-[`HEP.Semantics.Mean`](../src/HEP/Semantics/Mean.agda) gives, for an event and a universe, the bag of records of an analysis: fills and cutflow ticks, holding values. It is the interpretation of the free presheaf of commutative monoids on leaves ([`Meaning.md`](Meaning.md)), so it commutes with steps by construction. It is proved that the fills of `⟦_⟧` are its fills, in the same order; that the cutflow counts its ticks by row; that the core emits its records one for one; and that a histogram bin is a sum of them, ended per event. `⟦_⟧` remains the specification.
+[`HEP.Semantics.Meaning`](../src/HEP/Semantics/Meaning.agda) gives, for an event and a universe, the bag of records of an analysis: fills and cutflow ticks, holding values. It is the interpretation of the free presheaf of commutative monoids on leaves ([`Meaning.md`](Meaning.md)), so it commutes with steps by construction. It is proved that the fills of `⟦_⟧` are its fills, in the same order; that the cutflow counts its ticks by row; that the core emits its records one for one; and that a histogram bin is a sum of them, ended per event. `⟦_⟧` remains the specification.
 
 ### Variations
 

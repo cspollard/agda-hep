@@ -57,4 +57,4 @@ Every generator and leaf is plain syntax, with no host functions, so every backe
 
 A new backend is a new algebra; neither the DSL nor user analyses change. `HEP.DSL.Show` (the pretty printer) is the smallest example.
 
-What an analysis means as a whole is stated over `agda-categories` in `HEP.Semantics.Mean` ([`Meaning.md`](Meaning.md)). The evaluators and the lowering are algebras and do not use it; it is proved that they agree with it.
+What an analysis means as a whole is stated over `agda-categories` in `HEP.Semantics.Meaning` ([`Meaning.md`](Meaning.md)). The evaluators and the lowering are algebras and do not use it; it is proved that they agree with it.

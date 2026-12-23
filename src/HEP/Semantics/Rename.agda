@@ -6,11 +6,11 @@
 --
 --   * `rename-fills`: the fills are the same, in the same order; hence
 --     `rename-evalStream`. `rename-binState`: so are the histogram bins. Both
---     come from `mean-rename` (`HEP.Semantics.Mean.Rename`), since fills and
---     bins are images of `mean`;
+--     come from `meaning-rename` (`HEP.Semantics.Meaning.Rename`), since fills and
+--     bins are images of `meaning`;
 --   * `rename-cutflow`: the cutflow entries are the same, names and counts, on
 --     events and streams (`rename-cutflowStream`). It is proved by induction:
---     the cutflow is an image of `mean` only if the rows have distinct keys.
+--     the cutflow is an image of `meaning` only if the rows have distinct keys.
 --
 -- Every row of `Γ` reads some row of `Δ` (`pull`), so equivalent analyses stay
 -- equivalent when renamed (`rename-≋`, `rename-≋ᶠ`). The
@@ -44,9 +44,9 @@ open import HEP.Category.CMon using (⟦_⟧ʰ)
 open import HEP.Core.Program using (binState; runEvents; endBin; module Moments)
 open import HEP.Core.Elaborate using (elaborate)
 open import HEP.Semantics
-open import HEP.Semantics.Mean.Eval using (embeds; fills; meanEvent)
-open import HEP.Semantics.Mean.Core using (binState-mean; binTotal)
-open import HEP.Semantics.Mean.Rename using (mean-rename)
+open import HEP.Semantics.Meaning.Eval using (embeds; fills; meaningEvent)
+open import HEP.Semantics.Meaning.Core using (binState-meaning; binTotal)
+open import HEP.Semantics.Meaning.Rename using (meaning-rename)
 open import HEP.Semantics.Cutflow
 
 private variable
@@ -64,7 +64,7 @@ rename-fills : (ρ : Ren Γ Δ) (r : Row Γ) (r′ : Row Δ) → Reads ρ r r′
              → ⟦ renameᵃ ρ a ⟧ (mkCtx r p w u) ≡ ⟦ a ⟧ (mkCtx r′ p w u)
 rename-fills ρ r r′ q a p w u =
   trans (embeds (renameᵃ ρ a) u [ p ] w r)
-    (trans (cong (concatMap (fills u)) (mean-rename u ρ r r′ q a ([ p ] , w)))
+    (trans (cong (concatMap (fills u)) (meaning-rename u ρ r r′ q a ([ p ] , w)))
            (sym (embeds a u [ p ] w r′)))
 
 -- The event of `Δ` that an event of `Γ` holds.
@@ -101,16 +101,16 @@ rename-binState
   → binState h b (runEvents u (elaborate (renameᵃ ρ a)) es)
     ≡ binState h b (runEvents u (elaborate a) (map (readEvent ρ) es))
 rename-binState ρ a u h b es =
-  trans (binState-mean (renameᵃ ρ a) u h b es)
+  trans (binState-meaning (renameᵃ ρ a) u h b es)
     (trans (Moments.reduce-cong
              (λ e → cong (λ m → endBin (⟦ binTotal u h b ⟧ʰ m))
-                         (mean-rename u ρ (row e) _ (pull-reads ρ (row e)) a ([] , weight e)))
+                         (meaning-rename u ρ (row e) _ (pull-reads ρ (row e)) a ([] , weight e)))
              es)
       (trans (sym (Moments.reduce-map (perEvent a) (readEvent ρ) es))
-             (sym (binState-mean a u h b (map (readEvent ρ) es)))))
+             (sym (binState-meaning a u h b (map (readEvent ρ) es)))))
   where
     perEvent : ∀ {Θ} (x : Analysis Θ) → Event Θ → _
-    perEvent x e = endBin (⟦ binTotal u h b ⟧ʰ (meanEvent u x e))
+    perEvent x e = endBin (⟦ binTotal u h b ⟧ʰ (meaningEvent u x e))
 
 ------------------------------------------------------------------------
 -- Cutflows

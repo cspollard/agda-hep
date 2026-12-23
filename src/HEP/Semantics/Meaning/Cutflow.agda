@@ -1,21 +1,21 @@
 {-# OPTIONS --without-K --safe #-}
 
--- The cutflow of `HEP.Backend.Cutflow` is an image of `mean`: in every
+-- The cutflow of `HEP.Backend.Cutflow` is an image of `meaning`: in every
 -- universe, the entry at each site of `cutSites` counts the ticks with that
 -- site's key, a channel path and a name. The sites come from the syntax, so a
 -- row that no event reaches is there and counts nothing.
 --
 -- The keys must be distinct, as `compile` requires
 -- (`HEP.MLIR.CompileProofs.checked-rows`). Two rows with one key would both get
--- the sum (`test/MeanTests.agda`).
+-- the sum (`test/MeaningTests.agda`).
 --
---   * `cutflow-mean`: in any context, reached or not;
+--   * `cutflow-meaning`: in any context, reached or not;
 --   * `cutflow-event`, `cutflow-stream`: for events and non-empty streams. (The
 --     cutflow of no events has no entries.)
 --
 -- Keys are compared after joining paths, so nothing needs `joinPath` to be
 -- injective.
-module HEP.Semantics.Mean.Cutflow where
+module HEP.Semantics.Meaning.Cutflow where
 
 open import Data.Bool.Base using (Bool; true; false; _∧_; if_then_else_)
 open import Data.List.Base
@@ -51,8 +51,8 @@ open import HEP.Backend.Eval
 open import HEP.Backend.Cutflow
 open import HEP.Backend.Check using (_≟ᵏ_)
 open import HEP.Semantics.Cutflow using (cutflow)
-open import HEP.Semantics.Mean
-open import HEP.Semantics.Mean.Eval using (at; at-within; meanEvent)
+open import HEP.Semantics.Meaning
+open import HEP.Semantics.Meaning.Eval using (at; at-within; meaningEvent)
 
 private
   variable
@@ -117,35 +117,35 @@ private
   widen f (ticked _ _ _ _)   m = f m
 
   among : (a : Analysis Γ) → ∀ u p w r
-        → All (Among (cutSites (at p) a)) (mean u a (p , w) r)
-  among empty u p w r = subst (All _) (sym (mean-none u (p , w) r)) []
+        → All (Among (cutSites (at p) a)) (meaning u a (p , w) r)
+  among empty u p w r = subst (All _) (sym (meaning-none u (p , w) r)) []
   among (a ∥ b) u p w r =
-    subst (All _) (sym (mean-∥ u a b (p , w) r))
+    subst (All _) (sym (meaning-∥ u a b (p , w) r))
       (AllP.++⁺ (All.map (λ {x} → widen ∈-++⁺ˡ x) (among a u p w r))
                 (All.map (λ {x} → widen (∈-++⁺ʳ (cutSites (at p) a)) x) (among b u p w r)))
   among (channel s a) u p w r =
-    subst (All _) (sym (mean-within u s a p w r))
-      (subst (λ q → All (Among (cutSites q a)) (mean u a (p ++ [ s ] , w) r))
+    subst (All _) (sym (meaning-within u s a p w r))
+      (subst (λ q → All (Among (cutSites q a)) (meaning u a (p ++ [ s ] , w) r))
              (at-within p s) (among a u (p ++ [ s ]) w r))
   among (guard c a) u p w r =
-    subst (All _) (sym (mean-keep u c a (p , w) r)) (either (evalExpr u r c))
+    subst (All _) (sym (meaning-keep u c a (p , w) r)) (either (evalExpr u r c))
     where
       either : ∀ b → All (Among (cutSites (at p) a))
-                         (if b then mean u a (p , w) r else [])
+                         (if b then meaning u a (p , w) r else [])
       either true  = among a u p w r
       either false = []
   among (tally n c) u p w r =
-    subst (All _) (sym (mean-leaf u (tallyᵍ n c) (p , w) r)) (here refl ∷ [])
+    subst (All _) (sym (meaning-leaf u (tallyᵍ n c) (p , w) r)) (here refl ∷ [])
   among (withSF k v a) u p w r =
-    subst (All _) (sym (mean-weigh u k v a p w r)) (among a u p (w * evalExpr u r v) r)
+    subst (All _) (sym (meaning-weigh u k v a p w r)) (among a u p (w * evalExpr u r v) r)
   among (hist1D h x e) u p w r =
-    subst (All _) (sym (mean-leaf u (histᵍ h x e) (p , w) r)) (tt ∷ [])
+    subst (All _) (sym (meaning-leaf u (histᵍ h x e) (p , w) r)) (tt ∷ [])
   among (along f a) u p w r =
-    subst (All _) (sym (mean-arr u f a (p , w) r)) (among a u p w _)
+    subst (All _) (sym (meaning-arr u f a (p , w) r)) (among a u p w _)
   among (bind es a) u p w r =
-    subst (All _) (sym (mean-bind u es a (p , w) r)) (among a u p w _)
+    subst (All _) (sym (meaning-bind u es a (p , w) r)) (among a u p w _)
   among (each c es a) u p w r =
-    subst (All _) (sym (mean-each u c es a (p , w) r))
+    subst (All _) (sym (meaning-each u c es a (p , w) r))
       (AllP.concat⁺ (AllP.map⁺ (All.universal (λ o → among a u p w _) (lookupRow r c))))
 
   -- So another key counts none of them.
@@ -184,26 +184,26 @@ private
   merge u f g []       = refl
   merge u f g (K ∷ ks) = cong (_ ∷_) (merge u f g ks)
 
-cutflow-mean
+cutflow-meaning
   : (a : Analysis Γ) → ∀ u p w r b → Unique (cutSites (at p) a)
   → cutflow a (mkCutCtx r (at p) w u b)
-    ≡ map (λ K → entryOf u K (if b then count K (mean u a (p , w) r) else 0#))
+    ≡ map (λ K → entryOf u K (if b then count K (meaning u a (p , w) r) else 0#))
           (cutSites (at p) a)
-cutflow-mean empty u p w r b _ = refl
-cutflow-mean (a ∥ a′) u p w r b distinct with unique-++⁻ (cutSites (at p) a) distinct
+cutflow-meaning empty u p w r b _ = refl
+cutflow-meaning (a ∥ a′) u p w r b distinct with unique-++⁻ (cutSites (at p) a) distinct
 ... | ua , ua′ , apart =
-  trans (cong₂ _++_ (cutflow-mean a u p w r b ua) (cutflow-mean a′ u p w r b ua′))
+  trans (cong₂ _++_ (cutflow-meaning a u p w r b ua) (cutflow-meaning a′ u p w r b ua′))
     (sym (trans (LP.map-++ _ (cutSites (at p) a) (cutSites (at p) a′))
       (cong₂ _++_
          (table-cong u _ λ {K} i → trans (cong (only b) (split K)) (left i))
          (table-cong u _ λ {K} j → trans (cong (only b) (split K)) (right j)))))
   where
-    m  = mean u a (p , w) r
-    m′ = mean u a′ (p , w) r
-    mm = mean u (a ∥ a′) (p , w) r
+    m  = meaning u a (p , w) r
+    m′ = meaning u a′ (p , w) r
+    mm = meaning u (a ∥ a′) (p , w) r
 
     split : ∀ K → count K mm ≡ count K (m ++ m′)
-    split K = cong (count K) (mean-∥ u a a′ (p , w) r)
+    split K = cong (count K) (meaning-∥ u a a′ (p , w) r)
 
     left : ∀ {K} → K ∈ cutSites (at p) a → only b (count K (m ++ m′)) ≡ only b (count K m)
     left {K} i =
@@ -220,28 +220,28 @@ cutflow-mean (a ∥ a′) u p w r b distinct with unique-++⁻ (cutSites (at p) 
           (trans (cong (_∙ count K m′)
                        (silent (λ i → apart (i , j)) (among a u p w r)))
                  (Reducer.identityˡ countsR _)))
-cutflow-mean (channel s a) u p w r b distinct =
+cutflow-meaning (channel s a) u p w r b distinct =
   trans (cong (λ q → cutflow a (mkCutCtx r q w u b)) (sym (at-within p s)))
-    (trans (cutflow-mean a u (p ++ [ s ]) w r b
+    (trans (cutflow-meaning a u (p ++ [ s ]) w r b
               (subst (λ q → Unique (cutSites q a)) (sym (at-within p s)) distinct))
       (cong₂ (λ q m → table u (λ K → only b (count K m)) (cutSites q a))
-             (at-within p s) (sym (mean-within u s a p w r))))
-cutflow-mean (guard c a) u p w r b distinct =
-  trans (cutflow-mean a u p w r (b ∧ evalExpr u r c) distinct)
+             (at-within p s) (sym (meaning-within u s a p w r))))
+cutflow-meaning (guard c a) u p w r b distinct =
+  trans (cutflow-meaning a u p w r (b ∧ evalExpr u r c) distinct)
     (table-cong u _ λ {K} _ →
        trans (both b (evalExpr u r c) K)
-             (cong (λ m → only b (count K m)) (sym (mean-keep u c a (p , w) r))))
+             (cong (λ m → only b (count K m)) (sym (meaning-keep u c a (p , w) r))))
   where
-    both : ∀ b q K → only (b ∧ q) (count K (mean u a (p , w) r))
-                     ≡ only b (count K (if q then mean u a (p , w) r else []))
+    both : ∀ b q K → only (b ∧ q) (count K (meaning u a (p , w) r))
+                     ≡ only b (count K (if q then meaning u a (p , w) r else []))
     both true  true  K = refl
     both true  false K = refl
     both false q     K = refl
-cutflow-mean (tally n c) u p w r b _ =
+cutflow-meaning (tally n c) u p w r b _ =
   cong (_∷ [])
     (trans (line b (evalExpr u r c))
            (cong (λ m → entryOf u K (only b (count K m)))
-                 (sym (mean-leaf u (tallyᵍ n c) (p , w) r))))
+                 (sym (meaning-leaf u (tallyᵍ n c) (p , w) r))))
   where
     K = at p , n
 
@@ -252,31 +252,31 @@ cutflow-mean (tally n c) u p w r b _ =
     line false q     = refl
     line true  true  = cong (entryOf u K) (sym (one true))
     line true  false = cong (entryOf u K) (sym (one false))
-cutflow-mean (withSF k v a) u p w r b distinct =
-  trans (cutflow-mean a u p (w * evalExpr u r v) r b distinct)
+cutflow-meaning (withSF k v a) u p w r b distinct =
+  trans (cutflow-meaning a u p (w * evalExpr u r v) r b distinct)
     (cong (λ m → table u (λ K → only b (count K m)) (cutSites (at p) a))
-          (sym (mean-weigh u k v a p w r)))
-cutflow-mean (hist1D h x e) u p w r b _ = refl
-cutflow-mean (along f a) u p w r b distinct =
-  trans (cutflow-mean a u p w _ b distinct)
+          (sym (meaning-weigh u k v a p w r)))
+cutflow-meaning (hist1D h x e) u p w r b _ = refl
+cutflow-meaning (along f a) u p w r b distinct =
+  trans (cutflow-meaning a u p w _ b distinct)
     (cong (λ m → table u (λ K → only b (count K m)) (cutSites (at p) a))
-          (sym (mean-arr u f a (p , w) r)))
-cutflow-mean (bind es a) u p w r b distinct =
-  trans (cutflow-mean a u p w _ b distinct)
+          (sym (meaning-arr u f a (p , w) r)))
+cutflow-meaning (bind es a) u p w r b distinct =
+  trans (cutflow-meaning a u p w _ b distinct)
     (cong (λ m → table u (λ K → only b (count K m)) (cutSites (at p) a))
-          (sym (mean-bind u es a (p , w) r)))
-cutflow-mean (each {fs} c es a) u p w r b distinct =
+          (sym (meaning-bind u es a (p , w) r)))
+cutflow-meaning (each {fs} c es a) u p w r b distinct =
   trans (cong (λ t → foldl (λ t o → zipWith mergeCutEntry t (body o b)) t (lookupRow r c))
-              (cutflow-mean a u p w (innerRow {fs} zeroObj r′) false distinct))
+              (cutflow-meaning a u p w (innerRow {fs} zeroObj r′) false distinct))
     (trans (loop (lookupRow r c) (λ _ → 0#))
       (table-cong u ks λ {K} _ →
          trans (Reducer.identityˡ countsR _)
-               (cong (λ l → only b (count K l)) (sym (mean-each u c es a (p , w) r)))))
+               (cong (λ l → only b (count K l)) (sym (meaning-each u c es a (p , w) r)))))
   where
     r′ = bindRow (evalExprs u r es) r
     ks = cutSites (at p) a
     m  : ORow fs → List Record
-    m o = mean u a (p , w) (innerRow {fs} o r′)
+    m o = meaning u a (p , w) (innerRow {fs} o r′)
 
     body : ORow fs → Bool → List CutEntry
     body o reached = cutflow a (mkCutCtx (innerRow {fs} o r′) (at p) w u reached)
@@ -294,7 +294,7 @@ cutflow-mean (each {fs} c es a) u p w r b distinct =
     loop (o ∷ os) acc =
       trans (cong (λ t → foldl (λ t o → zipWith mergeCutEntry t (body o b)) t os)
                (trans (cong (zipWith mergeCutEntry (table u acc ks))
-                            (cutflow-mean a u p w (innerRow {fs} o r′) b distinct))
+                            (cutflow-meaning a u p w (innerRow {fs} o r′) b distinct))
                       (merge u acc (λ K → only b (count K (m o))) ks)))
         (trans (loop os (λ K → acc K ∙ only b (count K (m o))))
           (table-cong u ks λ {K} _ →
@@ -327,22 +327,22 @@ private
 cutflow-event
   : (a : Analysis Γ) → Unique (cutSites "" a) → ∀ vs e
   → cutflowUnder vs a e
-    ≡ concatMap (λ u → map (λ K → entryOf u K (count K (meanEvent u a e))) (cutSites "" a))
+    ≡ concatMap (λ u → map (λ K → entryOf u K (count K (meaningEvent u a e))) (cutSites "" a))
                 (universes vs)
 cutflow-event a distinct vs e =
-  LP.concatMap-cong (λ u → cutflow-mean a u [] (weight e) (row e) true distinct) (universes vs)
+  LP.concatMap-cong (λ u → cutflow-meaning a u [] (weight e) (row e) true distinct) (universes vs)
 
 cutflow-stream
   : (a : Analysis Γ) → Unique (cutSites "" a) → ∀ e es
   → cutflowStream a (e ∷ es)
-    ≡ concatMap (λ u → map (λ K → entryOf u K (count K (concatMap (meanEvent u a) (e ∷ es))))
+    ≡ concatMap (λ u → map (λ K → entryOf u K (count K (concatMap (meaningEvent u a) (e ∷ es))))
                            (cutSites "" a))
                 (universes (variations a))
 cutflow-stream {Γ = Γ} a distinct e es =
   trans (cong (λ t → foldl step t es) (one e))
-    (trans (loop es (λ u K → count K (meanEvent u a e)))
+    (trans (loop es (λ u K → count K (meaningEvent u a e)))
       (LP.concatMap-cong
-        (λ u → table-cong u ks λ {K} _ → sym (count-++ K (meanEvent u a e) _))
+        (λ u → table-cong u ks λ {K} _ → sym (count-++ K (meaningEvent u a e) _))
         us))
   where
     ks = cutSites "" a
@@ -351,21 +351,21 @@ cutflow-stream {Γ = Γ} a distinct e es =
     step : List CutEntry → Event Γ → List CutEntry
     step t e′ = zipWith mergeCutEntry t (evalCutflow a e′)
 
-    one : ∀ e → evalCutflow a e ≡ tables (λ u K → count K (meanEvent u a e)) ks us
+    one : ∀ e → evalCutflow a e ≡ tables (λ u K → count K (meaningEvent u a e)) ks us
     one e = cutflow-event a distinct (variations a) e
 
     loop : ∀ es (acc : Universe → Key → Counts)
          → foldl step (tables acc ks us) es
-           ≡ tables (λ u K → acc u K ∙ count K (concatMap (meanEvent u a) es)) ks us
+           ≡ tables (λ u K → acc u K ∙ count K (concatMap (meaningEvent u a) es)) ks us
     loop [] acc =
       LP.concatMap-cong (λ u → table-cong u ks λ {K} _ → sym (Cn.identityʳ (acc u K))) us
     loop (e ∷ es) acc =
       trans (cong (λ t → foldl step t es)
                (trans (cong (zipWith mergeCutEntry (tables acc ks us)) (one e))
-                      (merge-tables acc (λ u K → count K (meanEvent u a e)) ks us)))
-        (trans (loop es (λ u K → acc u K ∙ count K (meanEvent u a e)))
+                      (merge-tables acc (λ u K → count K (meaningEvent u a e)) ks us)))
+        (trans (loop es (λ u K → acc u K ∙ count K (meaningEvent u a e)))
           (LP.concatMap-cong
             (λ u → table-cong u ks λ {K} _ →
                trans (Reducer.assoc countsR (acc u K) _ _)
-                     (cong (acc u K ∙_) (sym (count-++ K (meanEvent u a e) _))))
+                     (cong (acc u K ∙_) (sym (count-++ K (meaningEvent u a e) _))))
             us))

@@ -48,12 +48,12 @@ open import HEP.Backend.Eval using (⟦_⟧⇒)
 open import HEP.Examples.Jets using (Jets; JetFields; jet; jetEvent; htAxis; metAxis)
 open import HEP.Semantics using (_≋_)
 open import HEP.Semantics.Generators
-open import HEP.Semantics.Mean
+open import HEP.Semantics.Meaning
 open import HEP.Semantics.Observe using (module Output; module Post)
 open import HEP.Semantics.Step using (via-fuse; arr-where)
 open import HEP.Semantics.Weighted using (extend)
-open import HEP.Semantics.Mean.Cutflow using (count)
-open import HEP.Semantics.Mean.Eval using (meanEvent)
+open import HEP.Semantics.Meaning.Cutflow using (count)
+open import HEP.Semantics.Meaning.Eval using (meaningEvent)
 open FreeAnalyses using (act)
 ```
 
@@ -131,13 +131,13 @@ _ = λ c a → refl
 
 What should an analysis mean? Suppose we decide only what each *leaf* does to a row, and insist that the laws above are respected. Because analyses are free, that leaves **exactly one** choice for all the rest. This is `free` in [`HEP.Category.FreePresheaf`](../src/HEP/Category/FreePresheaf.agda).
 
-A leaf makes one **record**: the channel path, the name, the value, and the weight. The meaning that follows from this is called `mean`. `meanEvent` applies it to an event:
+A leaf makes one **record**: the channel path, the name, the value, and the weight. The meaning that follows from this is called `meaning`. `meaningEvent` applies it to an event:
 
 ```agda
 opaque
-  unfolding mean
+  unfolding meaning
 
-  _ : meanEvent nothing jetPt event
+  _ : meaningEvent nothing jetPt event
       ≡ ticked [ "sr" ] "trigger" true (q 2)
       ∷ filled [ "sr" ] "pt" htAxis (q 60) (q 2)
       ∷ filled [ "sr" ] "pt" htAxis (q 70) (q 2)
@@ -145,13 +145,13 @@ opaque
   _ = refl
 ```
 
-One tick for the trigger, and one fill for each jet, at the event's weight. (`mean` is opaque, so that proofs about it stay fast. The first two lines let Agda compute it here.)
+One tick for the trigger, and one fill for each jet, at the event's weight. (`meaning` is opaque, so that proofs about it stay fast. The first two lines let Agda compute it here.)
 
 Records form a **bag**: their order carries no meaning.
 
 ## 5. Moving an analysis along a step
 
-`mean` is a **natural transformation**. In plain words:
+`meaning` is a **natural transformation**. In plain words:
 
 > Putting a step in front of an analysis, and then running it on an event, is the same as running the step on the event, and then the analysis on every row it gives.
 
@@ -168,7 +168,7 @@ Both ways round the square give the same records. In Agda, `via k a` is `a` with
 
 ```agda
 moving : ∀ {Γ Δ} u (k : Step Γ Δ) (a : Analysis Δ) → ∀ w r
-       → mean u (via k a) w r ↭ Output.add Bag (mean u a) w (Functor.₁ (𝕄 u) k r)
+       → meaning u (via k a) w r ↭ Output.add Bag (meaning u a) w (Functor.₁ (𝕄 u) k r)
 moving = transport
 ```
 
@@ -182,13 +182,13 @@ metHist : Analysis Jets
 metHist = hist1D "met" metAxis (# "met")
 
 opaque
-  unfolding mean
+  unfolding meaning
 
-  _ : mean nothing (along calibrate metHist) ([] , q 2) (row event)
+  _ : meaning nothing (along calibrate metHist) ([] , q 2) (row event)
       ≡ [ filled [] "met" metAxis (q 40) (q 2) ]
   _ = refl
 
-  _ : mean (just 1) (along calibrate metHist) ([] , q 2) (row event)
+  _ : meaning (just 1) (along calibrate metHist) ([] , q 2) (row event)
       ≡ [ filled [] "met" metAxis (q 80) (q 2) ]
   _ = refl
 ```
@@ -199,15 +199,15 @@ Here `along calibrate` is notation for `act (arrᵍ calibrate)`.
 
 ## 6. Outputs
 
-Every output is a summary of the bag of records that respects adding bags: a **homomorphism** into some commutative monoid. It does not matter whether one summarises the bag at the end or adds up while going through the analysis. That is `Image.image` in [`HEP.Semantics.Mean`](../src/HEP/Semantics/Mean.agda), and it is why a kernel may accumulate as it goes.
+Every output is a summary of the bag of records that respects adding bags: a **homomorphism** into some commutative monoid. It does not matter whether one summarises the bag at the end or adds up while going through the analysis. That is `Image.image` in [`HEP.Semantics.Meaning`](../src/HEP/Semantics/Meaning.agda), and it is why a kernel may accumulate as it goes.
 
 **A cutflow row** counts the ticks with its channel path and name. Here it is one event passing, none failing, with total weight 2 and 0:
 
 ```agda
 opaque
-  unfolding mean
+  unfolding meaning
 
-  _ : count ("sr" , "trigger") (meanEvent nothing jetPt event) ≡ mkCounts 1 0 (q 2) (q 0)
+  _ : count ("sr" , "trigger") (meaningEvent nothing jetPt event) ≡ mkCounts 1 0 (q 2) (q 0)
   _ = refl
 ```
 
@@ -256,9 +256,9 @@ Section 5 calibrated one histogram. Here is the same statement for any analysis 
 
 ```agda
 calibrated : ∀ (a : Analysis Jets) w r
-           → mean (just 1) (along calibrate a) w r
-             ≡ mean (just 1) a w (⟦ calibrate ⟧⇒ (just 1) r)
-calibrated a w r = mean-arr (just 1) calibrate a w r
+           → meaning (just 1) (along calibrate a) w r
+             ≡ meaning (just 1) a w (⟦ calibrate ⟧⇒ (just 1) r)
+calibrated a w r = meaning-arr (just 1) calibrate a w r
 ```
 
 On the left the calibration is part of the analysis, and runs on raw events. On the right the events were calibrated first, as in an ntuple made by somebody else. The two never disagree, so you may choose whichever is faster.
@@ -339,26 +339,26 @@ This is worth having when the calibration is expensive and the cut removes most 
 
 Suppose there are ten kinds of step and five kinds of output. If each pair can interact, there are fifty cases to get right, and a new step adds five more. Here a step is described once, by the rows it gives, and an output once, by how it adds, and the naturality above covers every pair.
 
-That is the state of the mathematics. The code is part of the way there: a new step still needs a case in each evaluator, and a proof that the case agrees with `mean`. Removing those is what is left of the [plan](Meaning.md).
+That is the state of the mathematics. The code is part of the way there: a new step still needs a case in each evaluator, and a proof that the case agrees with `meaning`. Removing those is what is left of the [plan](Meaning.md).
 
 ## 8. From here to a kernel
 
 ```text
-DSL = terms  ──mean──▶  bag of records  ──homomorphisms──▶  fills, bins, cutflow
+DSL = terms  ──meaning──▶  bag of records  ──homomorphisms──▶  fills, bins, cutflow
      │                                                                  ║
-     └──elaborate──▶ core ──lower──▶ kernel ──────────────────────▶  the same bins
+     └──elaborate──▶ core ──lower──▶ kernel ─────────────────────────▶  the same bins
 ```
 
 | Claim | Status |
 |---|---|
-| The fills are the fill records of `mean`, in the same order | proved: `embeds` |
+| The fills are the fill records of `meaning`, in the same order | proved: `embeds` |
 | Each cutflow entry counts the ticks with its key. The keys must be distinct, which `compile` checks | proved: `cutflow-event`, `cutflow-stream` |
-| Each bin is the sum of the event's records, ended per event | proved: `binState-mean` |
-| The core emits the records of `mean`, in order, if the keys are distinct | proved: `core-mean` |
+| Each bin is the sum of the event's records, ended per event | proved: `binState-meaning` |
+| The core emits the records of `meaning`, in order, if the keys are distinct | proved: `core-meaning` |
 | The kernel fills what the core says | proved, in a model of the MLIR operations: `kernel-bin` |
 | The printed MLIR and the compiled code do the same | tested: `make rt-test` |
 
-**What is still in the way.** The evaluator [`HEP.Backend.Eval`](../src/HEP/Backend/Eval.agda) is still the specification, and `mean` is proved to agree with it: `mean` is not yet the definition. [`Meaning.md`](Meaning.md) is the plan for changing this.
+**What is still in the way.** The evaluator [`HEP.Backend.Eval`](../src/HEP/Backend/Eval.agda) is still the specification, and `meaning` is proved to agree with it: `meaning` is not yet the definition. [`Meaning.md`](Meaning.md) is the plan for changing this.
 
 **What is missing.** "The good jets" cannot yet be a value that an analysis passes on. Results are not yet typed, so ratios, efficiencies and merged bins are outside the library.
 

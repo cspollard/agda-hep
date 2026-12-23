@@ -1,9 +1,9 @@
 {-# OPTIONS --without-K --safe #-}
 
--- `mean` (`HEP.Semantics.Mean`) of small analyses on concrete events: a loop, a
--- channel, a calibration and a named cut. (`mean` is opaque, so each check
+-- `meaning` (`HEP.Semantics.Meaning`) of small analyses on concrete events: a loop, a
+-- channel, a calibration and a named cut. (`meaning` is opaque, so each check
 -- unfolds it.) Also why the cutflow theorem needs distinct row keys.
-module MeanTests where
+module MeaningTests where
 
 open import Data.Bool.Base using (true; false)
 open import Data.List.Base using (List; []; _∷_; [_])
@@ -22,9 +22,9 @@ open import HEP.DSL.Step using (along)
 open import HEP.Backend.Cutflow
 open import HEP.Examples.Toy
 open import HEP.Examples.Jets
-open import HEP.Semantics.Mean
-open import HEP.Semantics.Mean.Eval using (meanEvent)
-open import HEP.Semantics.Mean.Cutflow using (count)
+open import HEP.Semantics.Meaning
+open import HEP.Semantics.Meaning.Eval using (meaningEvent)
+open import HEP.Semantics.Meaning.Cutflow using (count)
 
 private
   q : ℕ → ℚ
@@ -42,9 +42,9 @@ private
   named = channel "sr" (whenAs "trigger" (# "pass_trig") ptH)
 
 opaque
-  unfolding mean
+  unfolding meaning
 
-  _ : meanEvent nothing named event
+  _ : meaningEvent nothing named event
       ≡ ticked [ "sr" ] "trigger" true (q 2)
       ∷ filled [ "sr" ] "pt" ptAxis (q 40) (q 2)
       ∷ []
@@ -52,9 +52,9 @@ opaque
 
 -- A failed cut records its tick and nothing under it.
 opaque
-  unfolding mean
+  unfolding meaning
 
-  _ : meanEvent nothing (channel "sr" (whenAs "barrel" (# "is_barrel") ptH)) event
+  _ : meaningEvent nothing (channel "sr" (whenAs "barrel" (# "is_barrel") ptH)) event
       ≡ ticked [ "sr" ] "barrel" false (q 2) ∷ []
   _ = refl
 
@@ -67,9 +67,9 @@ private
   loop = withSF 0 (litN 3) (forEach "jets" (channel "jet" (hist1D "pt" htAxis (# "pt"))))
 
 opaque
-  unfolding mean
+  unfolding meaning
 
-  _ : meanEvent nothing loop (jetEvent 2 40 ((60 , true) ∷ (30 , false) ∷ []) true)
+  _ : meaningEvent nothing loop (jetEvent 2 40 ((60 , true) ∷ (30 , false) ∷ []) true)
       ≡ filled [ "jet" ] "pt" htAxis (q 60) (q 6)
       ∷ filled [ "jet" ] "pt" htAxis (q 30) (q 6)
       ∷ []
@@ -90,16 +90,16 @@ private
   calibrated = along calibrate (when (ge (# "pt") (litN 50)) ptH)
 
 opaque
-  unfolding mean
+  unfolding meaning
 
-  _ : meanEvent nothing calibrated event
+  _ : meaningEvent nothing calibrated event
       ≡ ticked [] "(pt >= 50.0)" false (q 2) ∷ []
   _ = refl
 
 opaque
-  unfolding mean
+  unfolding meaning
 
-  _ : meanEvent (just 1) calibrated event
+  _ : meaningEvent (just 1) calibrated event
       ≡ ticked [] "(pt >= 50.0)" true (q 2)
       ∷ filled [] "pt" ptAxis (q 80) (q 2)
       ∷ []
@@ -121,8 +121,8 @@ _ : evalCutflow twice event
 _ = refl
 
 opaque
-  unfolding mean
+  unfolding meaning
 
-  _ : count ("" , "cut") (meanEvent nothing twice event) ≡ mkCounts 2 0 (q 4) (q 0)
+  _ : count ("" , "cut") (meaningEvent nothing twice event) ≡ mkCounts 2 0 (q 4) (q 0)
   _ = refl
   

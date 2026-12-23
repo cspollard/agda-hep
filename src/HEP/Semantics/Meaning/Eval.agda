@@ -1,9 +1,9 @@
 {-# OPTIONS --without-K --safe #-}
 
--- The fills of `HEP.Backend.Eval` are the image of `mean`: the records that are
+-- The fills of `HEP.Backend.Eval` are the image of `meaning`: the records that are
 -- fills, in the same order (`embeds`, and for events and streams
 -- `embeds-event`, `embeds-stream`).
-module HEP.Semantics.Mean.Eval where
+module HEP.Semantics.Meaning.Eval where
 
 open import Data.Bool.Base using (true; false; if_then_else_)
 open import Data.List.Base using (List; []; _∷_; [_]; _++_; concatMap; foldl)
@@ -20,7 +20,7 @@ open import HEP.DSL.Generators using (histᵍ; tallyᵍ)
 open import HEP.DSL.Variations using (Universe; universes; variations)
 open import HEP.Backend.Eval
 open import HEP.Semantics using (⟦_⟧)
-open import HEP.Semantics.Mean
+open import HEP.Semantics.Meaning
 
 private variable
   Γ Δ : Schema
@@ -45,53 +45,53 @@ concatMap² f g (x ∷ xs) =
   trans (LP.concatMap-++ f (g x) _) (cong (concatMap f (g x) ++_) (concatMap² f g xs))
 
 embeds : (a : Analysis Γ) → ∀ u p w r
-       → ⟦ a ⟧ (mkCtx r (at p) w u) ≡ concatMap (fills u) (mean u a (p , w) r)
-embeds empty u p w r = cong (concatMap (fills u)) (sym (mean-none u (p , w) r))
+       → ⟦ a ⟧ (mkCtx r (at p) w u) ≡ concatMap (fills u) (meaning u a (p , w) r)
+embeds empty u p w r = cong (concatMap (fills u)) (sym (meaning-none u (p , w) r))
 embeds (a ∥ b) u p w r =
   trans (cong₂ _++_ (embeds a u p w r) (embeds b u p w r))
-    (trans (sym (LP.concatMap-++ (fills u) (mean u a (p , w) r) _))
-           (cong (concatMap (fills u)) (sym (mean-∥ u a b (p , w) r))))
+    (trans (sym (LP.concatMap-++ (fills u) (meaning u a (p , w) r) _))
+           (cong (concatMap (fills u)) (sym (meaning-∥ u a b (p , w) r))))
 embeds (channel s a) u p w r =
   trans (cong (λ q → ⟦ a ⟧ (mkCtx r q w u)) (sym (at-within p s)))
     (trans (embeds a u (p ++ [ s ]) w r)
-           (cong (concatMap (fills u)) (sym (mean-within u s a p w r))))
+           (cong (concatMap (fills u)) (sym (meaning-within u s a p w r))))
 embeds (guard c a) u p w r =
   trans (either (evalExpr u r c))
-        (cong (concatMap (fills u)) (sym (mean-keep u c a (p , w) r)))
+        (cong (concatMap (fills u)) (sym (meaning-keep u c a (p , w) r)))
   where
     either : ∀ b → (if b then ⟦ a ⟧ (mkCtx r (at p) w u) else [])
-                   ≡ concatMap (fills u) (if b then mean u a (p , w) r else [])
+                   ≡ concatMap (fills u) (if b then meaning u a (p , w) r else [])
     either true  = embeds a u p w r
     either false = refl
 embeds (tally n c) u p w r =
-  cong (concatMap (fills u)) (sym (mean-leaf u (tallyᵍ n c) (p , w) r))
+  cong (concatMap (fills u)) (sym (meaning-leaf u (tallyᵍ n c) (p , w) r))
 embeds (withSF k v a) u p w r =
   trans (embeds a u p (w * evalExpr u r v) r)
-        (cong (concatMap (fills u)) (sym (mean-weigh u k v a p w r)))
+        (cong (concatMap (fills u)) (sym (meaning-weigh u k v a p w r)))
 embeds (hist1D h x e) u p w r =
-  cong (concatMap (fills u)) (sym (mean-leaf u (histᵍ h x e) (p , w) r))
+  cong (concatMap (fills u)) (sym (meaning-leaf u (histᵍ h x e) (p , w) r))
 embeds (along f a) u p w r =
-  trans (embeds a u p w _) (cong (concatMap (fills u)) (sym (mean-arr u f a (p , w) r)))
+  trans (embeds a u p w _) (cong (concatMap (fills u)) (sym (meaning-arr u f a (p , w) r)))
 embeds (bind es a) u p w r =
-  trans (embeds a u p w _) (cong (concatMap (fills u)) (sym (mean-bind u es a (p , w) r)))
+  trans (embeds a u p w _) (cong (concatMap (fills u)) (sym (meaning-bind u es a (p , w) r)))
 embeds (each c es a) u p w r =
   trans (LP.concatMap-cong (λ o → embeds a u p w _) (lookupRow r c))
     (trans (sym (concatMap² (fills u) _ (lookupRow r c)))
-           (cong (concatMap (fills u)) (sym (mean-each u c es a (p , w) r))))
+           (cong (concatMap (fills u)) (sym (meaning-each u c es a (p , w) r))))
 
 -- The bag of one event.
-meanEvent : Universe → Analysis Γ → Event Γ → List Record
-meanEvent u a e = mean u a ([] , weight e) (row e)
+meaningEvent : Universe → Analysis Γ → Event Γ → List Record
+meaningEvent u a e = meaning u a ([] , weight e) (row e)
 
 embeds-event : (a : Analysis Γ) → ∀ vs e
              → evalUnder vs a e
-               ≡ concatMap (λ u → concatMap (fills u) (meanEvent u a e)) (universes vs)
+               ≡ concatMap (λ u → concatMap (fills u) (meaningEvent u a e)) (universes vs)
 embeds-event a vs e =
   LP.concatMap-cong (λ u → embeds a u [] (weight e) (row e)) (universes vs)
 
 embeds-stream : (a : Analysis Γ) → ∀ es
               → evalStream a es
-                ≡ concatMap (λ e → concatMap (λ u → concatMap (fills u) (meanEvent u a e))
+                ≡ concatMap (λ e → concatMap (λ u → concatMap (fills u) (meaningEvent u a e))
                                              (universes (variations a)))
                             es
 embeds-stream a es = LP.concatMap-cong (embeds-event a (variations a)) es

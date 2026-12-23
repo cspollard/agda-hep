@@ -75,11 +75,11 @@ import HEP.Semantics.Dependence
 import HEP.Semantics.Fold
 import HEP.Semantics.Generators
 import HEP.Semantics.Laws
-import HEP.Semantics.Mean
-import HEP.Semantics.Mean.Core
-import HEP.Semantics.Mean.Cutflow
-import HEP.Semantics.Mean.Eval
-import HEP.Semantics.Mean.Rename
+import HEP.Semantics.Meaning
+import HEP.Semantics.Meaning.Core
+import HEP.Semantics.Meaning.Cutflow
+import HEP.Semantics.Meaning.Eval
+import HEP.Semantics.Meaning.Rename
 import HEP.Semantics.Observe
 import HEP.Semantics.PerEvent
 import HEP.Semantics.Reads

@@ -1,16 +1,16 @@
 {-# OPTIONS --without-K --safe #-}
 
 -- What a core program emits, and what a histogram bin holds, as images of
--- `mean`.
+-- `meaning`.
 --
---   * `core-mean`: the emissions of `elaborate a` are those of the records of
---     `mean`, one for one and in order. The core numbers cutflow rows by
+--   * `core-meaning`: the emissions of `elaborate a` are those of the records of
+--     `meaning`, one for one and in order. The core numbers cutflow rows by
 --     position, so a tick goes to the position of its key in `cutSites`; the
 --     keys must be distinct.
---   * `binState-mean`: a histogram bin is what `binTotal`, a homomorphism out of
+--   * `binState-meaning`: a histogram bin is what `binTotal`, a homomorphism out of
 --     bags of records, gives for each event, ended, then added over events. This
 --     needs no condition: the end of an event is not a homomorphism.
-module HEP.Semantics.Mean.Core where
+module HEP.Semantics.Meaning.Core where
 
 open import Data.Bool.Base using (true; false; if_then_else_)
 open import Data.List.Base
@@ -46,10 +46,10 @@ open import HEP.Backend.Eval
 open import HEP.Backend.Cutflow using (cutSites)
 open import HEP.Backend.Check using (_≟ᵏ_)
 open import HEP.Semantics.Core using (core-fills; only-fills; fillEmission)
-open import HEP.Semantics.Mean
+open import HEP.Semantics.Meaning
 open import HEP.Semantics.Arrow using (run-along)
-open import HEP.Semantics.Mean.Eval
-open import HEP.Semantics.Mean.Cutflow using (Key)
+open import HEP.Semantics.Meaning.Eval
+open import HEP.Semantics.Meaning.Cutflow using (Key)
 
 private variable
   Γ : Schema
@@ -84,9 +84,9 @@ private
   core-at : ∀ {ks} → Unique ks → (a : Analysis Γ) → ∀ u p w r pre post
           → ks ≡ pre ++ cutSites (at p) a ++ post
           → run u r w (elaborateAt (at p) (length pre) a)
-            ≡ map (emissionOf ks) (mean u a (p , w) r)
+            ≡ map (emissionOf ks) (meaning u a (p , w) r)
   core-at {ks = ks} U empty u p w r pre post eq =
-    cong (map (emissionOf ks)) (sym (mean-none u (p , w) r))
+    cong (map (emissionOf ks)) (sym (meaning-none u (p , w) r))
   core-at {ks = ks} U (a ∥ b) u p w r pre post eq =
     trans (cong₂ _++_
              (core-at U a u p w r pre (cutSites (at p) b ++ post)
@@ -95,55 +95,55 @@ private
                     (core-at U b u p w r (pre ++ as) post
                        (trans eq (trans (cong (pre ++_) (LP.++-assoc as (cutSites (at p) b) post))
                                         (sym (LP.++-assoc pre as _)))))))
-          (trans (sym (LP.map-++ (emissionOf ks) (mean u a (p , w) r) _))
-                 (cong (map (emissionOf ks)) (sym (mean-∥ u a b (p , w) r))))
+          (trans (sym (LP.map-++ (emissionOf ks) (meaning u a (p , w) r) _))
+                 (cong (map (emissionOf ks)) (sym (meaning-∥ u a b (p , w) r))))
     where as = cutSites (at p) a
   core-at {ks = ks} U (channel s a) u p w r pre post eq =
     trans (cong (λ q → run u r w (elaborateAt q (length pre) a)) (sym (at-within p s)))
       (trans (core-at U a u (p ++ [ s ]) w r pre post
                 (trans eq (cong (λ q → pre ++ cutSites q a ++ post) (sym (at-within p s)))))
-             (cong (map (emissionOf ks)) (sym (mean-within u s a p w r))))
+             (cong (map (emissionOf ks)) (sym (meaning-within u s a p w r))))
   core-at {ks = ks} U (guard c a) u p w r pre post eq =
     trans (either (evalExpr u r c))
-          (cong (map (emissionOf ks)) (sym (mean-keep u c a (p , w) r)))
+          (cong (map (emissionOf ks)) (sym (meaning-keep u c a (p , w) r)))
     where
       either : ∀ b → (if b then run u r w (elaborateAt (at p) (length pre) a) else [])
-                     ≡ map (emissionOf ks) (if b then mean u a (p , w) r else [])
+                     ≡ map (emissionOf ks) (if b then meaning u a (p , w) r else [])
       either true  = core-at U a u p w r pre post eq
       either false = refl
   core-at U (tally n c) u p w r pre post refl =
     trans (cong (λ k → emission counts k 0 _ ∷ []) (sym (position-here pre U)))
-          (cong (map (emissionOf _)) (sym (mean-leaf u (tallyᵍ n c) (p , w) r)))
+          (cong (map (emissionOf _)) (sym (meaning-leaf u (tallyᵍ n c) (p , w) r)))
   core-at {ks = ks} U (withSF k v a) u p w r pre post eq =
     trans (core-at U a u p (w * evalExpr u r v) r pre post eq)
-          (cong (map (emissionOf ks)) (sym (mean-weigh u k v a p w r)))
+          (cong (map (emissionOf ks)) (sym (meaning-weigh u k v a p w r)))
   core-at {ks = ks} U (hist1D h x e) u p w r pre post eq =
-    cong (map (emissionOf ks)) (sym (mean-leaf u (histᵍ h x e) (p , w) r))
+    cong (map (emissionOf ks)) (sym (meaning-leaf u (histᵍ h x e) (p , w) r))
   core-at {ks = ks} U (along f a) u p w r pre post eq =
     trans (run-along f (elaborateAt (at p) (length pre) a) u r w)
       (trans (core-at U a u p w _ pre post eq)
-             (cong (map (emissionOf ks)) (sym (mean-arr u f a (p , w) r))))
+             (cong (map (emissionOf ks)) (sym (meaning-arr u f a (p , w) r))))
   core-at {ks = ks} U (bind es a) u p w r pre post eq =
     trans (core-at U a u p w _ pre post eq)
-          (cong (map (emissionOf ks)) (sym (mean-bind u es a (p , w) r)))
+          (cong (map (emissionOf ks)) (sym (meaning-bind u es a (p , w) r)))
   core-at {ks = ks} U (each c es a) u p w r pre post eq =
     trans (LP.concatMap-cong (λ o → core-at U a u p w _ pre post eq) (lookupRow r c))
       (trans (sym (LP.map-concatMap (emissionOf ks) _ (lookupRow r c)))
-             (cong (map (emissionOf ks)) (sym (mean-each u c es a (p , w) r))))
+             (cong (map (emissionOf ks)) (sym (meaning-each u c es a (p , w) r))))
 
-core-mean
+core-meaning
   : (a : Analysis Γ) → Unique (cutSites "" a) → ∀ u w r
   → run u r w (elaborate a)
-    ≡ map (emissionOf (cutSites "" a)) (mean u a ([] , w) r)
-core-mean a U u w r = core-at U a u [] w r [] [] (sym (LP.++-identityʳ _))
+    ≡ map (emissionOf (cutSites "" a)) (meaning u a ([] , w) r)
+core-meaning a U u w r = core-at U a u [] w r [] [] (sym (LP.++-identityʳ _))
 
-core-mean-stream
+core-meaning-stream
   : (a : Analysis Γ) → Unique (cutSites "" a) → ∀ u es
   → runStream u (elaborate a) es
-    ≡ map (emissionOf (cutSites "" a)) (concatMap (meanEvent u a) es)
-core-mean-stream a U u es =
-  trans (LP.concatMap-cong (λ e → core-mean a U u (weight e) (row e)) es)
-        (sym (LP.map-concatMap _ (meanEvent u a) es))
+    ≡ map (emissionOf (cutSites "" a)) (concatMap (meaningEvent u a) es)
+core-meaning-stream a U u es =
+  trans (LP.concatMap-cong (λ e → core-meaning a U u (weight e) (row e)) es)
+        (sym (LP.map-concatMap _ (meaningEvent u a) es))
 
 ------------------------------------------------------------------------
 -- Histogram bins
@@ -159,19 +159,19 @@ binTotal u h b = reducing momentsR (recordBin u h b)
 private
   total : (a : Analysis Γ) → ∀ u h b (e : Event Γ)
         → histState h b (run u (row e) (weight e) (elaborate a))
-          ≡ ⟦ binTotal u h b ⟧ʰ (meanEvent u a e)
+          ≡ ⟦ binTotal u h b ⟧ʰ (meaningEvent u a e)
   total a u h b e =
     trans (only-fills h b (run u (row e) (weight e) (elaborate a)))
       (trans (cong (histState h b)
                 (trans (core-fills a "" 0 (row e) (weight e) u)
                   (trans (cong (map fillEmission) (embeds a u [] (weight e) (row e)))
-                         (LP.map-concatMap fillEmission (fills u) (meanEvent u a e)))))
-             (Moments.reduce-concatMap (pickHist h b) _ (meanEvent u a e)))
+                         (LP.map-concatMap fillEmission (fills u) (meaningEvent u a e)))))
+             (Moments.reduce-concatMap (pickHist h b) _ (meaningEvent u a e)))
 
-binState-mean
+binState-meaning
   : (a : Analysis Γ) → ∀ u h b es
   → binState h b (runEvents u (elaborate a) es)
-    ≡ Moments.reduce (λ e → endBin (⟦ binTotal u h b ⟧ʰ (meanEvent u a e))) es
-binState-mean a u h b es =
+    ≡ Moments.reduce (λ e → endBin (⟦ binTotal u h b ⟧ʰ (meaningEvent u a e))) es
+binState-meaning a u h b es =
   trans (Moments.reduce-map (λ ems → endBin (histState h b ems)) _ es)
         (Moments.reduce-cong (λ e → cong endBin (total a u h b e)) es)

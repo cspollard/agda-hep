@@ -11,7 +11,7 @@
 --     do) are parameters.
 --   * `translate-local`: the observation at `u` depends only on the input at `u`
 --     (law A, so it respects `≈`).
---   * `meaning`, `meaning-⨾`, `meaning-via`: a counted step of `HEP.DSL.Step`
+--   * `meaningᶜ`, `meaningᶜ-⨾`, `meaningᶜ-via`: a counted step of `HEP.DSL.Step`
 --     means a pair of what it records and an arrow (§2.6). For arrows between
 --     schemas the step is `arrow′`, and translating `along f a` is precomposition
 --     with it by definition. `translate-rename`, in `Transport`, says that a
@@ -448,29 +448,29 @@ module Translate
           (mk≋ᵒ refl λ _ _ _ _ → ≈-refl))
 
   -- The meaning of a counted step of the DSL.
-  meaning : Counted Γ Δ → CStep Γ Δ
-  meaning idᶜ            = emptyᵒ , η
-  meaning (keepᶜ c k)    = (emptyᵒ , where′ c) ⊙ meaning k
-  meaning (countᶜ _ c k) = (tallyᵒ c , η) ⊙ meaning k
-  meaning (weighᶜ _ w k) = (emptyᵒ , weigh′ w) ⊙ meaning k
-  meaning (arrᶜ f k)     = (emptyᵒ , arrow′ f) ⊙ meaning k
+  meaningᶜ : Counted Γ Δ → CStep Γ Δ
+  meaningᶜ idᶜ            = emptyᵒ , η
+  meaningᶜ (keepᶜ c k)    = (emptyᵒ , where′ c) ⊙ meaningᶜ k
+  meaningᶜ (countᶜ _ c k) = (tallyᵒ c , η) ⊙ meaningᶜ k
+  meaningᶜ (weighᶜ _ w k) = (emptyᵒ , weigh′ w) ⊙ meaningᶜ k
+  meaningᶜ (arrᶜ f k)     = (emptyᵒ , arrow′ f) ⊙ meaningᶜ k
 
   -- Composition of counted steps goes to composition of their meanings.
-  meaning-⨾ : (k : Counted Γ Δ) (l : Counted Δ Θ)
-            → meaning (k ⨾ᶜ l) ≋ᶜ meaning k ⊙ meaning l
-  meaning-⨾ idᶜ l = ≋ᶜ-sym (⊙-identityˡ (meaning l))
-  meaning-⨾ (keepᶜ c k) l =
-    ≋ᶜ-trans (⊙-congʳ (emptyᵒ , where′ c) (meaning-⨾ k l))
-             (≋ᶜ-sym (⊙-assoc (emptyᵒ , where′ c) (meaning k) (meaning l)))
-  meaning-⨾ (countᶜ _ c k) l =
-    ≋ᶜ-trans (⊙-congʳ (tallyᵒ c , η) (meaning-⨾ k l))
-             (≋ᶜ-sym (⊙-assoc (tallyᵒ c , η) (meaning k) (meaning l)))
-  meaning-⨾ (weighᶜ _ w k) l =
-    ≋ᶜ-trans (⊙-congʳ (emptyᵒ , weigh′ w) (meaning-⨾ k l))
-             (≋ᶜ-sym (⊙-assoc (emptyᵒ , weigh′ w) (meaning k) (meaning l)))
-  meaning-⨾ (arrᶜ f k) l =
-    ≋ᶜ-trans (⊙-congʳ (emptyᵒ , arrow′ f) (meaning-⨾ k l))
-             (≋ᶜ-sym (⊙-assoc (emptyᵒ , arrow′ f) (meaning k) (meaning l)))
+  meaningᶜ-⨾ : (k : Counted Γ Δ) (l : Counted Δ Θ)
+            → meaningᶜ (k ⨾ᶜ l) ≋ᶜ meaningᶜ k ⊙ meaningᶜ l
+  meaningᶜ-⨾ idᶜ l = ≋ᶜ-sym (⊙-identityˡ (meaningᶜ l))
+  meaningᶜ-⨾ (keepᶜ c k) l =
+    ≋ᶜ-trans (⊙-congʳ (emptyᵒ , where′ c) (meaningᶜ-⨾ k l))
+             (≋ᶜ-sym (⊙-assoc (emptyᵒ , where′ c) (meaningᶜ k) (meaningᶜ l)))
+  meaningᶜ-⨾ (countᶜ _ c k) l =
+    ≋ᶜ-trans (⊙-congʳ (tallyᵒ c , η) (meaningᶜ-⨾ k l))
+             (≋ᶜ-sym (⊙-assoc (tallyᵒ c , η) (meaningᶜ k) (meaningᶜ l)))
+  meaningᶜ-⨾ (weighᶜ _ w k) l =
+    ≋ᶜ-trans (⊙-congʳ (emptyᵒ , weigh′ w) (meaningᶜ-⨾ k l))
+             (≋ᶜ-sym (⊙-assoc (emptyᵒ , weigh′ w) (meaningᶜ k) (meaningᶜ l)))
+  meaningᶜ-⨾ (arrᶜ f k) l =
+    ≋ᶜ-trans (⊙-congʳ (emptyᵒ , arrow′ f) (meaningᶜ-⨾ k l))
+             (≋ᶜ-sym (⊙-assoc (emptyᵒ , arrow′ f) (meaningᶜ k) (meaningᶜ l)))
 
   private
     -- A plain generator acts by precomposition.
@@ -482,15 +482,15 @@ module Translate
 
   -- `countᶜ` goes to what is recorded, and leaves the step alone.
   count-record : ∀ name (c : Expr Γ bool) (k : Counted Γ Δ)
-               → proj₁ (meaning (countᶜ name c k)) ≋ᵒ tallyᵒ c ∥ᵒ proj₁ (meaning k)
-  count-record _ c k = ∥ᵒ-congʳ (tallyᵒ c) (viaᵒ-η (proj₁ (meaning k)))
+               → proj₁ (meaningᶜ (countᶜ name c k)) ≋ᵒ tallyᵒ c ∥ᵒ proj₁ (meaningᶜ k)
+  count-record _ c k = ∥ᵒ-congʳ (tallyᵒ c) (viaᵒ-η (proj₁ (meaningᶜ k)))
 
   count-step : ∀ name (c : Expr Γ bool) (k : Counted Γ Δ)
-             → ∀ r u → proj₂ (meaning (countᶜ name c k)) r u ≡ proj₂ (meaning k) r u
-  count-step _ c k r u = η-bind (proj₂ (meaning k)) r u
+             → ∀ r u → proj₂ (meaningᶜ (countᶜ name c k)) r u ≡ proj₂ (meaningᶜ k) r u
+  count-step _ c k r u = η-bind (proj₂ (meaningᶜ k)) r u
 
   -- A plain step records nothing.
-  plain-record : (k : Step Γ Δ) (p : Plain k) → proj₁ (meaning (plain k {p})) ≋ᵒ emptyᵒ
+  plain-record : (k : Step Γ Δ) (p : Plain k) → proj₁ (meaningᶜ (plain k {p})) ≋ᵒ emptyᵒ
   plain-record idˢ              p       = ≋ᵒ-refl
   plain-record (keepᵍ c ◅ k)    (_ , p) = records-nothing (where′ c) (plain-record k p)
   plain-record (weighᵍ _ w ◅ k) (_ , p) = records-nothing (weigh′ w) (plain-record k p)
@@ -624,20 +624,20 @@ module Translate
     along-meaning f a = ≋ᵒ-refl
 
     -- The translation of `applyᶜ k a` is the meaning of `k` applied to that of `a`.
-    meaning-via : (k : Counted Γ Δ) (a : Analysis Δ)
-                → translate (applyᶜ k a) ≋ᵒ apply (meaning k) (translate a)
-    meaning-via idᶜ a =
+    meaningᶜ-via : (k : Counted Γ Δ) (a : Analysis Δ)
+                → translate (applyᶜ k a) ≋ᵒ apply (meaningᶜ k) (translate a)
+    meaningᶜ-via idᶜ a =
       ≋ᵒ-sym (≋ᵒ-trans (∥ᵒ-identityˡ _) (viaᵒ-η (translate a)))
-    meaning-via (keepᶜ c k) a = precompose (where′ c) (meaning k) (translate a) (meaning-via k a)
-    meaning-via (countᶜ _ c k) a =
+    meaningᶜ-via (keepᶜ c k) a = precompose (where′ c) (meaningᶜ k) (translate a) (meaningᶜ-via k a)
+    meaningᶜ-via (countᶜ _ c k) a =
       ≋ᵒ-trans (∥ᵒ-congʳ (tallyᵒ c)
-                 (≋ᵒ-trans (meaning-via k a)
-                           (≋ᵒ-sym (viaᵒ-η (apply (meaning k) (translate a))))))
-               (≋ᵒ-sym (apply-⊙ (tallyᵒ c , η) (meaning k) (translate a)))
-    meaning-via (weighᶜ _ w k) a =
-      precompose (weigh′ w) (meaning k) (translate a) (meaning-via k a)
-    meaning-via (arrᶜ f k) a =
-      precompose (arrow′ f) (meaning k) (translate a) (meaning-via k a)
+                 (≋ᵒ-trans (meaningᶜ-via k a)
+                           (≋ᵒ-sym (viaᵒ-η (apply (meaningᶜ k) (translate a))))))
+               (≋ᵒ-sym (apply-⊙ (tallyᵒ c , η) (meaningᶜ k) (translate a)))
+    meaningᶜ-via (weighᶜ _ w k) a =
+      precompose (weigh′ w) (meaningᶜ k) (translate a) (meaningᶜ-via k a)
+    meaningᶜ-via (arrᶜ f k) a =
+      precompose (arrow′ f) (meaningᶜ k) (translate a) (meaningᶜ-via k a)
 
 ------------------------------------------------------------------------
 -- A monoid homomorphism may be applied at the leaves

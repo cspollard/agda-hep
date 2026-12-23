@@ -9,7 +9,7 @@
 --   * `transport-cutflow`: the cutflow entries, names and counts.
 --
 -- The arrow is a generator of the syntax, so the fills and the cutflow are so by
--- definition, and the bins because `mean` is (`mean-arr`).
+-- definition, and the bins because `meaning` is (`meaning-arr`).
 module HEP.Semantics.Transport where
 
 open import Data.List.Base using (List; []; _∷_; _++_; map)
@@ -29,9 +29,9 @@ open import HEP.Core.Program using (binState; runEvents; endBin; module Moments)
 open import HEP.Core.Elaborate using (elaborate)
 open import HEP.Semantics
 open import HEP.Semantics.Arrow
-open import HEP.Semantics.Mean using (mean-arr)
-open import HEP.Semantics.Mean.Eval using (meanEvent)
-open import HEP.Semantics.Mean.Core using (binState-mean; binTotal)
+open import HEP.Semantics.Meaning using (meaning-arr)
+open import HEP.Semantics.Meaning.Eval using (meaningEvent)
+open import HEP.Semantics.Meaning.Core using (binState-meaning; binTotal)
 open import HEP.Semantics.Cutflow using (cutflow)
 
 private variable
@@ -51,15 +51,15 @@ transport-binState
   → binState h b (runEvents u (elaborate (along f a)) es)
     ≡ binState h b (runEvents u (elaborate a) (map (arrowEvent f u) es))
 transport-binState f a u h b es =
-  trans (binState-mean (along f a) u h b es)
+  trans (binState-meaning (along f a) u h b es)
     (trans (Moments.reduce-cong
              (λ e → cong (λ m → endBin (⟦ binTotal u h b ⟧ʰ m))
-                         (mean-arr u f a ([] , weight e) (row e)))
+                         (meaning-arr u f a ([] , weight e) (row e)))
              es)
       (trans (sym (Moments.reduce-map
-                    (λ e → endBin (⟦ binTotal u h b ⟧ʰ (meanEvent u a e)))
+                    (λ e → endBin (⟦ binTotal u h b ⟧ʰ (meaningEvent u a e)))
                     (arrowEvent f u) es))
-             (sym (binState-mean a u h b (map (arrowEvent f u) es)))))
+             (sym (binState-meaning a u h b (map (arrowEvent f u) es)))))
 
 transport-cutflow
   : (f : Γ ⇒ Δ) (a : Analysis Δ) → ∀ r p w u q

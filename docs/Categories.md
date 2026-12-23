@@ -263,7 +263,7 @@ Rewrites and compilation may use these. `=` means equality of effects in `N`: fo
 | Folds over objects: `map`, `zipWith`, `premap`, `prefilter` | `HEP.Semantics.Fold` |
 | For any `N`: `P` is a monad, `via` and counted steps respect composition; `select` fuses if `N` is commutative; monad maps preserve both; data and simulation are instances | `HEP.Category.Effect` |
 | **The bridge**, below | `HEP.Semantics.Bridge`, `HEP.Semantics.Bridge.Instances` |
-| Analyses up to the monoid laws are the free presheaf of commutative monoids on their leaves; fills, cutflows, core emissions and histogram bins are images of its interpretation `mean` ([`Meaning.md`](Meaning.md)) | `HEP.Category.FreePresheaf`, `HEP.Semantics.Mean` and `HEP.Semantics.Mean.*` |
+| Analyses up to the monoid laws are the free presheaf of commutative monoids on their leaves; fills, cutflows, core emissions and histogram bins are images of its interpretation `meaning` ([`Meaning.md`](Meaning.md)) | `HEP.Category.FreePresheaf`, `HEP.Semantics.Meaning` and `HEP.Semantics.Meaning.*` |
 
 **The laws of §4 for the DSL.** `Step` is the chains of generators (`HEP.DSL.Generators`). A *plain* step is a chain of `keep`, `weigh` and `arr`; `Counted` has these and `countᶜ`. `guard`, `withSF` and `when` are steps applied to an analysis, by `refl` (`guard-via`, `withSF-via`, `when-apply`).
 
@@ -285,7 +285,7 @@ Rewrites and compilation may use these. `=` means equality of effects in `N`: fo
 | The value at a variation depends only on the input at that variation | `translate-local` |
 | The fills are those of `Eval`, in the same order, for events and streams; so are all yields | `fills`, `fills-evalStreamUnder`, `fills-observe` |
 | The cutflow is that of `Cutflow`, row by row by position, whether or not the event got there, and including cuts inside `each` | `cut-row`, `cut-cutflowUnder`, `cut-cutflowStream` |
-| A counted step of the DSL means a pair (§2.6): `applyᶜ` is `apply`, `⨾ᶜ` is composition, `countᶜ` only records, and a plain step records nothing | `meaning-via` (with `arr`, in `Translate.Transport`, §9.4), `meaning-⨾`, `count-record`, `count-step`, `plain-record` |
+| A counted step of the DSL means a pair (§2.6): `applyᶜ` is `apply`, `⨾ᶜ` is composition, `countᶜ` only records, and a plain step records nothing | `meaningᶜ-via` (with `arr`, in `Translate.Transport`, §9.4), `meaningᶜ-⨾`, `count-record`, `count-step`, `plain-record` |
 | `Σw²` in the core is per fill, and equals `Σy²` per event if each event fills the bin at most once | `sumw2-perFill`, `variance-one-fill` |
 
 **The specification of a bin**, `binState` (`HEP.Core.Program`), ends each event and then adds.
@@ -383,7 +383,7 @@ These are in `HEP.DSL.Rename`, `HEP.Semantics.Rename` and `HEP.Semantics.Arrow`.
 
 **Raised by the bridge**, to decide:
 
-11. **What identifies a cutflow row?** Decided: the channel path and a name, carried by `tally`. `compile` refuses a repeat (`repeatedRow`, `HEP.Backend.Check`), and `checked-rows` proves that what compiles has distinct keys. The cutflow is then a count by key (`HEP.Semantics.Mean.Cutflow`); it is still listed, and laid out in kernels, in the order written.
+11. **What identifies a cutflow row?** Decided: the channel path and a name, carried by `tally`. `compile` refuses a repeat (`repeatedRow`, `HEP.Backend.Check`), and `checked-rows` proves that what compiles has distinct keys. The cutflow is then a count by key (`HEP.Semantics.Meaning.Cutflow`); it is still listed, and laid out in kernels, in the order written.
 
 The specification of `Σw²`, its proofs and the kernels are changed, and `Step` holds only plain steps. Renamings, arrows, `bind` and `let` are built (§9). Next: collections as values and `select`. These are steps 3 and 4 of [`roadmap.md`](roadmap.md), and merging bins and keeping covariances are in its step 5.
 
@@ -457,7 +457,7 @@ A renaming of `along f a` renames `f` and leaves `a` alone.
 4. **Law 3, restated.** Scaling `pt` and cutting on `pt` do not commute (`test/TransportTests.agda`). `via-comm` and `via-commᶠ` are about steps made of cuts and weights (`ArrowFree`). For arrows: `arr f ⨾ where c` and `where c′ ⨾ arr f` have the same fills if `c′` on a row has the value of `c` on the row after `f`, in every universe (`arr-where`), and the same for weights (`arr-weigh`).
 5. **The kernel.** `kernel-bin` and its companions have their former statements, and hold for every analysis, with `bind`.
 
-**The bridge.** `along f a` means precomposition with the arrow (`along-meaning`, `meaning-via`), provided the leaves of the translation do not see a renaming, which `HEP.Semantics.Bridge.Instances` proves for fills, cutflows and weights.
+**The bridge.** `along f a` means precomposition with the arrow (`along-meaning`, `meaningᶜ-via`), provided the leaves of the translation do not see a renaming, which `HEP.Semantics.Bridge.Instances` proves for fills, cutflows and weights.
 
 **Names.** A cutflow row is named when the analysis is written: `tally` takes a name, and `cut c` and `when c` supply `showExpr c`. Renaming and arrows leave it alone, so the cutflow theorems are on whole entries with no condition. A row renamed onto other columns still prints the cut as it was first written.
 

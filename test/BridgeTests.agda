@@ -82,7 +82,7 @@ private
   step : Counted Toy Toy
   step = cut (# "pass_trig") ⨾ᶜ plain (weighˢ 0 (litN 2)) ⨾ᶜ cut (ge (# "pt") (litN 25))
 
-  -- Both sides of `meaning-via`, computed: two cutflow rows from `step` and one
+  -- Both sides of `meaningᶜ-via`, computed: two cutflow rows from `step` and one
   -- from the analysis after it.
   after : Analysis Toy
   after = when (# "is_barrel") ptH
@@ -94,11 +94,11 @@ private
 
   _ : applyUpTo (C.see (C.translate (applyᶜ step after)) "" 0
                        (point (q 1) (just (row (toyEvent 1 40 3 true false)))) nothing) 3
-      ≡ applyUpTo (C.see (C.apply (C.meaning step) (C.translate after)) "" 0
+      ≡ applyUpTo (C.see (C.apply (C.meaningᶜ step) (C.translate after)) "" 0
                        (point (q 1) (just (row (toyEvent 1 40 3 true false)))) nothing) 3
   _ = refl
 
-  _ : applyUpTo (C.see (C.apply (C.meaning step) (C.translate after)) "" 0
+  _ : applyUpTo (C.see (C.apply (C.meaningᶜ step) (C.translate after)) "" 0
                        (point (q 1) (just (row (toyEvent 1 40 3 true false)))) nothing) 3
       ≡ mkCounts 1 0 (q 1) 0ℚ ∷ mkCounts 1 0 (q 2) 0ℚ ∷ mkCounts 0 1 0ℚ (q 2) ∷ []
   _ = refl

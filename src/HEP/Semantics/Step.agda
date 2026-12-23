@@ -8,7 +8,7 @@
 --
 --   * for any step: `via-𝕄`, the fills of `via k a` are the fills of `a` over
 --     the rows `𝕄` gives, in the same order, under their channel paths and
---     weights. It follows from naturality of `mean`. So steps with the same map
+--     weights. It follows from naturality of `meaning`. So steps with the same map
 --     give the same fills (`𝕄-≋`), and `via k` preserves equivalence, `∅` and
 --     `∥` (law 2: `via-cong`, `via-empty`, `via-∥`; law 5: `via-fuse`).
 --     `step-⨾`: composition of steps is composition of arrows of
@@ -68,8 +68,8 @@ open import HEP.Semantics.Cutflow
 open import HEP.Semantics.Arrow
 open import HEP.Semantics.Weighted
 open import HEP.Semantics.Generators
-open import HEP.Semantics.Mean
-open import HEP.Semantics.Mean.Eval hiding (at)
+open import HEP.Semantics.Meaning
+open import HEP.Semantics.Meaning.Eval hiding (at)
 open import HEP.Semantics.Core using (rows)
 
 private variable
@@ -111,7 +111,7 @@ via-𝕄 k a (mkCtx r q w u) =
   trans (embeds (via k a) u [ q ] w r)
     (trans (cong (concatMap (fills u))
              (trans (transport-exact u k a ([ q ] , w) r)
-                    (add-concatMap (mean u a) ([ q ] , w) m)))
+                    (add-concatMap (meaning u a) ([ q ] , w) m)))
       (trans (concatMap² (fills u) _ m)
              (LP.concatMap-cong (λ ((p , v) , x) → sym (embeds a u (q ∷ p) (w * v) x)) m)))
   where m = Functor.₁ (𝕄 u) k r

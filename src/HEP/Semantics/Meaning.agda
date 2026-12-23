@@ -1,23 +1,23 @@
 {-# OPTIONS --without-K --safe #-}
 
--- THE meaning (`docs/Meaning.md`): `mean u a` gives, for an event, a bag of
+-- THE meaning (`docs/Meaning.md`): `meaning u a` gives, for an event, a bag of
 -- records in the universe `u`. A record holds values, never expressions.
 --
---   * `mean` is `HEP.Category.FreePresheaf.Extend.interpret` in the presheaf of
+--   * `meaning` is `HEP.Category.FreePresheaf.Extend.interpret` in the presheaf of
 --     observations, so it is a natural transformation: `natural` is transport,
 --     along any chain of generators. `transport` says it up to order, and
 --     `transport-exact` on the nose, which lists allow.
 --   * `Image`: every homomorphism out of bags of records gives an output, and it
---     is the same to apply it to `mean` or to compute with it on the leaves.
+--     is the same to apply it to `meaning` or to compute with it on the leaves.
 --     `reducing` makes such a homomorphism from a reducer.
---   * What each generator does, on the nose: `mean-within`, `mean-keep`,
---     `mean-weigh`, `mean-arr`, `mean-each`, `mean-bind`.
+--   * What each generator does, on the nose: `meaning-within`, `meaning-keep`,
+--     `meaning-weigh`, `meaning-arr`, `meaning-each`, `meaning-bind`.
 --
--- That the evaluators are images of `mean` is in `HEP.Semantics.Mean.Eval`,
--- `…Cutflow` and `…Core`, and what renaming does to it in `…Mean.Rename`.
+-- That the evaluators are images of `meaning` is in `HEP.Semantics.Meaning.Eval`,
+-- `…Cutflow` and `…Core`, and what renaming does to it in `…Meaning.Rename`.
 --
 -- Bags are the standard library's lists up to `_↭_`.
-module HEP.Semantics.Mean where
+module HEP.Semantics.Meaning where
 
 open import Algebra.Bundles using (CommutativeMonoid)
 open import Data.Bool.Base using (Bool; true; false; if_then_else_)
@@ -70,55 +70,55 @@ records : Universe → Leaf Γ → W → Row Γ → List Record
 records u (histᵍ n x e) (p , w) r = [ filled p n x (evalExpr u r e) w ]
 records u (tallyᵍ n c)  (p , w) r = [ ticked p n (evalExpr u r c) w ]
 
-module Mean (u : Universe) = Extend (Output.outputs Bag u) (records u)
+module Meaning (u : Universe) = Extend (Output.outputs Bag u) (records u)
 
 open Output Bag using (add)
 
--- `mean` is opaque: unfolded, it is a large term of the categorical
+-- `meaning` is opaque: unfolded, it is a large term of the categorical
 -- constructions, and type checking proofs about analyses becomes many times
 -- slower. Its equations are here and under "One generator" below. To evaluate
--- it, say `opaque unfolding mean`.
+-- it, say `opaque unfolding meaning`.
 opaque
-  mean : Universe → Analysis Γ → W → Row Γ → List Record
-  mean u = Mean.interpret u
+  meaning : Universe → Analysis Γ → W → Row Γ → List Record
+  meaning u = Meaning.interpret u
 
-  mean-none : ∀ u w (r : Row Γ) → mean u empty w r ≡ []
-  mean-none u w r = refl
+  meaning-none : ∀ u w (r : Row Γ) → meaning u empty w r ≡ []
+  meaning-none u w r = refl
 
-  mean-∥ : ∀ u (a b : Analysis Γ) w r → mean u (a ∥ b) w r ≡ mean u a w r ++ mean u b w r
-  mean-∥ u a b w r = refl
+  meaning-∥ : ∀ u (a b : Analysis Γ) w r → meaning u (a ∥ b) w r ≡ meaning u a w r ++ meaning u b w r
+  meaning-∥ u a b w r = refl
 
-  mean-leaf : ∀ u (l : Leaf Γ) w r → mean u (leaf l) w r ≡ records u l w r
-  mean-leaf u l w r = refl
+  meaning-leaf : ∀ u (l : Leaf Γ) w r → meaning u (leaf l) w r ≡ records u l w r
+  meaning-leaf u l w r = refl
 
 ------------------------------------------------------------------------
 -- Transport
 ------------------------------------------------------------------------
 
 opaque
-  unfolding mean
+  unfolding meaning
 
   -- Naturality, along any chain of generators: the meaning after `k` is the
   -- meaning, added up over the rows that `k` gives.
   transport : ∀ u (k : Γ ⇒ˢ Δ) (a : Analysis Δ) → ∀ w r
-            → mean u (actˢ k a) w r ↭ add (mean u a) w (Functor.₁ (𝕄 u) k r)
-  transport u k a = Mean.natural u k a
+            → meaning u (actˢ k a) w r ↭ add (meaning u a) w (Functor.₁ (𝕄 u) k r)
+  transport u k a = Meaning.natural u k a
 
   -- Equal terms mean the same.
-  mean-≈ᵗ : ∀ u {a b : Analysis Γ} → a ≈ᵗ b → ∀ w r → mean u a w r ↭ mean u b w r
-  mean-≈ᵗ u p = Mean.interpret-cong u p
+  meaning-≈ᵗ : ∀ u {a b : Analysis Γ} → a ≈ᵗ b → ∀ w r → meaning u a w r ↭ meaning u b w r
+  meaning-≈ᵗ u p = Meaning.interpret-cong u p
 
 ------------------------------------------------------------------------
 -- One generator, on the nose
 ------------------------------------------------------------------------
 
 opaque
-  unfolding mean
+  unfolding meaning
 
-  act-mean : ∀ u (g : Gen Γ Δ) (a : Analysis Δ) w r
-           → mean u (act g a) w r ≡ add (mean u a) w (gen u g r)
-  act-mean u g a w r =
-    cong (add (mean u a) w)
+  act-meaning : ∀ u (g : Gen Γ Δ) (a : Analysis Δ) w r
+           → meaning u (act g a) w r ≡ add (meaning u a) w (gen u g r)
+  act-meaning u g a w r =
+    cong (add (meaning u a) w)
          (trans (∘-extend (λ x → [ 𝟏 , x ]) (gen u g) r) (extend-unit (gen u g r)))
 
 -- Adding up lists is `concatMap`.
@@ -166,57 +166,57 @@ add-extend-exact o f w m =
 
 -- So transport holds on the nose, order and all.
 transport-exact : ∀ u (k : Γ ⇒ˢ Δ) (a : Analysis Δ) → ∀ w r
-                → mean u (actˢ k a) w r ≡ add (mean u a) w (Functor.₁ (𝕄 u) k r)
-transport-exact u ε       a w r = sym (add-𝟏 (mean u a) w r)
+                → meaning u (actˢ k a) w r ≡ add (meaning u a) w (Functor.₁ (𝕄 u) k r)
+transport-exact u ε       a w r = sym (add-𝟏 (meaning u a) w r)
 transport-exact u (g ◅ k) a w r =
-  trans (act-mean u g (actˢ k a) w r)
+  trans (act-meaning u g (actˢ k a) w r)
     (trans (cong-add (gen u g r))
-      (trans (sym (add-extend-exact (mean u a) (Functor.₁ (𝕄 u) k) w (gen u g r)))
-             (cong (add (mean u a) w) (sym (𝕄-◅ u g k r)))))
+      (trans (sym (add-extend-exact (meaning u a) (Functor.₁ (𝕄 u) k) w (gen u g r)))
+             (cong (add (meaning u a) w) (sym (𝕄-◅ u g k r)))))
   where
-    cong-add : ∀ m → add (mean u (actˢ k a)) w m
-                     ≡ add (λ v x → add (mean u a) v (Functor.₁ (𝕄 u) k x)) w m
+    cong-add : ∀ m → add (meaning u (actˢ k a)) w m
+                     ≡ add (λ v x → add (meaning u a) v (Functor.₁ (𝕄 u) k x)) w m
     cong-add []            = refl
     cong-add ((v , x) ∷ m) = cong₂ _++_ (transport-exact u k a _ x) (cong-add m)
 
-mean-within : ∀ u s (a : Analysis Γ) p w r
-            → mean u (channel s a) (p , w) r ≡ mean u a (p ++ [ s ] , w) r
-mean-within u s a p w r =
-  trans (act-mean u (withinᵍ s) a (p , w) r)
-    (trans (add-single (mean u a) (p , w) ([ s ] , 1ℚ) r)
-           (cong (λ v → mean u a (p ++ [ s ] , v) r) (ℚP.*-identityʳ w)))
+meaning-within : ∀ u s (a : Analysis Γ) p w r
+            → meaning u (channel s a) (p , w) r ≡ meaning u a (p ++ [ s ] , w) r
+meaning-within u s a p w r =
+  trans (act-meaning u (withinᵍ s) a (p , w) r)
+    (trans (add-single (meaning u a) (p , w) ([ s ] , 1ℚ) r)
+           (cong (λ v → meaning u a (p ++ [ s ] , v) r) (ℚP.*-identityʳ w)))
 
-mean-keep : ∀ u (c : Expr Γ bool) a w r
-          → mean u (guard c a) w r ≡ (if evalExpr u r c then mean u a w r else [])
-mean-keep u c a w r = trans (act-mean u (keepᵍ c) a w r) (either (evalExpr u r c))
+meaning-keep : ∀ u (c : Expr Γ bool) a w r
+          → meaning u (guard c a) w r ≡ (if evalExpr u r c then meaning u a w r else [])
+meaning-keep u c a w r = trans (act-meaning u (keepᵍ c) a w r) (either (evalExpr u r c))
   where
-    either : ∀ b → add (mean u a) w (if b then [ 𝟏 , r ] else []) ≡ (if b then mean u a w r else [])
-    either true  = add-𝟏 (mean u a) w r
+    either : ∀ b → add (meaning u a) w (if b then [ 𝟏 , r ] else []) ≡ (if b then meaning u a w r else [])
+    either true  = add-𝟏 (meaning u a) w r
     either false = refl
 
-mean-weigh : ∀ u k (v : Expr Γ num) a p w r
-           → mean u (withSF k v a) (p , w) r ≡ mean u a (p , w * evalExpr u r v) r
-mean-weigh u k v a p w r =
-  trans (act-mean u (weighᵍ k v) a (p , w) r)
-    (trans (add-single (mean u a) (p , w) ([] , evalExpr u r v) r)
-           (cong (λ q → mean u a (q , w * evalExpr u r v) r) (LP.++-identityʳ p)))
+meaning-weigh : ∀ u k (v : Expr Γ num) a p w r
+           → meaning u (withSF k v a) (p , w) r ≡ meaning u a (p , w * evalExpr u r v) r
+meaning-weigh u k v a p w r =
+  trans (act-meaning u (weighᵍ k v) a (p , w) r)
+    (trans (add-single (meaning u a) (p , w) ([] , evalExpr u r v) r)
+           (cong (λ q → meaning u a (q , w * evalExpr u r v) r) (LP.++-identityʳ p)))
 
-mean-arr : ∀ u (f : Γ ⇒ Δ) (a : Analysis Δ) w r
-         → mean u (along f a) w r ≡ mean u a w (⟦ f ⟧⇒ u r)
-mean-arr u f a w r = trans (act-mean u (arrᵍ f) a w r) (add-𝟏 (mean u a) w (⟦ f ⟧⇒ u r))
+meaning-arr : ∀ u (f : Γ ⇒ Δ) (a : Analysis Δ) w r
+         → meaning u (along f a) w r ≡ meaning u a w (⟦ f ⟧⇒ u r)
+meaning-arr u f a w r = trans (act-meaning u (arrᵍ f) a w r) (add-𝟏 (meaning u a) w (⟦ f ⟧⇒ u r))
 
-mean-each : ∀ u (c : Ref Γ (objs fs)) (es : Exprs Γ vs) (a : Analysis (inner fs (vars vs ++ˡ Γ))) w r
-          → mean u (each c es a) w r
-            ≡ concatMap (λ o → mean u a w (innerRow o (bindRow (evalExprs u r es) r)))
+meaning-each : ∀ u (c : Ref Γ (objs fs)) (es : Exprs Γ vs) (a : Analysis (inner fs (vars vs ++ˡ Γ))) w r
+          → meaning u (each c es a) w r
+            ≡ concatMap (λ o → meaning u a w (innerRow o (bindRow (evalExprs u r es) r)))
                         (lookupRow r c)
-mean-each u c es a w r =
-  trans (act-mean u (eachᵍ c es) a w r)
-        (add-ones (mean u a) (λ o → innerRow o (bindRow (evalExprs u r es) r)) w (lookupRow r c))
+meaning-each u c es a w r =
+  trans (act-meaning u (eachᵍ c es) a w r)
+        (add-ones (meaning u a) (λ o → innerRow o (bindRow (evalExprs u r es) r)) w (lookupRow r c))
 
-mean-bind : ∀ u (es : Exprs Γ vs) (a : Analysis (vars vs ++ˡ Γ)) w r
-          → mean u (bind es a) w r ≡ mean u a w (bindRow (evalExprs u r es) r)
-mean-bind u es a w r =
-  trans (act-mean u (bindᵍ es) a w r) (add-𝟏 (mean u a) w (bindRow (evalExprs u r es) r))
+meaning-bind : ∀ u (es : Exprs Γ vs) (a : Analysis (vars vs ++ˡ Γ)) w r
+          → meaning u (bind es a) w r ≡ meaning u a w (bindRow (evalExprs u r es) r)
+meaning-bind u es a w r =
+  trans (act-meaning u (bindᵍ es) a w r) (add-𝟏 (meaning u a) w (bindRow (evalExprs u r es) r))
 
 ------------------------------------------------------------------------
 -- Every homomorphism out of bags of records
@@ -227,10 +227,10 @@ module Image {X : CommutativeMonoid 0ℓ 0ℓ} (h : Category._⇒_ CMon Bag X) (
   module AtLeaves = Extend (Output.outputs X u) (λ l w r → ⟦ h ⟧ʰ (records u l w r))
 
   opaque
-    unfolding mean
+    unfolding meaning
 
-    image : (a : Analysis Γ) → ∀ w r → ⟦ h ⟧ʰ (mean u a w r) X.≈ AtLeaves.interpret a w r
-    image = AtLeaves.unique ((Post.post h ∘ʳ Functor.op (𝕄 u)) ∘ᵥ Mean.meaning u)
+    image : (a : Analysis Γ) → ∀ w r → ⟦ h ⟧ʰ (meaning u a w r) X.≈ AtLeaves.interpret a w r
+    image = AtLeaves.unique ((Post.post h ∘ʳ Functor.op (𝕄 u)) ∘ᵥ Meaning.interpretation u)
                             (λ _ _ _ → X.refl)
 
 -- Reducing the records of a bag does not depend on their order.

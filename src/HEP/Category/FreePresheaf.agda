@@ -162,8 +162,8 @@ module Free (Gen : Quiver 0ℓ 0ℓ 0ℓ) (Leaf : Quiver.Obj Gen → Set) where
       M.trans X (⟦⟧-cong (P.F₁ (one g)) (natural k a))
                 (M.sym X (P.homomorphism {f = k} {g = one g} (interpret a)))
 
-    meaning : NaturalTransformation Terms P
-    meaning = ntHelper record
+    interpretation : NaturalTransformation Terms P
+    interpretation = ntHelper record
       { η = λ X → hom {termMonoid X} {P.F₀ X} interpret interpret-cong (M.refl X) (λ _ _ → M.refl X)
       ; commute = natural }
 
@@ -182,6 +182,6 @@ module Free (Gen : Quiver 0ℓ 0ℓ 0ℓ) (Leaf : Quiver.Obj Gen → Set) where
   free = record
     { FX = Terms
     ; η = λ X → record { to = leaf ; cong = λ { ≡.refl → rfl } }
-    ; _* = λ {P} f → Extend.meaning P (λ {X} → Func.to (f X))
+    ; _* = λ {P} f → Extend.interpretation P (λ {X} → Func.to (f X))
     ; *-lift = λ {P} f X → CM.refl (Functor.F₀ P X)
     ; *-uniq = λ {P} f θ q a → Extend.unique P (λ {X} → Func.to (f X)) θ (λ {X} l → q X {l}) a }
