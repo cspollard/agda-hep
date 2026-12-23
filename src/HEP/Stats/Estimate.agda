@@ -78,12 +78,12 @@ Expect-total (suc n) {P} {φ} p h =
         (Expect-map⁻ (P ⊗ draws n P) proj₂ (total φ)
           (Expect-≈ᴹ (λ f → N.sym (marginal₂ P (draws n P) p f)) (Expect-total n p h)))))
 
-private
-  fromℕℚ-suc : ∀ n → fromℕℚ (suc n) ≡ 1ℚ + fromℕℚ n
-  fromℕℚ-suc n = trans
-    (cong (λ z → (ℤ.+ 1 ℤ.+ z) / 1) (sym (ℤP.*-identityʳ (ℤ.+ n))))
-    (cong (1ℚ +_) (sym (ℚP.normalize-coprime (Coprime.sym (Coprime.1-coprimeTo n)))))
+fromℕℚ-suc : ∀ n → fromℕℚ (suc n) ≡ 1ℚ + fromℕℚ n
+fromℕℚ-suc n = trans
+  (cong (λ z → (ℤ.+ 1 ℤ.+ z) / 1) (sym (ℤP.*-identityʳ (ℤ.+ n))))
+  (cong (1ℚ +_) (sym (ℚP.normalize-coprime (Coprime.sym (Coprime.1-coprimeTo n)))))
 
+private
   repeat : ℕ → ℚ → ℚ
   repeat zero    a = 0ℚ
   repeat (suc n) a = a + repeat n a

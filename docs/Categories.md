@@ -71,6 +71,7 @@ A *plain* step is a chain of `keep`, `weigh` and `arr`. "Fills" means equality u
 | | Renaming and arrows keep fills, bins and cutflows | `Semantics.Rename`, `Semantics.Transport` | `rename-fills`, `rename-binState`, `rename-cutflow`, `transport-fills` |
 | | Outputs add over chunks of a sample, in any order | `Core.Reducer`, `Semantics.PerEvent` | `binState-++`, `binState-↭`, `bin-stream-++` |
 | | A quantity that adds over records and is linear in the weight is, on a sample, a sum over events of weight times an integrand | `Semantics.Meaning.Integrand` | `run-sum`, `binContent-sum`, `rowContent-passW` |
+| | An event that fills a histogram at most once adds to at most one of its bins, the weight of that fill | `Semantics.Meaning.Lands` | `integrand-lands` |
 
 **Laws 2 and 5 are false for pipelines**: applied to `a ∥ b`, a count records once, and distributed it records twice. Reordering counted cuts changes their rows ([`StepTests`](../test/StepTests.agda)). `∥` commutes for cutflows only up to the order of rows (`∥-comm-rows`). Cuts may be reordered for histograms, not for anything that reads failures.
 

@@ -89,6 +89,7 @@ import HEP.Semantics.Meaning.Dependence
 import HEP.Semantics.Meaning.Equal
 import HEP.Semantics.Meaning.Eval
 import HEP.Semantics.Meaning.Integrand
+import HEP.Semantics.Meaning.Lands
 import HEP.Semantics.Meaning.Nominal
 import HEP.Semantics.Meaning.Rename
 import HEP.Semantics.Observe
@@ -104,6 +105,7 @@ import HEP.Semantics.Weighted
 import HEP.Semantics.Yields
 import HEP.Stats.Estimate
 import HEP.Stats.Finite
+import HEP.Stats.Histogram
 import HEP.Stats.Likelihood
 import HEP.Stats.Measures
 import HEP.Stats.Model

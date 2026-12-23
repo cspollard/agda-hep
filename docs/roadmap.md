@@ -16,7 +16,7 @@ The loop over simulated events, from a typed schema to a kernel.
 
 ## Next: L1, the pipeline end to end
 
-From a model to a likelihood, on one worked example, with every approximation named ([`Model.md`](Model.md), "Plan"). A [sketch of that example](../sketch/Counting.agda) is proved, and L1a to L1c are in `HEP.Stats`, assuming the laws of Poisson processes. What is open is listed in the plan. Nothing else starts before it is right.
+From a model to a likelihood, on one worked example, with every approximation named ([`Model.md`](Model.md), "Plan"). A [sketch of that example](../sketch/Counting.agda) is proved, and L1a to L1c are in `HEP.Stats`, assuming the laws of Poisson processes. Two things are open: **the `qbs` instance** of the interface, which would discharge those laws ([what it needs](qbs-requests.md)), and **L1d**, results at points and interpolation. The sketch can also be rebuilt on `HEP.Stats.Histogram`. Nothing else starts before it is right.
 
 ## After L1
 
@@ -28,7 +28,6 @@ The order is to be decided when L1 is done. Each new construct is a pure map, a 
 - **Typed results.** Counts, rates and signed estimates as different types, with typed keys and homomorphisms between them, such as merging bins (variances merge if `fillsOnceAt` passes, and otherwise need covariances). Results at points, with errors that are shared (one sample) or independent (different samples). A likelihood template comes from a run with no hand-written glue.
 - **Correlated entries.** One input row is one event. Samples whose rows belong together, such as NLO counter-events, need a column that groups them, or must be refused.
 - **Data and simulation.** A run on data must leave out scale factors and variations. Nothing enforces that yet.
-- **The `qbs` instance** of the theory, as the [requests](qbs-requests.md) land.
 - **Learned ratios and summaries.** Losses and features as reducers, then derivatives. `collect`, which returns features of each event, needs an output buffer whose size depends on the data.
 - **Finite simulation.** The sample as one more measurement in the likelihood. The law of a bin is compound Poisson. Two approximations match its mean and variance, the scaled Poisson and the Gaussian, and each needs a bound on its error.
 - **Rates estimated as zero or negative**, as samples with negative weights allow. This is delicate: refusing, clipping and merging bins each change the inference. It belongs with finite simulation.

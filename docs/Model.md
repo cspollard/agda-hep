@@ -94,7 +94,7 @@ So the extended likelihood is derived, not chosen. For `n` events it is also **[
 - **Binned:** `ρ` counts bins and `g_θ` is the histogram. This is the product of Poisson terms, up to a factor without `θ` **[proved]** (`bins`).
 - **Learned:** `ρ = ν_{θ₀}` and `g_θ` is the learned ratio. The yield `ν_θ(Y)` is still an integral.
 
-**An event must give at most one `y`.** If one event can fill two bins, the counts are not independent and neither formula holds. This is where disjoint bins matter. `fillsOnceAt` finds the safe case.
+**An event must give at most one `y`.** If one event can fill two bins, the counts are not independent and neither formula holds. This is where disjoint bins matter. `fillsOnceAt` finds the safe case. For such a histogram the contents on data are the counts, and on simulation they are unbiased for the yields in the likelihood, provided simulation with its scale factors describes the data (`Describes`) **[proved]** (`data-counts`, `estimates-data`).
 
 A poor choice of `Y` makes the likelihood less informative, not wrong. An error in `ν_θ` makes it wrong. Independent measurements multiply, so a constraint term is the likelihood of other data that shares some of `θ`.
 
@@ -145,7 +145,7 @@ Rows hold rational data, so every analysis is measurable with nothing to prove *
 |---|---|---|
 | L1a. Interface | measures, integrals, kernels, densities; a finite instance | proved: `HEP.Stats.{Measures,Finite}` |
 | L1b. Folds | one run of *any* analysis estimates its integrals, without bias | proved: `HEP.Semantics.Meaning.Integrand`, `HEP.Stats.Estimate` |
-| L1c. Likelihood | in general; for Poisson data, unbinned and binned; for a shape alone | proved: `HEP.Stats.Likelihood`, and `HEP.Stats.Poisson` assuming the laws of Poisson processes. Open: those laws from `qbs`; DSL histograms, where `fillsOnceAt` gives "at most one `y` per event" |
+| L1c. Likelihood | in general; for Poisson data, unbinned and binned; for a shape alone | proved: `HEP.Stats.Likelihood`, and `HEP.Stats.Poisson` assuming the laws of Poisson processes. DSL histograms: proved, `HEP.Stats.Histogram`. Open: the instance from `qbs`, which now has what it needs on a branch ([list](qbs-requests.md)) |
 | L1d. Inference | results at points, any interpolation, the homomorphism criterion | open; the last is **[checked]** |
 | L1e. One example | a counting experiment with a background and one systematic, from model to likelihood, simulated through the DSL | proved, assuming the same: [`sketch/Counting.agda`](../sketch/Counting.agda) |
 
