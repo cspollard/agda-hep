@@ -7,3 +7,4 @@ include:
   deps/agda-reals/src
   deps/agda-mlir/src
   deps/agda-jet/src
+  deps/qbs/src

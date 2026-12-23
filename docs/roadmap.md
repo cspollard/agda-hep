@@ -16,7 +16,7 @@ The loop over simulated events, from a typed schema to a kernel.
 
 ## Next: L1, the pipeline end to end
 
-From a model to a likelihood, on one worked example, with every approximation named ([`Model.md`](Model.md), "Plan"). A [sketch of that example](../sketch/Counting.agda) is proved, and L1a to L1c are in `HEP.Stats`, assuming the laws of Poisson processes. Two things are open: **the `qbs` instance** of the interface, which would discharge those laws ([what it needs](qbs-requests.md)), and **L1d**, results at points and interpolation. The sketch can also be rebuilt on `HEP.Stats.Histogram`. Nothing else starts before it is right.
+From a model to a likelihood, on one worked example, with every approximation named ([`Model.md`](Model.md), "Plan"). A [sketch of that example](../sketch/Counting.agda) is proved, and L1a to L1c are in `HEP.Stats`, over an interface that [`qbs`](qbs-requests.md) satisfies (`HEP.QBS.Instance`). **L1d** is open: results at points, and interpolation. The sketch can also be rebuilt on `HEP.Stats.Histogram`. Nothing else starts before it is right.
 
 ## After L1
 
@@ -58,6 +58,6 @@ The order is to be decided when L1 is done. Each new construct is a pure map, a 
 |---|---|
 | [`agda-mlir`](https://github.com/cspollard/agda-mlir) | the kernels (`HEP.MLIR.*`) |
 | [`agda-reals`](https://github.com/cspollard/agda-reals), [`agda-jet`](https://github.com/cspollard/agda-jet) | adapters for kinematics and jet clustering, not connected to the language |
-| [`qbs`](https://github.com/cspollard/qbs) | nothing yet; planned as the general instance of `HEP.Stats.Measures` and of Poisson processes, for [`Model.md`](Model.md) |
+| [`qbs`](https://github.com/cspollard/qbs) | the general instance of `HEP.Stats.Measures` and of Poisson processes (`HEP.QBS.Instance`), for [`Model.md`](Model.md) |
 
 The core is `--without-K --safe` and imports no submodule (`make layout`). Proofs are over exact numbers and kernels are `f64`: keep the two claims apart.

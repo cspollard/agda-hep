@@ -57,6 +57,9 @@ jobs:
       - name: Typecheck
         run: make check RAMLIMIT=0
 
+      - name: Instance from qbs
+        run: make qbs RAMLIMIT=0
+
       - name: Install LLVM and MLIR
         run: |
           wget -q https://apt.llvm.org/llvm.sh

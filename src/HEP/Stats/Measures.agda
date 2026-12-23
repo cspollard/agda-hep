@@ -2,7 +2,7 @@
 
 -- What is assumed of measures (`docs/Model.md`, L1a), and what follows about
 -- products and independent draws. `HEP.Stats.Finite` is an instance; the other
--- is to be `qbs`. Poisson processes are not here yet (L1c).
+-- is `qbs` (`HEP.QBS.Instance`). Poisson processes are in `HEP.Stats.Poisson`.
 module HEP.Stats.Measures where
 
 open import Algebra.Bundles using (CommutativeSemiring)

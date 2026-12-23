@@ -1,7 +1,7 @@
 {-# OPTIONS --without-K --safe #-}
 
--- NOTE: this module is currently an INTERFACE only; it imports nothing from
--- `qbs` and no instance exists yet.
+-- NOTE: this module is an INTERFACE only; it imports nothing from `qbs` and
+-- has no instance.
 --
 -- Pillar 4 adapter seam: integrating `qbs` (`deps/qbs`) with `HEP.Stats.Model`.
 --
@@ -13,8 +13,8 @@
 -- (used by `qbs`), providing a clean record adapter mapping a probabilistic
 -- kernel into `LikelihoodOps` and `InfoMetrics`.
 --
--- This is not the `qbs` instance that `docs/Model.md` plans (measures, the
--- Poisson process and its likelihood). Nothing in the pipeline uses it.
+-- The `qbs` instance of measures and Poisson processes (`docs/Model.md`) is
+-- `HEP.QBS.Instance`, not this. Nothing in the pipeline uses this module.
 module HEP.QBS.Adapter where
 
 open import Data.Nat.Base using (ℕ)

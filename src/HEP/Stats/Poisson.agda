@@ -37,8 +37,8 @@ record Processes {ℓ} (𝕄 : Measures ℓ) : Set (lsuc ℓ) where
     exp⁻-0      : exp⁻ 0ᵂ ≈ 1ᵂ
     exp⁻-+      : ∀ a b → exp⁻ (a +ᵂ b) ≈ exp⁻ a *ᵂ exp⁻ b
     Exp-cong    : ∀ {μ ν : M X} → μ ≈ᴹ ν → Exp μ ≈ᴹ Exp ν
-    Exp-density : ∀ g (ρ : M X) → Exp (g ⊙ ρ) ≈ᴹ ∏ g ⊙ Exp ρ                 -- in the `qbs` prototype
-    PPP-prob    : ∀ (μ : M X) → Finite (mass μ) → mass (PPP μ) ≈ 1ᵂ           -- in the `qbs` prototype
+    Exp-density : ∀ g (ρ : M X) → Exp (g ⊙ ρ) ≈ᴹ ∏ g ⊙ Exp ρ
+    PPP-prob    : ∀ (μ : M X) → Finite (mass μ) → mass (PPP μ) ≈ 1ᵂ
     -- An analysis of Poisson data gives Poisson data (from `PPP-split` of `qbs`).
     PPP-select  : ∀ (k : X → Maybe Y) (μ : M X) → Finite (mass μ)
                 → map (mapMaybe k) (PPP μ) ≈ᴹ PPP (selected k μ)

@@ -4,7 +4,7 @@ An Agda DSL for HEP analyses with proofs, compiled through MLIR. **The purpose i
 
 ## State
 
-**Next: stage L1 of `docs/Model.md`**, the inference pipeline end to end; the table there says what is proved and what is open. It comes before new constructs. The theory is in `HEP.Stats`, over the interface `HEP.Stats.Measures`; `HEP.Stats.Model` is an older toy.
+**Next: stage L1 of `docs/Model.md`**, the inference pipeline end to end; the table there says what is proved and what is open. It comes before new constructs. The theory is in `HEP.Stats`, over the interfaces `HEP.Stats.Measures` and `Processes`, which `qbs` satisfies (`HEP.QBS.Instance`); `HEP.Stats.Model` is an older toy.
 
 The loop over events is built:
 
@@ -21,10 +21,11 @@ A fresh checkout needs `git submodule update --init`. Agda finds the standard li
 
 ```bash
 make RAMLIMIT=4G check   # layout rule, library, tests, tutorial, executables (~30 s incremental)
+make qbs                 # the instance from qbs, not part of check (minutes the first time)
 make rt-test             # compile kernels with LLVM/MLIR 23 and compare with the specification
 ```
 
-`make rt-test` finds LLVM through `brew --prefix llvm`, or `LLVM_BIN=...`. CI (`.github/workflows/check.yml`) runs both, using a prebuilt Agda from `wenkokke/setup-agda` on `ubuntu-22.04`, as `agda-reals` and `agda-mlir` do. A run takes about 9 minutes without cached interfaces.
+`make rt-test` finds LLVM through `brew --prefix llvm`, or `LLVM_BIN=...`. CI (`.github/workflows/check.yml`) runs all three, using a prebuilt Agda from `wenkokke/setup-agda` on `ubuntu-22.04`, as `agda-reals` and `agda-mlir` do. A run takes about 9 minutes without cached interfaces.
 
 ## Rules
 

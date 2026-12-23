@@ -143,13 +143,12 @@ Rows hold rational data, so every analysis is measurable with nothing to prove *
 
 | Part | Deliverable | State |
 |---|---|---|
-| L1a. Interface | measures, integrals, kernels, densities; a finite instance | proved: `HEP.Stats.{Measures,Finite}` |
+| L1a. Interface | measures, integrals, kernels, densities; a finite instance | proved: `HEP.Stats.{Measures,Finite}`; `qbs` is an instance, with its Poisson processes, assuming excluded middle: `HEP.QBS.Instance` |
 | L1b. Folds | one run of *any* analysis estimates its integrals, without bias | proved: `HEP.Semantics.Meaning.Integrand`, `HEP.Stats.Estimate` |
-| L1c. Likelihood | in general; for Poisson data, unbinned and binned; for a shape alone | proved: `HEP.Stats.Likelihood`, and `HEP.Stats.Poisson` assuming the laws of Poisson processes. DSL histograms: proved, `HEP.Stats.Histogram`. Open: the instance from `qbs`, which now has what it needs on a branch ([list](qbs-requests.md)) |
+| L1c. Likelihood | in general; for Poisson data, unbinned and binned; for a shape alone | proved: `HEP.Stats.{Likelihood,Poisson}`, and `HEP.Stats.Histogram` for histograms of the DSL |
 | L1d. Inference | results at points, any interpolation, the homomorphism criterion | open; the last is **[checked]** |
-| L1e. One example | a counting experiment with a background and one systematic, from model to likelihood, simulated through the DSL | proved, assuming the same: [`sketch/Counting.agda`](../sketch/Counting.agda) |
+| L1e. One example | a counting experiment with a background and one systematic, from model to likelihood, simulated through the DSL | proved, over the same interface: [`sketch/Counting.agda`](../sketch/Counting.agda) |
 
 - *Done when:* the example's likelihood is proved to be the density of its data, given exact `ν`, and its `ν̂` is proved unbiased. Every approximation it uses is a named hypothesis or a named function.
-- *Risk:* the interface may fit the finite instance and not `qbs`, so L1c should be tried on both.
 
 What follows L1 is in the [roadmap](roadmap.md).
