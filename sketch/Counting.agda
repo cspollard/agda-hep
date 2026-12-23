@@ -60,18 +60,18 @@ import Relation.Binary.Reasoning.Setoid as SetoidR
 open import Relation.Binary.PropositionalEquality using (_≡_; refl; sym; trans; cong; cong₂)
 
 import HEP.Category.Bag as Bag
-open import HEP.Category.CMon using (⟦_⟧ʰ)
 open import HEP.Category.Fold using (sumw)
-open import HEP.Core.Reducer using (endBin)
+open import HEP.Core.Reducer using (sumℚ; module Reduce)
 open import HEP.DSL.Analysis
 open import HEP.DSL.Types
 open import HEP.DSL.Variations using (Universe)
 open import HEP.Examples.Toy using (Toy; ptScaled)
 open import HEP.Semantics.Expr using (evalExpr)
 open import HEP.Semantics.Meaning using (meaning-keep; meaning-leaf)
+open import HEP.Semantics.Meaning.Integrand
+  using (total; integrand; binContent-sum)
 open import HEP.Semantics.Output using (filled)
-open import HEP.Semantics.Specification
-  using (binContent; binOfBags; binTotal; meaningEvent)
+open import HEP.Semantics.Specification using (binContent; binOfBags)
 import ModelTests as T
 
 private variable
@@ -257,10 +257,6 @@ indicator : Maybe ⊤ → ℚ
 indicator (just _) = 1ℚ
 indicator nothing  = 0ℚ
 
-total : (A → ℚ) → List A → ℚ
-total φ []       = 0ℚ
-total φ (e ∷ es) = φ e + total φ es
-
 indicator-nn : ∀ m → NonNegative (indicator m)
 indicator-nn (just _) = _
 indicator-nn nothing  = _
@@ -272,44 +268,38 @@ passes-shift nominal (pt ∷ rest) =
   cong (λ x → evalExpr nothing (x ∷ rest) passes) (sym (ℚP.*-identityʳ pt))
 passes-shift up      (pt ∷ rest) = refl
 
-private
-  one-event : ∀ p (e : Event Toy)
-    → count (universe p) (e ∷ [])
-      ≡ weight e * indicator (keep (calibrate (shiftAt p) (row e)))
-  one-event p e =
-    trans (cong (λ m → sumw (binOfBags "n" 0 (m ∷ [])))
-            (trans (meaning-keep (universe p) passes _ ([] , weight e) (row e))
-                   (cong₂ (if_then_else [])
-                          (passes-shift p (row e))
-                          (meaning-leaf (universe p) _ ([] , weight e) (row e)))))
-          (selected (evalExpr nothing (calibrate (shiftAt p) (row e)) passes))
-    where
-      record′ = filled [] "n" (axis 1 0 1) (evalExpr (universe p) (row e) (litN 0)) (weight e)
+-- One event of weight 1 counts if the shifted row is kept.
+integrand-counting : ∀ p r
+  → integrand (universe p) counting "n" 0 r
+    ≡ indicator (keep (calibrate (shiftAt p) r))
+integrand-counting p r =
+  trans (cong (λ m → sumw (binOfBags "n" 0 (m ∷ [])))
+          (trans (meaning-keep (universe p) passes _ ([] , 1ℚ) r)
+                 (cong₂ (if_then_else [])
+                        (passes-shift p r)
+                        (meaning-leaf (universe p) _ ([] , 1ℚ) r))))
+        (selected (evalExpr nothing (calibrate (shiftAt p) r) passes))
+  where
+    record′ = filled [] "n" (axis 1 0 1) (evalExpr (universe p) r (litN 0)) 1ℚ
 
-      selected : ∀ b
-        → sumw (binOfBags "n" 0 ((if b then record′ ∷ [] else []) ∷ []))
-          ≡ weight e * indicator (if b then just tt else nothing)
-      selected true  = trans (ℚP.+-identityʳ _) (ℚP.+-identityʳ _)
-      selected false = sym (ℚP.*-zeroʳ (weight e))
-
-  -- The run on a sample is the sum of the runs on its events.
-  count-cons : ∀ u e es → count u (e ∷ es) ≡ count u (e ∷ []) + count u es
-  count-cons u e es =
-    cong (_+ count u es)
-         (sym (ℚP.+-identityʳ
-           (sumw (endBin (⟦ binTotal "n" 0 ⟧ʰ (meaningEvent u counting e))))))
+    selected : ∀ b
+      → sumw (binOfBags "n" 0 ((if b then record′ ∷ [] else []) ∷ []))
+        ≡ indicator (if b then just tt else nothing)
+    selected true  = trans (ℚP.+-identityʳ _) (ℚP.+-identityʳ _)
+    selected false = refl
 
 -- The two readings of the analysis agree. A variation in the DSL is the
--- selection of data, on an event from the model shifted to that point. The run
--- is a sum over events of this integrand (L1b: from `meaning`, for every
--- analysis).
+-- selection of data, on an event from the model shifted to that point. That a run
+-- is a sum over events of an integrand holds for every analysis (`binContent-sum`,
+-- L1b); what is particular to this one is its integrand, and that its variation
+-- is the model's shift.
 count-is-a-sum : ∀ p es
   → count (universe p) es
     ≡ total (λ e → weight e * indicator (keep (calibrate (shiftAt p) (row e)))) es
-count-is-a-sum p []       = refl
-count-is-a-sum p (e ∷ es) =
-  trans (count-cons (universe p) e es)
-        (cong₂ _+_ (one-event p e) (count-is-a-sum p es))
+count-is-a-sum p es =
+  trans (binContent-sum (universe p) counting "n" 0 es)
+        (Reduce.reduce-cong sumℚ
+          (λ e → cong (weight e *_) (integrand-counting p (row e))) es)
 
 ------------------------------------------------------------------------
 -- The experiment

@@ -88,6 +88,7 @@ import HEP.Semantics.Meaning.Cutflow
 import HEP.Semantics.Meaning.Dependence
 import HEP.Semantics.Meaning.Equal
 import HEP.Semantics.Meaning.Eval
+import HEP.Semantics.Meaning.Integrand
 import HEP.Semantics.Meaning.Nominal
 import HEP.Semantics.Meaning.Rename
 import HEP.Semantics.Observe
