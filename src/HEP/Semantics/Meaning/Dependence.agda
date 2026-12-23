@@ -24,7 +24,8 @@ open import HEP.Semantics.PerEvent using (bin-unreached)
 open import HEP.Semantics.Specification
 open import HEP.Semantics.Meaning.Core using (binState-content)
 open import HEP.Semantics.Meaning.Nominal public
-  using (meaning-unmentioned; meaning-unselected; count-unselected; rowContent-unselected)
+  using ( meaning-unmentioned; meaning-unselected; count-unselected; rowContent-unselected
+        ; meaning-unlisted; binContent-unlisted; rowContent-unlisted)
 
 private
   variable

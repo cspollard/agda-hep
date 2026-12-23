@@ -9,13 +9,17 @@
 --     the bag of an event is the nominal one;
 --   * `meaning-unselected`: under one that no cut or scale factor depends on,
 --     only the observed values can differ, so a cutflow row is nominal
---     (`count-unselected`, `rowContent-unselected`).
+--     (`count-unselected`, `rowContent-unselected`);
+--   * `meaning-unlisted`: under a variation that `variations` does not list, one
+--     for which no universe is run, the bag is the nominal one, and so is every
+--     bin and cutflow row (`binContent-unlisted`, `rowContent-unlisted`).
 --
 -- Nothing here depends on an evaluator.
 module HEP.Semantics.Meaning.Nominal where
 
 open import Data.Bool.Base using (false)
 open import Data.List.Base using (List; []; _∷_; _++_; map; concatMap)
+open import Data.List.Membership.Propositional using (_∉_)
 import Data.List.Properties as LP
 open import Data.Maybe.Base using (just; nothing)
 open import Data.Nat.Base using (ℕ)
@@ -29,9 +33,10 @@ open import Relation.Binary.PropositionalEquality
 open import HEP.Core.Reducer
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
-open import HEP.DSL.Dependence using (mentions; selects; observes)
+open import HEP.DSL.Dependence
+  using (mentions; selects; observes; mentions-unlisted)
 open import HEP.DSL.Generators using (usesᵍ)
-open import HEP.DSL.Variations using (Universe)
+open import HEP.DSL.Variations using (Universe; variations)
 open import HEP.Semantics.Constructs
   using (gen-unused; payload-unused; payload-blind; unobserved)
 open import HEP.Semantics.Generators using (gen)
@@ -156,3 +161,29 @@ rowContent-unselected a v q K es =
   trans (Cuts.reduce-map (count K) (meaningEvent (just v) a) es)
     (trans (Cuts.reduce-cong (λ e → count-unselected v a q K [] (weight e) (row e)) es)
            (sym (Cuts.reduce-map (count K) (meaningEvent nothing a) es)))
+
+------------------------------------------------------------------------
+-- The universes that are not run
+------------------------------------------------------------------------
+
+meaning-unlisted
+  : ∀ v (a : Analysis Γ) → v ∉ variations a → ∀ p w r
+  → meaning (just v) a (p , w) r ≡ meaning nothing a (p , w) r
+meaning-unlisted v a n = meaning-unmentioned v a (mentions-unlisted v a n)
+
+private
+  events-unlisted
+    : ∀ v (a : Analysis Γ) → v ∉ variations a → ∀ es
+    → map (meaningEvent (just v) a) es ≡ map (meaningEvent nothing a) es
+  events-unlisted v a n =
+    LP.map-cong (λ e → meaning-unlisted v a n [] (weight e) (row e))
+
+binContent-unlisted
+  : ∀ v (a : Analysis Γ) → v ∉ variations a → ∀ h b es
+  → binContent (just v) a h b es ≡ binContent nothing a h b es
+binContent-unlisted v a n h b es = cong (binOfBags h b) (events-unlisted v a n es)
+
+rowContent-unlisted
+  : ∀ v (a : Analysis Γ) → v ∉ variations a → ∀ K es
+  → rowContent (just v) a K es ≡ rowContent nothing a K es
+rowContent-unlisted v a n K es = cong (rowOfBags K) (events-unlisted v a n es)

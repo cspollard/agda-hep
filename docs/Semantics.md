@@ -65,6 +65,9 @@ Two tests are read off the syntax (`HEP.DSL.Dependence`): `selects v a`, whether
 |---|---|---|
 | `meaning-unmentioned` | `mentions v a ≡ false` | the meaning under `v` is the nominal one |
 | `meaning-unselected` | `selects v a ≡ false` | the same, up to the values observed (`blanked`) |
+| `meaning-unlisted` | `v ∉ variations a` | the meaning under `v` is the nominal one |
+
+The last says that the universes not run are not missed: the list is complete (`usesᵍ-unlisted`, `selectsˡ-unlisted`, `observesˡ-unlisted`, and so `mentions-unlisted`). Bins and cutflow rows follow (`binContent-unlisted`, `rowContent-unlisted`).
 
 So:
 
@@ -72,7 +75,7 @@ So:
 - **Bins and rows.** `binContent-unreached` and `rowContent-unselected` (`HEP.Semantics.Meaning.Dependence`).
 - **Cutflows.** They ignore observables, so `cutflow-unselected` says a variation that no cut or scale factor depends on leaves the cutflow nominal. `HEP.Backend.Plan.cutVariations` lists the others.
 
-A new construct gets these from its clauses of `gen-unused` or `payload-unused`. A syntactic fold (printing, the static audit, lowering) never sees an event, so these statements do not apply to it.
+A new construct gets these from its clauses of `gen-unused` or `payload-unused`, and of `usesᵍ-unlisted` or `selectsˡ-unlisted` and `observesˡ-unlisted`. A syntactic fold (printing, the static audit, lowering) never sees an event, so these statements do not apply to it.
 
 The tests are sufficient, not necessary: a `v`-dependent expression whose value happens not to change (`varied v x x`) still counts. A variation the analysis never mentions passes them. Kernels use `reaches` to skip work ([`backends.md`](backends.md)); neither the specification nor the evaluator does.
 

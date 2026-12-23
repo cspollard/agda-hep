@@ -104,6 +104,7 @@ A cutflow row is named when the analysis is written: `tally` takes a name, as `h
 | A counted step records `recordedᶜ`, followed by the analysis transported along its step `stepOf k` | `meaning-applyᶜ`, `recorded-⨾`, `recorded-count`, `recorded-plain` |
 | A plain step, composed as arrows of `Sim`, is the map `𝕄` gives | `𝕄-sim` (`HEP.Semantics.Bridge`) |
 | Under a variation that reaches nothing, the specification is nominal | `meaning-unmentioned`, `binContent-unreached`, `rowContent-unselected` |
+| The same under a variation that `variations` does not list, so no universe is missing | `meaning-unlisted`, `binContent-unlisted`, `rowContent-unlisted` |
 | `meaning` on `via k a` is `meaning a` added up over `𝕄 k`, in order | `transport-exact` |
 | Renaming: `renameᵃ ρ a` means on `r` what `a` means on the row `r` reads | `meaning-rename` |
 | Fills after any step are the fills of `a` over the rows of `𝕄 k` | `via-𝕄` |
@@ -144,7 +145,7 @@ What is worth taking from `agda-reals` now is the method: say what a thing is by
 | **M2b. Steps are the free category** (done) | `Step` is the category's chains, `via` is the action, and an arrow is one generator. `bind` with a renaming appears only when elaborating to the core. `embed` goes | transport along an arrow is naturality, with no induction on analyses |
 | **M2c. Laws once** (done, with the exceptions of §3) | Transport, renaming and `via` from naturality. Fusing and commuting cuts and weights, from `𝕂`. The old theorems become corollaries, or go | no law of steps has more than one proof by induction on syntax |
 | **M3. The definition** (done) | `meaning` is the specification. The bridge shrinks to the general effect `N` | [`Semantics.md`](Semantics.md) and `CLAUDE.md` name one definition; `rt-test` compares kernels with it |
-| **M4. Cheap constructs** (in part) | What differs between generators is said once for each, and everything else is uniform in them (done). `varsᵍ` proved complete; `GStep` becomes `Step`; the folds that are left become `interpret` where they are one (left) | a new step needs only the clauses listed below, and none of them can be wrong unnoticed |
+| **M4. Cheap constructs** (in part) | What differs between generators is said once for each, and everything else is uniform in them (done). `varsᵍ` proved complete (done); `GStep` becomes `Step`; the folds that are left become `interpret` where they are one (left) | a new step needs only the clauses listed below, and none of them can be wrong unnoticed, except `slotsᵍ` (below) |
 
 **M3 as built.**
 
@@ -159,13 +160,13 @@ What is worth taking from `agda-reals` now is the method: say what a thing is by
 - What is proved of it is in `HEP.Semantics.Constructs`: each row is on its path; unused variations change nothing; `kindᵍ` is true; renaming commutes with `gen`; rescaling a slot scales weights once or not at all; the core runs its elaboration over the rows of `gen`.
 - `Eval`, `Cutflow`, the path and fill analyses, the static audit and the rewrites are uniform in the generator. A cut that fails gives no rows, so `Cutflow` starts from the zero rows of `cutSites` and merges the body over the rows of `gen`.
 - The guarantees about variations are proved of `meaning` itself (`HEP.Semantics.Meaning.Nominal`). `ValueAlg` and the theorems through it are gone.
+- `varsᵍ` and `varsˡ` are complete: a variation that is not listed is not used (`usesᵍ-unlisted`, `selectsˡ-unlisted`, `observesˡ-unlisted`, on `uses-unlisted` for expressions). So under a variation that `variations a` does not list, the specification is nominal (`meaning-unlisted`, `binContent-unlisted`, `rowContent-unlisted`): no universe left out of `universes` would have given anything different.
 - What is left of the folds is `AnalysisAlg`, with four fields. `HEP.Semantics.Core` still has inductions of its own where its theorems do not assume distinct keys.
 
 **What is left of M4**, in order:
 
-1. **`varsᵍ` is complete**: a variation that is not in `varsᵍ g` is not used, `usesᵍ v g ≡ false`, and the same for `varsˡ` of a leaf. With `gen-unused`, no variation that could change a result is left out of `universes`. Until then a new generator with a wrong `varsᵍ` would silently skip a variation.
-2. `GStep` (`HEP.DSL.Surface`) still chains functions `Analysis → Analysis`, and should become `Step`.
-3. The folds that are left have not been made `interpret` in a presheaf.
+1. `GStep` (`HEP.DSL.Surface`) still chains functions `Analysis → Analysis`, and should become `Step`.
+2. The folds that are left have not been made `interpret` in a presheaf.
 
 ### Adding a generator
 
@@ -173,7 +174,7 @@ A generator is a constructor of `Gen`. It needs the following, and coverage chec
 
 | Module | Clauses |
 |---|---|
-| `HEP.DSL.Generators` | `pathᵍ`, `usesᵍ`, `varsᵍ`, `slotsᵍ`, `rescaleᵍ`, `kindᵍ`, `plain?`, `headerᵍ`, `renameᵍ`, `renameᵍ-id`, `renameᵍ-∘`, `renameᵍ-path`, `renameᵍ-vars` |
+| `HEP.DSL.Generators` | `pathᵍ`, `usesᵍ`, `varsᵍ`, `usesᵍ-unlisted`, `slotsᵍ`, `rescaleᵍ`, `kindᵍ`, `plain?`, `headerᵍ`, `renameᵍ`, `renameᵍ-id`, `renameᵍ-∘`, `renameᵍ-path`, `renameᵍ-vars` |
 | `HEP.Semantics.Generators` | `gen`: its meaning |
 | `HEP.Core.Elaborate` | `elaborateᵍ` |
 | `HEP.Semantics.Constructs` | `gen-path`, `gen-unused`, `gen-kind`, `gen-rename`, `gen-rescale`, `elaborate-gen` |
@@ -181,14 +182,14 @@ A generator is a constructor of `Gen`. It needs the following, and coverage chec
 | `HEP.Transform.Optimize` | `pruned?`, only if an empty body removes it or it has expressions to simplify |
 
 - A generator that is **plain** (a cut, weight or arrow) also needs a constructor of `Plainly`, and then the clauses `HEP.Semantics.Step` and `HEP.Semantics.Bridge` ask for.
-- **Nothing checks `varsᵍ` against `usesᵍ`**, and it decides which universes run (a proof is next, above). Nor does anything check that `slotsᵍ` reports a scale factor: a slot it omits is not one, as far as the duplicate check knows.
+- `varsᵍ` decides which universes run, and `usesᵍ-unlisted` checks that it lists every variation `usesᵍ` sees; `gen-unused` checks `usesᵍ` against `gen`. **Nothing checks that `slotsᵍ` reports a scale factor**: the meaning ignores slots, so a slot it omits is not one, as far as the duplicate check knows. (`gen-rescale` only checks that `rescaleᵍ` changes no other slot's weight.)
 - If the core cannot express the generator, `HEP.Core.Program`, the lowering and its proofs change too.
 
 ### Adding a leaf
 
 | Module | Clauses |
 |---|---|
-| `HEP.DSL.Generators` | `histNameˡ`, `rowNamesˡ`, `selectsˡ`, `observesˡ`, `varsˡ`, `showˡ`, `renameˡ`, `renameˡ-id`, `renameˡ-∘`, `renameˡ-rows`, `renameˡ-vars` |
+| `HEP.DSL.Generators` | `histNameˡ`, `rowNamesˡ`, `selectsˡ`, `observesˡ`, `varsˡ`, `selectsˡ-unlisted`, `observesˡ-unlisted`, `showˡ`, `renameˡ`, `renameˡ-id`, `renameˡ-∘`, `renameˡ-rows`, `renameˡ-vars` |
 | `HEP.Semantics.Output` | `payloadˡ`: its meaning |
 | `HEP.Core.Elaborate` | `elaborateˡ` |
 | `HEP.Semantics.Constructs` | `payload-hists`, `payload-rows`, `payload-unused`, `payload-blind`, `payload-rename`, `elaborate-leaf` |
@@ -204,7 +205,7 @@ In M2, kernels print the same text as before, byte for byte. Scale-factor slots 
 
 ## 6. What to watch
 
-- **The guarantees about variations** are proved of `meaning` (`HEP.Semantics.Meaning.Nominal`), and rest on `gen-unused`.
+- **The guarantees about variations** are proved of `meaning` (`HEP.Semantics.Meaning.Nominal`), and rest on `gen-unused`; that `universes` misses none rests also on `usesᵍ-unlisted`.
 - **`make rt-test` runs the specification**, computing each event's bag once per universe.
 - **Checks on syntax stay.** `needScratch`, scale-factor slots and which variation reaches what are about programs, not meanings ([`Categories.md`](Categories.md) §5).
 - **Checking cost.** Keep `meaning` opaque, and reason by its equations.

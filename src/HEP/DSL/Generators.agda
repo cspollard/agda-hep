@@ -12,13 +12,17 @@
 --
 -- What the syntax has to know of one generator or leaf is here, one function for
 -- each fact. Everything else about analyses is uniform in them, with a clause for
--- `empty`, `∥`, a leaf and a generator's action. What is proved of these facts is
--- in `HEP.Semantics.Constructs`, and their lowering to the core in
--- `HEP.Core.Elaborate`. `docs/Meaning.md` §5 lists what a new one needs.
+-- `empty`, `∥`, a leaf and a generator's action. That the variations listed are
+-- all that are used is proved here (`usesᵍ-unlisted`, `selectsˡ-unlisted`,
+-- `observesˡ-unlisted`), the listing being syntax too. What is proved of these
+-- facts against the meaning is in `HEP.Semantics.Constructs`, and their lowering
+-- to the core in `HEP.Core.Elaborate`. `docs/Meaning.md` §5 lists what a new one
+-- needs.
 module HEP.DSL.Generators where
 
 open import Data.Bool.Base using (Bool; false; true; if_then_else_)
 open import Data.List.Base using (List; []; _∷_; [_]; foldl) renaming (_++_ to _++ˡ_)
+open import Data.List.Membership.Propositional using (_∉_)
 open import Data.Maybe.Base using (Maybe; just; nothing)
 open import Data.Nat.Base using (ℕ; _≡ᵇ_)
 open import Data.Nat.Show using (show)
@@ -102,6 +106,15 @@ varsᵍ (weighᵍ _ w) = exprVars w
 varsᵍ (arrᵍ f)     = exprsVars (valuesOf f)
 varsᵍ (eachᵍ _ es) = exprsVars es
 varsᵍ (bindᵍ es)   = exprsVars es
+
+-- A variation it does not name, it does not use.
+usesᵍ-unlisted : ∀ v (g : Gen Γ Δ) → v ∉ varsᵍ g → usesᵍ v g ≡ false
+usesᵍ-unlisted v (withinᵍ _)  _ = refl
+usesᵍ-unlisted v (keepᵍ c)      = uses-unlisted v c
+usesᵍ-unlisted v (weighᵍ _ w)   = uses-unlisted v w
+usesᵍ-unlisted v (arrᵍ f)       = usesAll-unlisted v (valuesOf f)
+usesᵍ-unlisted v (eachᵍ _ es)   = usesAll-unlisted v es
+usesᵍ-unlisted v (bindᵍ es)     = usesAll-unlisted v es
 
 -- The scale-factor slots its weight takes.
 slotsᵍ : Gen Γ Δ → List ℕ
@@ -272,6 +285,14 @@ observesˡ v (tallyᵍ _ _)  = false
 varsˡ : Leaf Γ → List ℕ
 varsˡ (histᵍ _ _ e) = exprVars e
 varsˡ (tallyᵍ _ c)  = exprVars c
+
+selectsˡ-unlisted : ∀ v (l : Leaf Γ) → v ∉ varsˡ l → selectsˡ v l ≡ false
+selectsˡ-unlisted v (histᵍ _ _ _) _ = refl
+selectsˡ-unlisted v (tallyᵍ _ c)    = uses-unlisted v c
+
+observesˡ-unlisted : ∀ v (l : Leaf Γ) → v ∉ varsˡ l → observesˡ v l ≡ false
+observesˡ-unlisted v (histᵍ _ _ e)  = uses-unlisted v e
+observesˡ-unlisted v (tallyᵍ _ _) _ = refl
 
 -- Its line, at an indentation.
 showˡ : String → Leaf Γ → String
