@@ -1,7 +1,7 @@
 {-# OPTIONS --without-K --safe #-}
 
--- What an arrow between schemas means (`docs/Categories.md` §9.1): `⟦ f ⟧⇒`, a
--- function on rows for each universe (`HEP.Semantics.Expr`).
+-- What an arrow between schemas means (`docs/Categories.md`, "Arrows"):
+-- `⟦ f ⟧⇒`, a function on rows for each universe (`HEP.Semantics.Expr`).
 --
 --   * `lookup-val`, `lookup-coll`: column by column, what it holds;
 --   * `arrow-fromRen`: the arrow of a renaming reads the row through it;

@@ -1,7 +1,7 @@
 {-# OPTIONS --without-K --safe #-}
 
--- Steps: what is done to an event before it is observed (`docs/Categories.md`
--- §2.2, §2.6). The steps from `Γ` to `Δ` are the chains of generators
+-- Steps: what is done to an event before it is observed (`docs/Categories.md`).
+-- The steps from `Γ` to `Δ` are the chains of generators
 -- (`HEP.DSL.Generators`), the maps of the free category on them, and `via k a`,
 -- the analysis `a` after the step `k`, is their action on analyses
 -- (`HEP.Category.FreePresheaf`). So `⨾` is concatenation, and the laws of
@@ -56,7 +56,7 @@ _⨾_ : Step Γ Δ → Step Δ Θ → Step Γ Θ
 _⨾_ = _◅◅_
 
 -- The cut, the weight and the arrow, to compose with `⨾`: `where`, `weigh` and
--- `arr` of `docs/Categories.md` §3.
+-- `arr` of `docs/Categories.md`.
 whereˢ : Expr Γ bool → Step Γ Γ
 whereˢ c = keepᵍ c ◅ ε
 

@@ -4,6 +4,9 @@
 -- `agda-mlir`'s free cartesian category `Syntax.Free ΣHEP`, compiles through
 -- `Codegen.Functor ΣHEP.emit`, and renders real SSA-named MLIR text via
 -- `Codegen.Emit`!
+--
+-- The output calls `@hep_neg_log_*`, which nothing implements, so it does not
+-- link.
 module HEP.MLIR.LowerStats where
 
 open import Data.List.Base using ([]; _∷_)

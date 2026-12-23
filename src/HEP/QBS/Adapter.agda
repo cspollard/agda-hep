@@ -12,6 +12,9 @@
 -- This module keeps `HEP.Stats.Model` independent of `--lossy-unification`
 -- (used by `qbs`), providing a clean record adapter mapping a probabilistic
 -- kernel into `LikelihoodOps` and `InfoMetrics`.
+--
+-- This is not the `qbs` instance that `docs/Model.md` plans (measures, the
+-- Poisson process and its likelihood). Nothing in the pipeline uses it.
 module HEP.QBS.Adapter where
 
 open import Data.Nat.Base using (ℕ)

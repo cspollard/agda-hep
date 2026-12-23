@@ -9,6 +9,9 @@
 --   * an exact Functor instance in agda-categories,
 --   * zip-like Applicative and Monad instances (no Align/These merging!),
 --   * pullback along dependency maps (`reindex`) for systematic sharing.
+--
+-- Analyses do not use this module: there a variation is the expression `varied`
+-- (`HEP.DSL.Expr`). `HEP.Stats.Model` and its lowerings use it.
 module HEP.Variation where
 
 open import Level using (Level)

@@ -1,6 +1,6 @@
 {-# OPTIONS --without-K --safe #-}
 
--- Folds over a sample and the end of an event (`docs/Categories.md` §2.4, §2.5):
+-- Folds over a sample and the end of an event (`docs/Categories.md`):
 -- commutative folds are functions on bags, and `(y , y²)` with its limits.
 module EventTests where
 

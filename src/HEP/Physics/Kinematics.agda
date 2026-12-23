@@ -2,10 +2,9 @@
 
 -- Lorentz 4-vector kinematics parameterized over an abstract ring/field.
 --
--- Designed to accept two distinct instantiations without changing physics code:
---   * `agda-reals` (`https://github.com/cspollard/agda-reals.git`) for exact
---     constructive real specification & IRC/numerical proofs;
---   * IEEE `f64` (via `agda-MLIR`) for high-performance compiled execution.
+-- One definition for any ring: `ℤ` here, and `agda-reals` in
+-- `HEP.Reals.Kinematics` and `HEP.Reals.Bishop`. There is no `f64` instance.
+-- The analysis pipeline does not use it: the DSL has no four-vector columns.
 --
 -- Core operations (`dotMinkowski`, `mass2`, `pt2`, `addLVec`, `scaleLVec`)
 -- require only ring operations, so they stay total, `--without-K --safe`, and

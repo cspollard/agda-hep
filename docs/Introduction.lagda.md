@@ -1,6 +1,6 @@
 # What an analysis means
 
-Start here. This page explains the mathematics under `agda-hep` by following one small analysis through one event. It assumes that you know what a cut and a histogram are, and nothing about categories.
+Start here. The purpose of `agda-hep` is simulation-based inference: we cannot write down the probability of what a detector records, but we can simulate it, and construct from simulation how to infer parameters from data. [`Model.md`](Model.md) says what that whole pipeline means. Steps, analyses and kernels are its plumbing, and this page explains the mathematics under them by following one small analysis through one event. It assumes that you know what a cut and a histogram are, and nothing about categories.
 
 The idea in one paragraph:
 
@@ -339,7 +339,7 @@ This is worth having when the calibration is expensive and the cut removes most 
 
 Suppose there are ten kinds of step and five kinds of output. If each pair can interact, there are fifty cases to get right, and a new step adds five more. Here a step is described once, by the rows it gives, and an output once, by how it adds, and the naturality above covers every pair.
 
-That is the state of the mathematics. The code is close to that. The evaluators read a step only through its rows, so they need nothing new. A new step still says a few things about its syntax, such as which variations it reads and how to rename it, proves that they agree with its rows, and gives its lowering into the core ([the list](Meaning.md)).
+That is the state of the mathematics. The code is close to that. The evaluators read a step only through its rows, so they need nothing new. A new step still says a few things about its syntax, such as which variations it reads and how to rename it, proves that they agree with its rows, and gives its lowering into the core ([the list](Categories.md#adding-a-generator-or-a-leaf)).
 
 ## 8. From here to a kernel
 
@@ -359,9 +359,9 @@ DSL = terms  ──meaning──▶  bag of records  ──homomorphisms──�
 | The kernel fills what the specification says, for an analysis that compiles | proved, in a model of the MLIR operations: `kernel-bin-spec`, `kernel-cut-spec` |
 | The printed MLIR and the compiled code do the same | tested: `make rt-test` |
 
-**What is the definition.** [`HEP.Semantics.Specification`](../src/HEP/Semantics/Specification.agda): each output is an image of `meaning`. The evaluator [`HEP.Backend.Eval`](../src/HEP/Backend/Eval.agda) is a fast way to compute the same, and is proved to. What is left of the plan is in [`Meaning.md`](Meaning.md).
+**What is the definition.** [`HEP.Semantics.Specification`](../src/HEP/Semantics/Specification.agda): each output is an image of `meaning`. The evaluator [`HEP.Backend.Eval`](../src/HEP/Backend/Eval.agda) is a fast way to compute the same, and is proved to.
 
-**What is missing.** "The good jets" cannot yet be a value that an analysis passes on. Results are not yet typed, so ratios, efficiencies and merged bins are outside the library.
+**What is missing.** "The good jets" can be a value that folds and loops use ([`HEP.DSL.Collection`](../src/HEP/DSL/Collection.agda)), but an arrow cannot yet pass it to an existing analysis. Results are not yet typed, so ratios, efficiencies and merged bins are outside the library.
 
 ## 9. Words
 
@@ -380,6 +380,6 @@ DSL = terms  ──meaning──▶  bag of records  ──homomorphisms──�
 ## 10. Where to read next
 
 - [`Tutorial.lagda.md`](Tutorial.lagda.md): using the DSL, from an analysis to a compiled kernel.
-- [`Categories.md`](Categories.md): the full design, with the laws and where each is proved. It takes a more general view of a step's effect: any monad, where this page fixes a weight and a variation. But its steps give at most one row, and it treats a loop as part of the analysis. Here a loop is a step that gives many rows.
+- [`Model.md`](Model.md): what the whole pipeline means, from parameters to inference.
+- [`Categories.md`](Categories.md): the design, the table of laws, and how to add a construct.
 - [`Semantics.md`](Semantics.md): what each construct of the DSL means, and the laws for rewriting analyses.
-- [`Meaning.md`](Meaning.md): the plan to make this page the definition, and not only a theorem.

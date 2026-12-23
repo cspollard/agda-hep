@@ -10,6 +10,10 @@
 -- Selective sits right where HEP cuts, triggers, and conditional scale factors
 -- live: it permits conditional branching and short-circuiting WITHOUT hiding
 -- continuations inside opaque functions `A → F B`.
+--
+-- The analysis pipeline does not use this module (`HEP` only re-exports it).
+-- `Const M` is the idea behind `HEP.Backend.Static`, which does not
+-- instantiate it.
 module HEP.Category.Selective where
 
 open import Level using (Level)

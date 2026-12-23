@@ -1,6 +1,6 @@
 {-# OPTIONS --without-K --safe #-}
 
--- What a step means, and the laws of `docs/Categories.md` §4 that need the
+-- What a step means, and the laws of `docs/Categories.md` that need the
 -- meaning. Those of syntax (law 1) are in `HEP.DSL.Step`.
 --
 -- A step `k` is a chain of generators, and `𝕄 u` (`HEP.Semantics.Generators`)
@@ -587,8 +587,9 @@ where-whereᶠ : (p q : Expr Γ bool) (a : Analysis Γ)
 where-whereᶠ p q = same-≋ᶠ (whereˢ p ⨾ whereˢ q) (whereˢ (andB p q)) (where-where-same p q)
 
 -- Two weights are their product, in any slot `t`: fills do not see slots. A
--- slot is a grade (`docs/Categories.md` §5), and the merged step has one slot
--- where there were two, so checks on slots see a different analysis.
+-- slot is a grade (`docs/Categories.md`, "What is outside the
+-- category"), and the merged step has one slot where there were two, so checks
+-- on slots see a different analysis.
 weigh-weigh-same : ∀ s s′ t (v w : Expr Γ num)
                  → Same (weighˢ s v ⨾ weighˢ s′ w) (weighˢ t (mul v w))
 weigh-weigh-same s s′ t v w =

@@ -5,9 +5,14 @@
 -- Designed as the integration seam for:
 --   * `qbs` (`https://github.com/cspollard/qbs.git`) — quasi-Borel spaces,
 --     probabilistic/Bayesian semantics, unbiased estimators, entropy & KL;
---   * `agda-MLIR` (`https://github.com/cspollard/agda-mlir.git`) — reverse-mode
---     automatic differentiation of `profileNLL` with respect to signal
---     strength `μ` and nuisance parameters `θ`!
+--   * `agda-MLIR` (`https://github.com/cspollard/agda-mlir.git`) — lowering of
+--     `profileNLL` and a derivative (`HEP.MLIR.LowerStats`, `StatsAD`).
+--
+-- A toy, not connected to analyses: nothing builds a `StatTemplate` from a run.
+-- For what a likelihood means see `docs/Model.md`. In its terms a template is
+-- results at finitely many parameter points, and `linearTemplate` is one choice
+-- of interpolation between them: linear, adding the shifts of separate
+-- parameters. There is no term for finite simulated samples.
 module HEP.Stats.Model where
 
 open import Data.Nat.Base using (ℕ)
@@ -70,7 +75,8 @@ record LikelihoodOps (W : Set) : Set where
 
 open LikelihoodOps public
 
--- Binned profile negative log-likelihood (NLL):
+-- Binned negative log-likelihood (NLL) at given `μ` and `θ` (the name says
+-- "profile", but nothing here minimises over `θ`):
 --   NLL(data; μ, θ) = Σ_b (-log Pois(data_b | exp_b(μ, θ))) + Σ_v (-log N(θ_v | 0, 1))
 profileNLL
   : ∀ {nVars nBins W}

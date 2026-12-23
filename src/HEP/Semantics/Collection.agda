@@ -1,13 +1,13 @@
 {-# OPTIONS --without-K --safe #-}
 
 -- What the collections of `HEP.DSL.Collection` mean, and their laws
--- (`docs/Collections.md` §2). `elems` is the list a value is on a row, in a
+-- (`docs/Collections.md`). `elems` is the list a value is on a row, in a
 -- universe, so a variation in the cut changes which objects there are, and one
 -- in a field their values. Each law holds in every universe.
 --
 --   * `select-id`: keeping every object with its own fields is the collection.
 --   * `select-fuse`: a selection of a selection is one pass (law 6 of
---     `docs/Categories.md` §4, without weights).
+--     `docs/Categories.md`, without weights).
 --   * `foldᶜ-eval`: a fold over a value is the fold over that list.
 --   * `forEachIn-meaning`: looping over a value is looping over that list, with
 --     the same records in the same order (law 7, without weights).

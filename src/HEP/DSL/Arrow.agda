@@ -1,8 +1,8 @@
 {-# OPTIONS --without-K --safe #-}
 
--- Pure arrows between schemas (`docs/Categories.md` §9.1): for each column of
--- `Δ`, how to get it from `Γ`. A scalar column is an expression. A collection
--- is only passed on, whole. An arrow is one generator of the steps
+-- Pure arrows between schemas (`docs/Categories.md`, "Arrows"): for each
+-- column of `Δ`, how to get it from `Γ`. A scalar column is an expression. A
+-- collection is only passed on, whole. An arrow is one generator of the steps
 -- (`HEP.DSL.Generators`); what it means on a row is `⟦_⟧⇒`
 -- (`HEP.Semantics.Expr`).
 --
@@ -12,7 +12,7 @@
 --     columns (`valuesOf`) and a renaming that reads them (`columnsOf`).
 --
 -- Arrows are not composed here: the composite of two need not be an arrow
--- (§9.2).
+-- (`docs/Categories.md`, "Arrows").
 module HEP.DSL.Arrow where
 
 open import Data.List.Base using ([]; _∷_) renaming (_++_ to _++ˡ_)

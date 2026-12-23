@@ -1,6 +1,6 @@
 {-# OPTIONS --without-K --safe #-}
 
--- Steps with effects (`docs/Categories.md` §2.2, §2.3, §2.6).
+-- Steps with effects (`docs/Categories.md`, "Laws").
 --
 --   * `Effect`: a monad `N` with its own equality on results.
 --   * `Steps E`: `P X = N (1 + X)`, its Kleisli composition, observations and

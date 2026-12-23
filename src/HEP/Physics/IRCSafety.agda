@@ -9,6 +9,9 @@
 --
 -- Key theorem: composing an `IRCSafeAlg` with an `IRCSafeObs` yields an
 -- end-to-end `IRCSafeObs` on raw particle lists!
+--
+-- The analysis pipeline does not use it, so nothing can be said about the IRC
+-- safety of an `Expr`. It is used by `HEP.Jet.Adapter`.
 module HEP.Physics.IRCSafety where
 
 open import Data.List.Base using (List)

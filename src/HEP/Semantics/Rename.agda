@@ -1,6 +1,6 @@
 {-# OPTIONS --without-K --safe #-}
 
--- What a renaming means for analyses (`docs/Categories.md` §9.4, item 1). If
+-- What a renaming means for analyses (`docs/Categories.md`, "Arrows"). If
 -- `r` reads `r′` through `ρ` (`HEP.Semantics.Reads`, re-exported here), then on
 -- `r` the renaming of an analysis does what the analysis does on `r′`:
 --

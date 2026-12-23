@@ -7,6 +7,9 @@
 -- directly computes exact partial derivatives `∂ profileNLL / ∂ θ` (or `∂ μ`)
 -- and emits BOTH the value and exact gradient as real SSA-named MLIR via
 -- `agda-mlir`'s `Codegen.Functor.emit` + `Codegen.Emit.render`!
+--
+-- This is not `agda-mlir`'s reverse-mode AD. The likelihood terms here are a
+-- quadratic stand-in, and no test compiles or runs the output.
 module HEP.MLIR.StatsAD where
 
 open import Data.List.Base using ([]; _∷_)

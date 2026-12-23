@@ -1,12 +1,12 @@
 # `agda-hep`
 
-A prototype Agda library (`--without-K --safe`) exploring a **categorical, statically analyzable HEP analysis DSL** designed to lower cleanly to high-performance backends (e.g., vectorized MLIR).
+A prototype Agda library (`--without-K --safe`): a language for HEP analyses with a mathematical meaning and proofs, compiled to native kernels through MLIR.
 
-**The goal is an algebra of analyses**: steps that are combined, composed and transported by operations with laws, from which the compiled code follows. That is only partly built. Fan-out, cuts, folds, the composition of steps, the renaming of columns and moving an analysis along a calibration of scalar columns have laws; defining objects does not exist yet. **Start with [What an analysis means](docs/Introduction.lagda.md)** (or [on the web](https://cspollard.github.io/agda-hep/), with every name linked to its definition), which follows one event through the mathematics and says what the categorical view buys an analyst. The full design is in [`docs/Categories.md`](docs/Categories.md) and the order of work in the [roadmap](docs/roadmap.md).
+**The purpose is simulation-based inference:** constructing, from simulated events, how to infer the parameters of a model from observed ones. A model is a family of measures, an analysis is a kernel, a loop over simulation computes a family of integrals, and those integrals determine the likelihood. [`docs/Model.md`](docs/Model.md) says what the whole pipeline means and what we do next.
 
-> **Current status:** a working prototype. Analyses over a typed column schema are statically audited, given an exact specification and an evaluator proved equal to it, rewritten by proven-equivalent passes, and compiled through `agda-mlir` to native scalar and batched kernels (performance is not yet tuned: the batched ones are mostly slower, see the [audit](Audit.md)). The kernel term is proved, in a model of the MLIR operations, to fill what the specification says; the printed MLIR and the compiled code are differentially tested against it. Systematic variations are expressions (`varied`) that can shift cuts, weights and observables, each filling its own copy of every histogram and cutflow. A schema can hold collections such as jets, passed to kernels as ragged arrays; and folded over (sums, maxima, the leading object, or any fixed tuple of state). See [`docs/Tutorial.lagda.md`](docs/Tutorial.lagda.md) for a walkthrough, [`docs/roadmap.md`](docs/roadmap.md) for what is next, and [`CLAUDE.md`](CLAUDE.md) for working on the repository.
+**The means is an algebra of analyses:** steps that are combined, composed and transported by operations with laws, from which the compiled code follows. [What an analysis means](docs/Introduction.lagda.md) ([on the web](https://cspollard.github.io/agda-hep/)) follows one event through it.
 
-It is inspired by `haskell-atlas` and replaces dynamic hash-map monad transformer stacks (`MaybeT (WriterT SF (Variation (StrictMap T.Text)))`) with a deep-embedded DSL with inspectable branching and **backends modeled as algebras** (catamorphisms out of it).
+**Status.** The loop over events is built: analyses over a typed schema of columns and collections, with systematic variations, scale factors, histograms and cutflows. They have one meaning. The evaluators, and the kernel in a model of the MLIR operations, are proved to agree with it. The printed MLIR and the compiled code are tested against it. The inference side, from histograms to a likelihood, is designed and only partly checked. There is no convenient way yet to run a kernel on your own data, and performance is not tuned.
 
 ## Architecture
 
@@ -33,7 +33,7 @@ Per-module detail lives in the rendered HTML (`make html`); this is only the lay
 | DSL | `HEP/DSL/*` | Column schemas, the typed `Expr`, `Analysis` (the free presheaf of commutative monoids over the generators of `HEP.DSL.Generators`, with the usual names as notation), steps (chains of generators) and pipelines (steps that record on the way, built by `do`-notation), renamings and arrows between schemas, selections of collections as values, surface combinators, algebras, pretty printer. |
 | Backends | `HEP/Backend/*`, `HEP/Transform/*` | `Static` (+ proofs), `Check` (what must hold before compiling), `Plan` (tensor layout), `Eval` and `Cutflow` evaluators, `Optimize` (proved `deadBranchElim`). |
 | Examples | `HEP/Examples/*` | A toy schema of scalar columns and one with jets, each with a demo analysis. |
-| Semantics | `HEP/Semantics*`, `HEP/Transform/Rewrite` | Equivalence of analyses, proven laws, and proof-carrying rewrites (see `docs/Semantics.md`). `HEP/Semantics/Meaning*`: one meaning of an analysis, a natural transformation, with the evaluators proved to be its images (see `docs/Meaning.md`). |
+| Semantics | `HEP/Semantics*`, `HEP/Transform/Rewrite` | Equivalence of analyses, proven laws, and proof-carrying rewrites. `HEP/Semantics/Meaning*`: one meaning of an analysis, a natural transformation, with the evaluators proved to be its images. |
 | Core | `HEP/Core/*` | Reducers, fold algebras, and the core program an analysis elaborates into (proved against the specification). |
 | MLIR lowering | `HEP/MLIR/*`, `runtime/` | `Compile` (checked entry point), lowerings through `agda-mlir` (the analysis one proved against a model), stats AD, the kernels' C header and differential test. |
 | Physics / stats | `HEP/Physics/*`, `HEP/Stats/*`, `HEP/Reals/*`, `HEP/Jet/*` | Kinematics, IRC-safety interface, `profileNLL`; adapters to `agda-reals` and `agda-jet`. |
@@ -69,22 +69,18 @@ To invoke Agda directly:
 agda --library-file=libraries -i src -i test -i exe test/Tests.agda
 ```
 
-## Design Documentation
+## Documentation
 
-- [**What an analysis means: an introduction (Literate Agda)**](docs/Introduction.lagda.md)
-- [Tutorial: From Analysis DSL to Vectorized MLIR (Literate Agda)](docs/Tutorial.lagda.md)
-- [Foundations: Variations, Scale Factors & Selective Functors](docs/foundations.md)
-- [Folds and Dense Histograms](docs/moore-and-histograms.md)
-- [DSL & Backend Algebras](docs/dsl-and-algebras.md)
-- [Categorical design: the full reference](docs/Categories.md)
-- [Semantics & Equational Theory](docs/Semantics.md)
-- [One meaning: the plan](docs/Meaning.md)
-- [Collections as values: the design](docs/Collections.md)
-- [Backends: Static, Eval, Cutflow & MLIR](docs/backends.md)
-- [Tensor lowering: state and follow-ups](docs/TensorPlan.md)
-- [Domain Physics: Kinematics & IRC Safety](docs/physics.md)
-- [Statistical Models, Inference & AD](docs/stats.md)
-- [Original design notes (from `haskell-atlas`)](docs/Design-notes.md)
-- [Roadmap](docs/roadmap.md)
-- [Audit: what works, what does not](Audit.md)
-- [Initial audit (historical)](docs/Audit-initial.md)
+Start with the first three. Details are in the comments of the modules they point to.
+
+| | |
+|---|---|
+| [`Model.md`](docs/Model.md) | the big picture: what simulation-based inference means here, and the plan |
+| [`Introduction.lagda.md`](docs/Introduction.lagda.md) | what an analysis means, following one event (checked by Agda) |
+| [`Tutorial.lagda.md`](docs/Tutorial.lagda.md) | from an analysis to a compiled kernel (checked by Agda) |
+| [`Categories.md`](docs/Categories.md) | the design of the language, and how to add to it |
+| [`Semantics.md`](docs/Semantics.md) | what each construct means, and which laws are proved |
+| [`Collections.md`](docs/Collections.md) | collections as values |
+| [`backends.md`](docs/backends.md) | from an analysis to a kernel: what is proved, what is tested |
+| [`roadmap.md`](docs/roadmap.md) | what is next, and what is open |
+| [`qbs-requests.md`](docs/qbs-requests.md) | what the theory needs from [`qbs`](https://github.com/cspollard/qbs) |

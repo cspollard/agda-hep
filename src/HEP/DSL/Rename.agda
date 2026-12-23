@@ -1,6 +1,6 @@
 {-# OPTIONS --without-K --safe #-}
 
--- Renamings (`docs/Categories.md` §9.3) acting on analyses, by replacing
+-- Renamings (`docs/Categories.md`, "Arrows") acting on analyses, by replacing
 -- references, also inside `fold` and `each`; nothing is copied. So an analysis
 -- written on `Δ` runs on `Γ`. At an arrow only the arrow is renamed
 -- (`renameArr`), and what comes after it is left alone. The renamings and their

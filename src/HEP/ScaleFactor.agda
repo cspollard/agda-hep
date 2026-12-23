@@ -7,7 +7,8 @@
 -- lepton ID SF). Here, the slot set is a static bitmask `SFSlots n`, and
 -- combining two SF records requires a proof that their slots are `Disjoint`.
 --
--- When lowered to MLIR, each active slot becomes a scalar `f64` register.
+-- The analysis pipeline does not use this module. There `withSF` takes a plain
+-- slot number, and nesting a slot is detected by `HEP.Backend.Static`.
 module HEP.ScaleFactor where
 
 open import Data.Bool.Base using (Bool; true; false; _∧_; _∨_; not)
