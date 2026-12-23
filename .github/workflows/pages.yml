@@ -1,0 +1,73 @@
+name: Deploy documentation to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # As in check.yml: setup-agda ships a prebuilt Agda 2.7.0.1 for 22.04 only.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: wenkokke/setup-agda@v2
+        with:
+          agda-version: 2.7.0.1
+          agda-stdlib-version: none
+
+      - name: Fetch stdlib and agda-categories
+        run: |
+          git clone --depth 1 --branch v2.3 https://github.com/agda/agda-stdlib.git "$HOME/agda-stdlib"
+          git clone https://github.com/agda/agda-categories.git "$HOME/agda-categories"
+          git -C "$HOME/agda-categories" checkout 02be9337
+
+      # The interfaces that check.yml saves. Only it saves them.
+      - name: Restore Agda interfaces
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            _build
+            deps/*/_build
+            ~/agda-stdlib/_build
+            ~/agda-categories/_build
+          key: agdai-2.7.0.1-${{ github.sha }}
+          restore-keys: agdai-2.7.0.1-
+
+      # 22.04's own pandoc is too old for the options `make html` uses.
+      - name: Install pandoc
+        run: |
+          curl -fsSL -o /tmp/pandoc.deb https://github.com/jgm/pandoc/releases/download/2.19.2/pandoc-2.19.2-1-amd64.deb
+          sudo dpkg -i /tmp/pandoc.deb
+
+      - name: Write libraries
+        run: make libraries STDLIB="$HOME/agda-stdlib" CATEGORIES="$HOME/agda-categories"
+
+      - name: Render html/
+        run: make html RAMLIMIT=0
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: html
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

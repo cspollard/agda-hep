@@ -10,7 +10,6 @@ endif
 # (set STDLIB and CATEGORIES to local checkouts of agda-stdlib and agda-categories).
 LIBS ?= libraries
 AGDA_FLAGS := --library-file=$(LIBS) -i src -i test -i exe -i docs -i _build
-AGDA_FILES := $(shell find src test exe -name '*.agda')
 TEST_MODULES := $(basename $(notdir $(wildcard test/*Tests.agda)))
 LAGDA_MODULES := $(basename $(basename $(notdir $(wildcard docs/*.lagda.md))))
 
@@ -75,9 +74,19 @@ check: layout everything _build/AllTests.agda
 	$(AGDA) $(AGDA_FLAGS) $(AGDA_RTS) exe/Main.agda
 	$(AGDA) $(AGDA_FLAGS) $(AGDA_RTS) exe/Emit.agda
 
-# Render browsable HTML docs from src/HEP/Everything.agda.
-html: $(AGDA_FILES)
-	$(AGDA) --html --html-dir ./html $(AGDA_FLAGS) $(AGDA_RTS) src/HEP/Everything.agda
+# Render the site: a page for each module of the library and the tests, and the
+# literate files of docs/ as formatted pages with linked code. Agda leaves the
+# prose of a literate file as Markdown, and pandoc does the rest.
+PANDOC ?= pandoc
+html: everything _build/AllTests.agda
+	@command -v $(PANDOC) >/dev/null || { echo "make html needs pandoc (https://pandoc.org)"; exit 1; }
+	$(AGDA) --html --html-highlight=auto --html-dir ./html $(AGDA_FLAGS) $(AGDA_RTS) _build/AllTests.agda
+	@set -e; for m in $(LAGDA_MODULES); do \
+	  echo "$(PANDOC) html/$$m.md"; \
+	  $(PANDOC) -f gfm+tex_math_dollars -t html5 --mathml --wrap=preserve \
+	    --lua-filter scripts/site.lua --template scripts/site.html html/$$m.md -o html/$$m.html; \
+	  rm html/$$m.md; done
+	cp html/Introduction.html html/index.html
 
 htmlserve: html
 	python3 -m http.server 8888 --directory ./html
