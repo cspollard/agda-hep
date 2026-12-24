@@ -9,6 +9,7 @@ open import Data.Fin.Base using (Fin; zero; suc)
 open import Data.List.Base using (List; []; _∷_; length; mapMaybe)
 open import Data.Maybe.Base using (Maybe)
 open import Data.Nat.Base using (ℕ; zero; suc; _+_)
+open import Data.Unit.Base using (tt)
 open import Level using () renaming (suc to lsuc)
 import Relation.Binary.Reasoning.Setoid as SetoidR
 
@@ -97,6 +98,16 @@ module Poisson {ℓ} (𝕄 : Measures ℓ) (ℙ : Processes 𝕄) where
   ∏-pow : ∀ c (xs : List X) → ∏ (λ _ → c) xs ≈ pow c (length xs)
   ∏-pow c []       = N.refl
   ∏-pow c (_ ∷ xs) = N.*-congˡ (∏-pow c xs)
+
+  -- A number of events at the rate `r θ`, and nothing else about them. A
+  -- constraint on a parameter is often one.
+  counted : (r : Θ → W) → Likelihood (λ θ → PPP (constantly (r θ) (ret tt)))
+  counted r = restate (extended (on-point (λ θ → constantly (r θ) (ret tt))))
+    (λ θ xs → poisson (r θ) (length xs))
+    (λ θ xs → N.trans (N.*-congˡ (∏-pow _ xs)) (poisson-cong (rate (r θ)) (length xs)))
+    where
+      rate : ∀ c → mass (constantly c (ret tt)) ≈ c
+      rate c = N.trans (∫-⊙ (λ _ → c) (ret tt) _) (N.trans (∫-ret tt _) (N.*-identityʳ c))
 
   -- A count and a shape: the two halves of the extended likelihood.
   count×shape

@@ -77,6 +77,15 @@ transfer p l = record
   { reference = reference l ; L = L l
   ; is-density = λ θ f → N.trans (p θ f) (is-density l θ f) }
 
+-- Another formula for the same likelihood.
+restate : {k : Θ → M D} (l : Likelihood k) (L′ : Θ → D → W)
+        → (∀ θ d → L l θ d ≈ L′ θ d) → Likelihood k
+restate l L′ p = record
+  { reference = reference l ; L = L′
+  ; is-density = λ θ f → N.trans (is-density l θ f) (N.trans (∫-⊙ (L l θ) (reference l) f)
+      (N.trans (∫-cong (reference l) (λ d → N.*-congʳ (p θ d)))
+               (N.sym (∫-⊙ (L′ θ) (reference l) f)))) }
+
 -- Other parameters.
 reparametrise : (f : Θ′ → Θ) {k : Θ → M D} → Likelihood k → Likelihood (λ θ → k (f θ))
 reparametrise f l = record

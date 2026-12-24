@@ -4,7 +4,7 @@ An Agda DSL for HEP analyses with proofs, compiled through MLIR. **The purpose i
 
 ## State
 
-**Next: stage L1 of `docs/Model.md`**, the inference pipeline end to end; the table there says what is proved and what is open. It comes before new constructs. The theory is in `HEP.Stats`, over the interfaces `HEP.Stats.Measures` and `Processes`, which `qbs` satisfies (`HEP.QBS.Instance`); `HEP.Stats.Model` is an older toy.
+**Stage L1 of `docs/Model.md` is done**: the inference pipeline end to end, with one worked example (`HEP.Examples.Counting`). What comes next is in `docs/roadmap.md`, "After L1". The theory is in `HEP.Stats`, over the interfaces `HEP.Stats.Measures` and `Processes`, which `qbs` satisfies (`HEP.QBS.Instance`); `HEP.Stats.Model` is an older toy.
 
 The loop over events is built:
 

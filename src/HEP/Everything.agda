@@ -45,6 +45,7 @@ import HEP.DSL.Surface
 import HEP.DSL.Types
 import HEP.DSL.Uses
 import HEP.DSL.Variations
+import HEP.Examples.Counting
 import HEP.Examples.Jets
 import HEP.Examples.Toy
 import HEP.Jet.Adapter

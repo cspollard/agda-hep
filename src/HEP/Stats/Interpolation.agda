@@ -15,20 +15,24 @@
 --   * the model is a finite combination of the runs (`finite-rank`);
 --   * otherwise it is ASSUMED. That is the hypothesis `Interpolates`.
 --
+-- For a sum of processes it is enough for each process (`mixture-agrees`).
+--
 -- Nothing is assumed beyond `Measures`. The likelihood is in `HEP.Stats.Fit`.
 module HEP.Stats.Interpolation where
 
 open import Algebra.Bundles using (CommutativeSemiring; Monoid)
 import Algebra.Construct.Pointwise as Pointwise
 open import Algebra.Morphism.Structures using (module MonoidMorphisms)
-open import Data.Fin.Base using (Fin; zero; suc)
+open import Data.Fin.Base using (Fin; zero; suc; combine; remQuot)
+open import Data.Fin.Properties using (remQuot-combine)
 open import Data.List.Base using (List; []; _∷_; foldr)
-open import Data.Nat.Base using (ℕ; zero; suc)
+open import Data.Nat.Base using (ℕ; zero; suc) renaming (_*_ to _*ᴺ_)
 open import Data.Product.Base using (proj₁; proj₂)
 open import Data.Rational.Base using (ℚ; 0ℚ; _+_; _*_; _-_; NonNegative)
 import Data.Rational.Properties as ℚP
 open import Data.Rational.Solver using (module +-*-Solver)
 open import Data.Sum.Base using (_⊎_; inj₁; inj₂)
+open import Data.Unit.Base using (⊤; tt)
 open import Relation.Binary.PropositionalEquality using (_≡_; refl; sym; trans; cong)
 import Relation.Binary.Reasoning.Setoid as SetoidR
 
@@ -85,7 +89,8 @@ module Runs {ℓ} (𝕄 : Measures ℓ) where
   private module N = CommutativeSemiring numbers
 
   private variable
-    X Y Θ : Set
+    X Y Θ Θ′ : Set
+    A : Set ℓ
     m n k : ℕ
 
   ----------------------------------------------------------------------
@@ -275,6 +280,41 @@ module Runs {ℓ} (𝕄 : Measures ℓ) where
   finite-rank-step {c = c} {κ} {ν} step p θ f = N.trans (∫->>= (ν θ) step f)
     (N.trans (p θ (λ x → ∫ (step x) f))
              (Σ-cong (λ s → N.*-congˡ (N.sym (∫->>= (κ s) step f)))))
+
+  -- (a) or (c) for each of several processes, and (b) for their sum. Process `p`
+  -- has its own runs and its own `I p`, in the parameters `g θ`; `c θ p` is its
+  -- strength. All the runs together are one family, process by process.
+  together : (Fin k → Fin m → A) → Fin (k *ᴺ m) → A
+  together {k} {m} κ s = κ (proj₁ (remQuot {k} m s)) (proj₂ (remQuot {k} m s))
+
+  mixture : (Θ → Fin k → W) → (Θ → Θ′) → (Fin k → Interpolation Θ′ m n)
+          → Interpolation Θ (k *ᴺ m) n
+  mixture c g I = record
+    { apply      = λ v θ i → Σᵂ (λ p → c θ p *ᵂ apply (I p) (λ s → v (combine p s)) (g θ) i)
+    ; apply-cong = λ e θ i → Σ-cong (λ p →
+        N.*-congˡ (apply-cong (I p) (λ s → e (combine p s)) (g θ) i)) }
+
+  Mixture : (Θ → Fin k → W) → (Θ → Θ′) → (Fin k → Θ′ → M X) → (Θ → M X) → Set ℓ
+  Mixture c g μ ν = ∀ θ f → ∫ (ν θ) f ≈ Σᵂ (λ p → c θ p *ᵂ ∫ (μ p (g θ)) f)
+
+  -- At each `θ` it is a finite combination, so it too passes through a step.
+  mixture-step : ∀ {c : Θ → Fin k → W} {g : Θ → Θ′} {μ ν} (step : X → M Y)
+               → Mixture c g μ ν
+               → Mixture c g (λ p α → μ p α >>= step) (λ θ → ν θ >>= step)
+  mixture-step {c = c} {g} {μ} {ν} step e θ =
+    finite-rank-step {c = λ (_ : ⊤) → c θ} {κ = λ p → μ p (g θ)} {ν = λ _ → ν θ}
+      step (λ _ → e θ) tt
+
+  mixture-agrees
+    : ∀ {c : Θ → Fin k → W} {g : Θ → Θ′} {I : Fin k → Interpolation Θ′ m n} {κ μ ν}
+    → Mixture c g μ ν → ∀ θ → (∀ p → Agrees (κ p) (I p) (μ p) (g θ))
+    → Agrees (together κ) (mixture c g I) ν θ
+  mixture-agrees {c = c} {g} {I} {κ} e θ a i = N.trans
+    (Σ-cong (λ p → N.*-congˡ (N.trans
+      (apply-cong (I p) (λ s j → N.reflexive
+        (cong (λ q → bin (κ (proj₁ q) (proj₂ q)) j) (remQuot-combine p s))) (g θ) i)
+      (a p i))))
+    (N.sym (e θ (at i)))
 
   -- (c) THE ASSUMPTION, for everything else: `I`, given the true yields at the
   -- points, gives them at every `θ`. It is about nature and `I`, not simulation.

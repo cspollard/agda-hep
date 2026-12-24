@@ -196,6 +196,23 @@ Describes : ∀ u (a : Analysis Γ) h → (∀ r → NonNegative (fillWeight u a
 Describes u a h nn μ v d h′ ν n =
   yields u a h n (corrected u a h nn μ) ≈ᴹ yields v d h′ n ν
 
+-- One way to prove it. If the analysis has no scale factors, and in universe `u`
+-- an event lands where the changed event `c r` lands on data, then simulation
+-- describes nature with that change made to every event.
+describes-changed
+  : ∀ u (a : Analysis Γ) h (nn : ∀ r → NonNegative (fillWeight u a h r))
+  → ∀ v (d : Analysis Δ) h′ n (c : Row Γ → Row Δ)
+  → (∀ r → fillWeight u a h r ≡ 1ℚ) → (∀ r → landing u a h n r ≡ landing v d h′ n (c r))
+  → ∀ μ → Describes u a h nn μ v d h′ (map c μ) n
+describes-changed u a h nn v d h′ n c unweighted lands μ f =
+  N.trans (∫->>= (corrected u a h nn μ) _ f)
+    (N.trans (∫-⊙ _ μ _)
+      (N.trans (∫-cong μ (λ r → N.trans
+          (N.*-congʳ (N.trans (⌜⌝-cong {{nn r}} (unweighted r)) ⌜1⌝))
+          (N.trans (N.*-identityˡ _)
+                   (N.reflexive (cong (λ m → ∫ (maybe-ret m) f) (lands r))))))
+        (N.sym (N.trans (∫->>= (map c μ) _ f) (∫-map c μ _)))))
+
 -- Then simulation is unbiased for the yields in the likelihood of the data.
 estimates-data
   : ∀ (a : Analysis Γ) h → fillsOnceAt h a ≡ true

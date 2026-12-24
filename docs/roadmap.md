@@ -11,21 +11,27 @@ The loop over simulated events, from a typed schema to a kernel.
 | The language: analyses, steps, pipelines, arrows between schemas, systematic variations, collections with folds and loops, selections as values | `HEP.DSL.*`; [tutorial](Tutorial.lagda.md) |
 | One meaning, a specification made of its images, and laws | `HEP.Semantics.*`; [`Semantics.md`](Semantics.md) |
 | Results: histograms with the variance of event totals, covariances between bins, cutflows | `HEP.Semantics.{PerEvent,Counters}` |
-| From simulation to a likelihood, over an interface to measures: unbiased estimates for every analysis, likelihoods in general, Poisson, binned and shape-only data, interpolation between runs | `HEP.Stats.*`; [`Model.md`](Model.md) |
+| From simulation to a likelihood, over an interface to measures: unbiased estimates for every analysis, likelihoods in general, Poisson, binned and shape-only data, interpolation between runs, and one worked example | `HEP.Stats.*`, `HEP.Examples.Counting`; [`Model.md`](Model.md) |
 | Checked compilation to kernels, proved in a model of MLIR and tested against the specification | `HEP.MLIR.*`; [`backends.md`](backends.md) |
 
-## Next: L1, the pipeline end to end
+## L1, the pipeline end to end
 
-From a model to a likelihood, on one worked example, with every approximation named ([`Model.md`](Model.md), "Plan"). A [sketch of that example](../sketch/Counting.agda) is proved, and L1a to L1d are in `HEP.Stats`, over an interface that [`qbs`](qbs-requests.md) satisfies (`HEP.QBS.Instance`). What is left is to rebuild the sketch on `HEP.Stats.Fit`, so that the example uses the library's theorem and has several bins. Nothing else starts before it is right.
+Done: from a model to a likelihood, on one worked example with several bins, with every approximation named ([`Model.md`](Model.md), "Plan"). The example is [`HEP.Examples.Counting`](../src/HEP/Examples/Counting.agda), built from the theorems of `HEP.Stats` over an interface that [`qbs`](qbs-requests.md) satisfies (`HEP.QBS.Instance`).
 
 ## After L1
 
-The order is to be decided when L1 is done. Each new construct is a pure map, a step or an observation, and comes with its meaning and laws.
+The order is still to be decided. Each new construct is a pure map, a step or an observation, and comes with its meaning and laws.
 
 **Inference**
 
-- **Points of parameter space.** A run takes a finite set of points, each shifting any number of parameters. Today it shifts one at a time.
+- **Points of parameter space.** A run takes a finite set of points, each shifting any number of parameters. Today it shifts one at a time. Parameters and scale factors have names; today they are bare numbers, so two that pick the same one are silently one. An up/down pair is two points of one parameter, and the likelihood uses the same names.
 - **Typed results.** Counts, rates and signed estimates as different types, with typed keys and homomorphisms between them, such as merging bins (variances merge if `fillsOnceAt` passes, and otherwise need covariances). Results at points, with errors that are shared (one sample) or independent (different samples). A likelihood template comes from a run with no hand-written glue.
+- **HistFactory-like likelihoods**, the usual binned model: channels × samples × modifiers, with constraint terms. There already: Poisson bins, sums of samples with strengths, any interpolation, products of independent measurements, a Poisson constraint. Missing:
+  - several channels that share parameters, and modifiers as values that combine: free and constrained normalisations, correlated shapes, a free or constrained factor for each bin;
+  - the standard interpolations (piecewise linear and exponential, and the smooth ones), each as an `Interpolation`, with the hypothesis it stands for;
+  - Gaussian constraints. Their auxiliary data are real numbers, and `Measures` has only discrete spaces, so this needs more from the interface (`qbs` has the reals);
+  - the per-bin term for finite simulation, which is the item below;
+  - reading or writing a `pyhf` workspace, to compare values with an independent implementation.
 - **Correlated entries.** One input row is one event. Samples whose rows belong together, such as NLO counter-events, need a column that groups them, or must be refused.
 - **Data and simulation.** A run on data must leave out scale factors and variations. Nothing enforces that yet.
 - **Learned ratios and summaries.** Losses and features as reducers, then derivatives. `collect`, which returns features of each event, needs an output buffer whose size depends on the data.
@@ -34,6 +40,8 @@ The order is to be decided when L1 is done. Each new construct is a pure map, a 
 
 **Language**
 
+- **Notation.** Infix operators for `Expr` (today `andB`, `ge`, `mul`), and collections by name in arrows, where `there here` is still written. Notation only: no meaning, proof or kernel changes.
+- **Column types** beyond `num` and `bool`, when an example needs them: integers first (charges, counts, flags), then categories (flavour, data-taking period). Each needs a meaning, an input buffer, a lowering and its proofs.
 - **Collections, stage 2** ([`Collections.md`](Collections.md)): selections in arrows, then several objects in scope, for pairs and overlap removal.
 - **Numbers.** `Expr` has no subtraction, division or square root, so no invariant masses. Histograms are one-dimensional and uniform.
 - A target for coverage: the eight queries of the [ADL benchmark](https://arxiv.org/abs/2104.12615).
