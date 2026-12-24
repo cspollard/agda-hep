@@ -35,6 +35,7 @@ import HEP.DSL.Equality
 import HEP.DSL.Expr
 import HEP.DSL.Fold
 import HEP.DSL.Generators
+import HEP.DSL.Notation
 import HEP.DSL.PathFold
 import HEP.DSL.Rename
 import HEP.DSL.Renaming

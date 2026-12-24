@@ -17,6 +17,7 @@ open import Relation.Binary.PropositionalEquality using (_≡_; refl)
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
+open import HEP.DSL.Notation using (_*_; _≥_; ¬_)
 open import HEP.DSL.Collection
 open import HEP.DSL.Fold as F using ()
 open import HEP.DSL.Step using (via; Pipeline; recordᶜ; idᶜ; applyᶜ)
@@ -45,10 +46,10 @@ GoodFields = ("pt" , num) ∷ ("btag" , bool) ∷ ("sf" , num) ∷ []
 -- `pt` calibrated, 25% higher in variation 1. The cut is on the calibrated one.
 -- (Its schema has to be written: `inner fs Γ` does not determine `Γ`.)
 pt′ : Expr (inner JetFields Jets) num
-pt′ = varied 1 (col here) (mul (col here) (lit (dec 125 2)))
+pt′ = varied 1 (# "pt") (# "pt" * lit (dec 125 2))
 
 goodJets : Coll Jets GoodFields
-goodJets = select "jets" (ge pt′ (litN 40))
+goodJets = select "jets" (pt′ ≥ litN 40)
              (  "pt"   ≔ pt′
               ⨾ "btag" ≔ # "btag"
               ⨾ "sf"   ≔ ite (# "btag") (lit (dec 5 1)) (litN 2)
@@ -91,7 +92,7 @@ _ = refl
 goodAnalysis : Analysis Jets
 goodAnalysis =
     hist1D "met" metAxis (# "met")
-  ∥ channel "two" (when (ge nGood (litN 2)) (hist1D "ht" htAxis htGood))
+  ∥ channel "two" (when (nGood ≥ litN 2) (hist1D "ht" htAxis htGood))
   ∥ channel "jet" (forEachIn goodJets
       (hist1D "pt" htAxis (# "pt") ∥ withSF 4 (# "sf") (hist1D "wpt" htAxis (# "pt"))))
   ∥ channel "b" (forEachIn goodB (hist1D "pt" htAxis (# "pt")))
@@ -137,8 +138,8 @@ none-good : Event Jets
 none-good = jetEvent 1 50 ((35 , false) ∷ []) true
 
 zeroed : Expr Jets num
-zeroed = foldᶜ (from "jets") (  "k" ≔ ite (ge pt′ (litN 40)) pt′ (litN 0)
-                        ⨾ "v" ≔ ite (ge pt′ (litN 40)) pt′ (litN 0) ⨾ done)
+zeroed = foldᶜ (from "jets") (  "k" ≔ ite (pt′ ≥ litN 40) pt′ (litN 0)
+                        ⨾ "v" ≔ ite (pt′ ≥ litN 40) pt′ (litN 0) ⨾ done)
                 (F.leading (negD 1 0))
 
 _ : evalExpr nothing (row none-good) leadGood ≡ toℚ (negD 1 0)
@@ -178,13 +179,13 @@ _ = refl
 -- A joint weight that counts the jets that failed: over the source.
 withFailed : Analysis Jets
 withFailed = via (weighAll 3 (from "jets")
-                           (ite (ge pt′ (litN 40)) (ite (# "btag") (lit (dec 5 1)) (litN 2)) (litN 3)))
+                           (ite (pt′ ≥ litN 40) (ite (# "btag") (lit (dec 5 1)) (litN 2)) (litN 3)))
                  (hist1D "met" metAxis (# "met"))
 _ : nominal withFailed ≡ (q 50 , q 3) ∷ []
 _ = refl
 
 -- Over the good jets the same factor leaves the failing one's 3 out: 0.5 · 2.
-_ : nominal (via (weighAll 3 goodJets (ite (ge (# "pt") (litN 40)) (# "sf") (litN 3)))
+_ : nominal (via (weighAll 3 goodJets (ite (# "pt" ≥ litN 40) (# "sf") (litN 3)))
                  (hist1D "met" metAxis (# "met")))
     ≡ (q 50 , q 1) ∷ []
 _ = refl
@@ -205,7 +206,7 @@ _ = refl
 -- It is also strict: the same slot for two disjoint selections of the jets, one
 -- after the other, is refused, though no jet is weighed twice.
 goodL : Coll Jets GoodFields
-goodL = refine goodJets (notB (# "btag")) (allFields GoodFields {Jets})
+goodL = refine goodJets (¬ # "btag") (allFields GoodFields {Jets})
 goodBsf : Coll Jets GoodFields
 goodBsf = refine goodJets (# "btag") (allFields GoodFields {Jets})
 

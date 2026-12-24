@@ -10,6 +10,7 @@ open import Data.Product.Base using (_×_; _,_)
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
+open import HEP.DSL.Notation
 -- Qualified, like `Control.Foldl`: `F.sum`, `F.zipWith` and so on.
 open import HEP.DSL.Fold as F
   using (Fold; mkFold; over; sumOver; countOf; maxOver; anyOf; allOf; leadingOf)
@@ -35,26 +36,26 @@ countAxis = axis 8 0 8
 -- Variation 1 scales every jet's `pt` up by 25%, which moves sums, the cut on
 -- them, and the number of jets above `met`.
 ht nJets nTags hardHt : Expr Jets num
-ht     = sumOver "jets" (varied 1 (# "pt") (mul (# "pt") (lit (dec 125 2))))
+ht     = sumOver "jets" (varied 1 (# "pt") (# "pt" * lit (dec 125 2)))
 nJets  = countOf "jets"
 nTags  = sumOver "jets" (ite (# "btag") (litN 1) (litN 0))
 hardHt = sumOver "jets"
-           (ite (ge (varied 1 (# "pt") (mul (# "pt") (lit (dec 125 2)))) (# "met"))
+           (ite (varied 1 (# "pt") (# "pt" * lit (dec 125 2)) ≥ # "met")
                 (# "pt") (litN 0))
 
 private
   -- `pt` of one jet, shifted by variation 1.
   ptUp : Expr (inner JetFields Jets) num
-  ptUp = varied 1 (# "pt") (mul (# "pt") (lit (dec 125 2)))
+  ptUp = varied 1 (# "pt") (# "pt" * lit (dec 125 2))
 
 -- Folds that are not sums. `secondLargest` is written out: the state is the
 -- two largest values seen, and the result is one of them.
 secondLargest : Fold (("x" , num) ∷ []) num
 secondLargest =
   mkFold ("first" ≔ litN 0 ⨾ "second" ≔ litN 0 ⨾ done)
-         (  "first"  ≔ ite (ge (# "x") (# "first")) (# "x") (# "first")
-          ⨾ "second" ≔ ite (ge (# "x") (# "first")) (# "first")
-                         (ite (ge (# "x") (# "second")) (# "x") (# "second"))
+         (  "first"  ≔ ite (# "x" ≥ # "first") (# "x") (# "first")
+          ⨾ "second" ≔ ite (# "x" ≥ # "first") (# "first")
+                         (ite (# "x" ≥ # "second") (# "x") (# "second"))
           ⨾ done)
          (# "second")
 
@@ -76,22 +77,22 @@ taggedHt = over "jets" ("pt" ≔ # "pt" ⨾ "tag" ≔ # "btag" ⨾ done) taggedS
 -- How far the leading jet is above the second.
 gap =
   over "jets" ("x" ≔ ptUp ⨾ done)
-    (F.zipWith (add (# "a") (mul (# "b") (lit (negD 1 0))))
+    (F.zipWith (# "a" + # "b" * lit (negD 1 0))
                (F.maximum (natD 0)) secondLargest)
 -- A constant: a fold with no state.
 three = over "jets" done (F.pure (litN 3))
 
 anyTag allHard : Expr Jets bool
 anyTag  = anyOf "jets" (# "btag")
-allHard = allOf "jets" (ge ptUp (litN 35))
+allHard = allOf "jets" (ptUp ≥ litN 35)
 
 jetAnalysis : Analysis Jets
 jetAnalysis =
     channel "sel"
-      (when (andB (# "pass_trig") (ge ht (litN 100)))
+      (when (# "pass_trig" ∧ ht ≥ litN 100)
         (hist1D "ht" htAxis ht
          ∥ hist1D "njets" countAxis nJets
-         ∥ withSF 0 (add (litN 1) nTags) (hist1D "hard" htAxis hardHt)))
+         ∥ withSF 0 (litN 1 + nTags) (hist1D "hard" htAxis hardHt)))
   ∥ channel "all" (hist1D "met" metAxis (# "met"))
   ∥ channel "obj"
       ( when anyTag
@@ -107,17 +108,17 @@ jetAnalysis =
   -- inside it counts jets.
   ∥ channel "jet"
       (when (# "pass_trig")
-        (withSF 1 (add (litN 1) nTags)
+        (withSF 1 (litN 1 + nTags)
           (forEach "jets"
-            ( hist1D "pt" htAxis (varied 1 (# "pt") (mul (# "pt") (lit (dec 125 2))))
-            ∥ when (ge (varied 1 (# "pt") (mul (# "pt") (lit (dec 125 2)))) (# "met"))
+            ( hist1D "pt" htAxis (varied 1 (# "pt") (# "pt" * lit (dec 125 2)))
+            ∥ when (varied 1 (# "pt") (# "pt" * lit (dec 125 2)) ≥ # "met")
                 (withSF 2 (ite (# "btag") (litN 2) (litN 1))
                   (hist1D "hard" htAxis (# "pt")))))))
   -- Event values inside the loop: `ht` is computed once per event, moves with
   -- the variation, and each jet is compared with it.
   ∥ channel "rel"
       (forEachWith "jets" ("ht" ≔ ht ⨾ "tagged" ≔ anyTag ⨾ done)
-        ( when (andB (# "tagged") (ge (# "pt") (mul (lit (dec 3 1)) (# "ht"))))
+        ( when (# "tagged" ∧ # "pt" ≥ lit (dec 3 1) * # "ht")
             (hist1D "big" htAxis (# "pt"))
         ∥ hist1D "ht" htAxis (# "ht")))
 

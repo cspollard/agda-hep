@@ -24,6 +24,7 @@ open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.DSL.Rename
 open import HEP.DSL.Arrow
+open import HEP.DSL.Notation using (_*_; _+_; _≥_; _∧_)
 open import HEP.DSL.Fold using (sumOver)
 open import HEP.Backend.Eval
 open import HEP.Backend.Cutflow
@@ -53,12 +54,10 @@ private
   small : Analysis Small
   small =
     channel "sel"
-      (when (andB (# "trig") (ge (# "pt") (litN 20)))
+      (when (# "trig" ∧ # "pt" ≥ litN 20)
         ( hist1D "ht" htAxis (sumOver "jets" (ite (# "trig") (# "pt") (litN 0)))
         ∥ forEachWith "jets" ("ht" ≔ sumOver "jets" (# "pt") ⨾ done)
-            (when (andB (# "trig")
-                        (ge (add (# "pt") (# "pt"))
-                            (varied 1 (# "ht") (mul (# "ht") (litN 2)))))
+            (when (# "trig" ∧ # "pt" + # "pt" ≥ varied 1 (# "ht") (# "ht" * litN 2))
               (hist1D "lead" htAxis (# "pt")))))
 
   ρ : Ren Large Small
@@ -191,8 +190,8 @@ private
   -- an analysis along such an arrow (`TransportTests`).
   calibrate : Large ⇒ Small
   calibrate =
-       varied 1 (# "pt") (mul (# "pt") (litN 2))
-    ∷ᵉ there here
+       varied 1 (# "pt") (# "pt" * litN 2)
+    ∷ᵉ #* "AntiKt4"
     ∷ᶜ # "HLT"
     ∷ᵉ []
 
@@ -209,7 +208,7 @@ private
   One = "z" ∶ num ∷ []
 
   both : Ren One Two
-  both = here ∷ here ∷ []
+  both = byNameWith (("x" , "z") ∷ ("y" , "z") ∷ [])
 
   hx hy : Analysis Two
   hx = hist1D "h" htAxis (# "x")

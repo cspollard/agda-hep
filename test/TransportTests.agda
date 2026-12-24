@@ -21,6 +21,7 @@ open import Relation.Nullary.Negation.Core using (¬_)
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.DSL.Arrow
+open import HEP.DSL.Notation using (_*_; _+_; _≥_)
 open import HEP.DSL.Step
 open import HEP.DSL.Fold using (sumOver)
 open import HEP.Backend.Eval
@@ -45,11 +46,11 @@ private
   -- columns are the input's.
   calib : Toy ⇒ Toy
   calib =
-       varied 1 (mul (# "pt") (litN 2)) (mul (# "pt") (litN 3))
+       varied 1 (# "pt" * litN 2) (# "pt" * litN 3)
     ∷ᵉ # "njets" ∷ᵉ # "pass_trig" ∷ᵉ # "is_barrel" ∷ᵉ []
 
   high : Analysis Toy
-  high = when (ge (# "pt") (litN 50)) (hist1D "pt" ptAxis (# "pt"))
+  high = when (# "pt" ≥ litN 50) (hist1D "pt" ptAxis (# "pt"))
 
   calibrated : Analysis Toy
   calibrated = along calib high
@@ -86,19 +87,19 @@ private
   Rel    = "rel" ∶ num ∷ "ht" ∶ num ∷ "jets" ∶* JetFields ∷ []
 
   addHt : Jets ⇒ WithHt
-  addHt = sumOver "jets" (# "pt") ∷ᵉ there here ∷ᶜ []
+  addHt = sumOver "jets" (# "pt") ∷ᵉ #* "jets" ∷ᶜ []
 
   -- The `pt` of the jets with at least half of `ht`.
   addRel : WithHt ⇒ Rel
   addRel =
-       sumOver "jets" (ite (ge (add (# "pt") (# "pt")) (# "ht")) (# "pt") (litN 0))
-    ∷ᵉ # "ht" ∷ᵉ there here ∷ᶜ []
+       sumOver "jets" (ite (# "pt" + # "pt" ≥ # "ht") (# "pt") (litN 0))
+    ∷ᵉ # "ht" ∷ᵉ #* "jets" ∷ᶜ []
 
   -- The cut and the body of the loop read the bound values.
   relative : Analysis Rel
   relative =
-      when (ge (# "rel") (litN 1)) (hist1D "rel" htAxis (# "rel"))
-    ∥ forEach "jets" (when (ge (add (# "pt") (# "pt")) (# "ht"))
+      when (# "rel" ≥ litN 1) (hist1D "rel" htAxis (# "rel"))
+    ∥ forEach "jets" (when (# "pt" + # "pt" ≥ # "ht")
                            (hist1D "lead" htAxis (# "ht")))
 
   steps : Step Jets Rel
@@ -128,14 +129,14 @@ private
 
 private
   double : Step Toy Toy
-  double = letˢ "pt" (mul (# "pt") (litN 2)) ⨾ arrˢ forget
+  double = letˢ "pt" (# "pt" * litN 2) ⨾ arrˢ forget
     where
       -- Back to `Toy`, keeping the new `pt`, which hides the old one.
       forget : ("pt" ∶ num ∷ Toy) ⇒ Toy
       forget = # "pt" ∷ᵉ # "njets" ∷ᵉ # "pass_trig" ∷ᵉ # "is_barrel" ∷ᵉ []
 
   above : Step Toy Toy
-  above = whereˢ (ge (# "pt") (litN 50))
+  above = whereˢ (# "pt" ≥ litN 50)
 
   one : Event Toy
   one = toyEvent 1 30 2 true true
@@ -159,8 +160,8 @@ _ = λ p → one-none (↭-length (at p (mkCtx (row one) "" (q 1) nothing)))
 ------------------------------------------------------------------------
 
 private
-  _ : evalStream (via (letˢ "pt2" (add (# "pt") (# "pt")))
-                      (hist1D "x" ptAxis (add (# "pt2") (# "pt"))))
+  _ : evalStream (via (letˢ "pt2" (# "pt" + # "pt"))
+                      (hist1D "x" ptAxis (# "pt2" + # "pt")))
                  (one ∷ [])
       ≡ mkFill "x" nothing ptAxis (q 90) (q 1) ∷ []
   _ = refl

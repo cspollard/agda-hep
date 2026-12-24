@@ -139,7 +139,7 @@ addHt =
      varied 2 (add (# "met") (litN 25)) (mul (# "met") (litN 2))
   ∷ᵉ sumOver "jets" (varied 1 (# "pt") (mul (# "pt") (lit (dec 125 2))))
   ∷ᵉ ge (sumOver "jets" (# "pt")) (add (# "met") (litN 100))
-  ∷ᵉ there here ∷ᶜ # "pass_trig" ∷ᵉ []
+  ∷ᵉ #* "jets" ∷ᶜ # "pass_trig" ∷ᵉ []
 
 addRel : WithHt ⇒ Relative
 addRel =
@@ -147,7 +147,7 @@ addRel =
        (ite (orB (andB (# "hard") (ge (mul (# "pt") (litN 4)) (# "ht")))
                  (ge (# "pt") (# "met")))
             (# "pt") (litN 0))
-  ∷ᵉ # "met" ∷ᵉ # "ht" ∷ᵉ # "hard" ∷ᵉ there (there (there here))
+  ∷ᵉ # "met" ∷ᵉ # "ht" ∷ᵉ # "hard" ∷ᵉ #* "jets"
   ∷ᶜ # "pass_trig" ∷ᵉ []
 
 -- The bound values are read by a cut, a weight, histograms, the body of a loop

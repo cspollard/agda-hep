@@ -28,7 +28,7 @@ open import HEP.DSL.Expr using (showExpr)
 open import HEP.DSL.Arrow using (_⇒_)
 open import HEP.DSL.Expr public
   using (Expr; Exprs; col; lit; litB; add; mul; ge; eqN; andB; orB; notB; ite;
-         varied; fold; done; _≔_⨾_; litN; #_)
+         varied; fold; done; _≔_⨾_; litN; #_; #*_)
 
 module FreeAnalyses = Free Gens Leaf
 open FreeAnalyses using (leaf; act)

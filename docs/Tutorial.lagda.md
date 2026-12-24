@@ -18,7 +18,8 @@ open import Data.Sum.Base using (_⊎_)
 open import Relation.Binary.PropositionalEquality using (_≡_; refl)
 
 open import HEP.DSL.Types
-open import HEP.DSL.Analysis using (Expr; Analysis; #_; lit; litN; andB; ge; mul; varied)
+open import HEP.DSL.Analysis using (Expr; Analysis; #_; lit; litN; varied)
+open import HEP.DSL.Notation using (_∧_; _≥_; _*_)
 open import HEP.DSL.Surface
   using (buildAnalysis; inChannel; require; applyCondSF; fillHist; _>>_)
 open import HEP.Backend.Static
@@ -59,18 +60,18 @@ The selection is that of `demoAnalysis` in [`HEP.Examples.Toy`](../src/HEP/Examp
 
 ```agda
 ptScaled : Expr Cols num
-ptScaled = varied 1 (# "pt") (mul (# "pt") (lit (dec 125 2)))
+ptScaled = varied 1 (# "pt") (# "pt" * lit (dec 125 2))
 
 demo : Analysis Cols
 demo = buildAnalysis do
   inChannel "signal"
-  require (andB (# "pass_trig") (ge ptScaled (litN 25)))
+  require (# "pass_trig" ∧ ptScaled ≥ litN 25)
   applyCondSF (# "is_barrel") 0 (litN 2) (litN 3)
   fillHist "pt" ptAxis ptScaled
   fillHist "njets" nJetsAxis (# "njets")
 ```
 
-`# "pt"` looks the column up at type-checking time, so a misspelled name or a wrong type does not typecheck. The `do` block ([`HEP.DSL.Surface`](../src/HEP/DSL/Surface.agda)) builds a `Pipeline`, and `buildAnalysis` turns it into an `Analysis`: first-order data that every backend can inspect.
+`# "pt"` looks the column up at type-checking time, so a misspelled name or a wrong type does not typecheck. The operators are in [`HEP.DSL.Notation`](../src/HEP/DSL/Notation.agda): `*`, `+`, the comparisons `≥ ≤ > < ==`, `¬`, `∧` and `∨`, from tightest to loosest. They have the standard library's names, so import the ones you use. The `do` block ([`HEP.DSL.Surface`](../src/HEP/DSL/Surface.agda)) builds a `Pipeline`, and `buildAnalysis` turns it into an `Analysis`: first-order data that every backend can inspect.
 
 `applyCondSF` is one weight that chooses, so what follows it runs once. `demoAnalysis` uses `condSF`, which runs the body once in each arm. The two mean the same (`HEP.Semantics.Step.meaning-condSF`).
 

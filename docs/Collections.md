@@ -9,7 +9,7 @@ Code: [`DSL/Collection`](../src/HEP/DSL/Collection.agda). Laws: [`Semantics/Coll
 A `Coll Γ gs` is one input collection, one cut and a tuple of computed fields `gs`. It is a pure map: it has no weights and records nothing. In a universe it is the list `elems`, so a variation in the cut changes which objects there are, and one in a field changes their values.
 
 ```agda
-goodJets = select "jets" (ge pt′ (litN 40))          -- pt′: the calibrated pt, with its shift
+goodJets = select "jets" (pt′ ≥ litN 40)             -- pt′: the calibrated pt, with its shift
              ("pt" ≔ pt′ ⨾ "sf" ≔ ite (# "btag") (lit (dec 5 1)) (litN 2) ⨾ done)
 
 nGood    = countIn goodJets

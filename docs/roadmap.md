@@ -8,7 +8,7 @@ The loop over simulated events, from a typed schema to a kernel.
 
 | | Where |
 |---|---|
-| The language: analyses, steps, pipelines, arrows between schemas, systematic variations, collections with folds and loops, selections as values | `HEP.DSL.*`; [tutorial](Tutorial.lagda.md) |
+| The language: analyses, steps, pipelines, arrows between schemas, systematic variations, collections with folds and loops, selections as values, infix operators, columns and collections by name | `HEP.DSL.*`; [tutorial](Tutorial.lagda.md) |
 | One meaning, a specification made of its images, and laws | `HEP.Semantics.*`; [`Semantics.md`](Semantics.md) |
 | Results: histograms with the variance of event totals, covariances between bins, cutflows | `HEP.Semantics.{PerEvent,Counters}` |
 | From simulation to a likelihood, over an interface to measures: unbiased estimates for every analysis, likelihoods in general, Poisson, binned and shape-only data, interpolation between runs, and one worked example | `HEP.Stats.*`, `HEP.Examples.Counting`; [`Model.md`](Model.md) |
@@ -40,7 +40,6 @@ The order is still to be decided. Each new construct is a pure map, a step or an
 
 **Language**
 
-- **Notation.** Infix operators for `Expr` (today `andB`, `ge`, `mul`), and collections by name in arrows, where `there here` is still written. Notation only: no meaning, proof or kernel changes.
 - **Column types** beyond `num` and `bool`, when an example needs them: integers first (charges, counts, flags), then categories (flavour, data-taking period). Each needs a meaning, an input buffer, a lowering and its proofs.
 - **Collections, stage 2** ([`Collections.md`](Collections.md)): selections in arrows, then several objects in scope, for pairs and overlap removal.
 - **Numbers.** `Expr` has no subtraction, division or square root, so no invariant masses. Histograms are one-dimensional and uniform.

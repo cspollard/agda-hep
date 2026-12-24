@@ -10,6 +10,7 @@ open import Data.Nat.Base using (ℕ)
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
+open import HEP.DSL.Notation
 
 Toy : Schema
 Toy = "pt" ∶ num ∷ "njets" ∶ num ∷ "pass_trig" ∶ bool ∷ "is_barrel" ∶ bool ∷ []
@@ -28,16 +29,16 @@ nJetsH    = hist1D "njets" nJetsAxis (# "njets")
 basicKinH = ptH ∥ nJetsH
 
 trigAndPt : ℕ → Expr Toy bool
-trigAndPt minPt = andB (# "pass_trig") (ge (# "pt") (litN minPt))
+trigAndPt minPt = # "pass_trig" ∧ # "pt" ≥ litN minPt
 
 -- `pt` with a systematic: variation 1 scales it up by 25%, which also lets
 -- more events pass the cut.
 ptScaled : Expr Toy num
-ptScaled = varied 1 (# "pt") (mul (# "pt") (lit (dec 125 2)))
+ptScaled = varied 1 (# "pt") (# "pt" * lit (dec 125 2))
 
 demoAnalysis : Analysis Toy
 demoAnalysis =
-  channelWithCut "signal" (andB (# "pass_trig") (ge ptScaled (litN 25)))
+  channelWithCut "signal" (# "pass_trig" ∧ ptScaled ≥ litN 25)
     (condSF (# "is_barrel") 0 (litN 2) (litN 3)
       (hist1D "pt" ptAxis ptScaled ∥ nJetsH))
 

@@ -11,7 +11,7 @@ open import Data.List.Base using ([]; _∷_) renaming (_++_ to _++ˡ_)
 open import Data.Maybe.Base using (is-just)
 open import Data.Nat.Base using (ℕ)
 open import Data.Nat.Show using (show)
-open import Data.Product.Base using (_,_)
+open import Data.Product.Base using (_,_; proj₁; proj₂)
 open import Data.String.Base using (String; _++_)
 
 open import HEP.DSL.Types
@@ -61,10 +61,16 @@ litN n = lit (natD n)
 
 -- Column access by name: `# "pt"`. A missing column or a type mismatch is a
 -- type error. The schema must be known from the context.
-infix 10 #_
+infix 10 #_ #*_
 
 #_ : ∀ {Γ τ} (name : String) {_ : T (is-just (findRef name (val τ) Γ))} → Expr Γ τ
 #_ {Γ} {τ} name {p} = col (fromIsJust (findRef name (val τ) Γ) p)
+
+-- A collection by name, as `_∶*_` declares it: `#* "jets"`, for the arrows
+-- (`_∷ᶜ_`) and `eachᵍ`. A name that is not a collection is a type error.
+#*_ : ∀ {Γ} (name : String) {p : T (is-just (findColl name Γ))}
+    → Ref Γ (objs (proj₁ (fromIsJust (findColl name Γ) p)))
+#*_ {Γ} name {p} = proj₂ (fromIsJust (findColl name Γ) p)
 
 -- Algebra over typed expressions: a carrier `F τ` for every value type.
 -- The parts of a `fold` live in other schemas, so an algebra is indexed by

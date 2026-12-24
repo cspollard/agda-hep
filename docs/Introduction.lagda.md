@@ -43,6 +43,7 @@ open import HEP.DSL.Types
 open import HEP.DSL.Analysis hiding (tally)
 open import HEP.DSL.Arrow
 open import HEP.DSL.Generators
+open import HEP.DSL.Notation using (_≥_; _*_)
 open import HEP.DSL.Step using (Step; via; _⨾_; whereˢ; arrˢ)
 open import HEP.Semantics.Expr using (⟦_⟧⇒)
 open import HEP.Examples.Jets using (Jets; JetFields; jet; jetEvent; htAxis; metAxis)
@@ -83,11 +84,11 @@ A **step** from a schema `Γ` to a schema `Δ` says what is done to an event bef
 | `withinᵍ s` | the row, now in the channel `s` |
 | `eachᵍ r es` | one row for each object of the collection `r`, with values `es` computed once |
 
-Steps are chained with `◅`, and `ε` ends the chain. They are in [`HEP.DSL.Generators`](../src/HEP/DSL/Generators.agda). This one enters a channel, asks for the trigger, and then looks at each jet:
+Steps are chained with `◅`, and `ε` ends the chain. They are in [`HEP.DSL.Generators`](../src/HEP/DSL/Generators.agda). This one enters a channel, asks for the trigger, and then looks at each jet. `# "pass_trig"` is a scalar column by name, and `#* "jets"` a collection:
 
 ```agda
 eachJet : Step Jets (inner JetFields Jets)
-eachJet = withinᵍ "sr" ◅ keepᵍ (# "pass_trig") ◅ eachᵍ (there here) done ◅ ε
+eachJet = withinᵍ "sr" ◅ keepᵍ (# "pass_trig") ◅ eachᵍ (#* "jets") done ◅ ε
 ```
 
 All have the same form: they take a row to a *list of rows, each with a channel path and a weight*. `𝕄` gives this function for any chain. The last argument is a systematic variation, and `nothing` is the nominal one. On our event it gives two rows, one for each jet:
@@ -176,7 +177,7 @@ There is one proof, for all steps at once. For a calibration it says that an ana
 
 ```agda
 calibrate : Jets ⇒ Jets
-calibrate = varied 1 (# "met") (mul (# "met") (litN 2)) ∷ᵉ there here ∷ᶜ # "pass_trig" ∷ᵉ []
+calibrate = varied 1 (# "met") (# "met" * litN 2) ∷ᵉ #* "jets" ∷ᶜ # "pass_trig" ∷ᵉ []
 
 metHist : Analysis Jets
 metHist = hist1D "met" metAxis (# "met")
@@ -302,7 +303,7 @@ The same mathematics says when a rearrangement is *wrong*. In variation 1, `cali
 
 ```agda
 met≥60 : Expr Jets bool
-met≥60 = ge (# "met") (litN 60)
+met≥60 = # "met" ≥ litN 60
 
 _ : length (Functor.₁ (𝕄 (just 1)) (arrˢ calibrate ⨾ whereˢ met≥60) (row event)) ≡ 1
 _ = refl
@@ -315,7 +316,7 @@ The law `arr-where` says exactly what is needed to swap them: a cut on the raw e
 
 ```agda
 raw≥60 : Expr Jets bool
-raw≥60 = ge (varied 1 (# "met") (mul (# "met") (litN 2))) (litN 60)
+raw≥60 = varied 1 (# "met") (# "met" * litN 2) ≥ litN 60
 
 swap : (a : Analysis Jets)
      → via (arrˢ calibrate ⨾ whereˢ met≥60) a ≋ via (whereˢ raw≥60 ⨾ arrˢ calibrate) a

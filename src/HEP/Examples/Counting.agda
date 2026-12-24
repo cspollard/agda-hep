@@ -57,7 +57,8 @@ open import Data.Unit.Base using (⊤; tt)
 open import Relation.Binary.PropositionalEquality using (_≡_; refl; sym; trans; cong; cong₂; subst)
 
 open import HEP.Category.Fold using (sumw)
-open import HEP.DSL.Analysis using (Analysis; Expr; #_; andB; ge; litN; guard; hist1D)
+open import HEP.DSL.Analysis using (Analysis; Expr; #_; litN; guard; hist1D)
+open import HEP.DSL.Notation using (_∧_; _≥_)
 open import HEP.DSL.Types
 open import HEP.DSL.Variations using (Universe)
 open import HEP.Backend.FillsOnce using (fillsOnceAt)
@@ -112,7 +113,7 @@ shiftAt up      = 1ℚ
 
 -- `ptScaled` is `pt`, and `1.25 · pt` in variation 1.
 passes : Expr Toy bool
-passes = andB (# "pass_trig") (ge ptScaled (litN 25))
+passes = # "pass_trig" ∧ ptScaled ≥ litN 25
 
 h : String
 h = "pt"
