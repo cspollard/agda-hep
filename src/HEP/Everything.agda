@@ -105,7 +105,9 @@ import HEP.Semantics.Weighted
 import HEP.Semantics.Yields
 import HEP.Stats.Estimate
 import HEP.Stats.Finite
+import HEP.Stats.Fit
 import HEP.Stats.Histogram
+import HEP.Stats.Interpolation
 import HEP.Stats.Likelihood
 import HEP.Stats.Measures
 import HEP.Stats.Model

@@ -27,7 +27,7 @@ open import HEP.QBS.Instance.Cuts lem₁
 import HEP.QBS.Instance.Expect as Expectations
 
 open Lebesgue (lemOf lem₁) using (A)
-open OmegaSemiring A using (_≤_; ≤-refl; ≤-trans; ≤-reflexive; +-identityˡ)
+open OmegaSemiring A using (_≤_; ≤-refl; ≤-trans; ≤-reflexive; ≤-+ʳ; +-identityˡ; +-comm)
 open Bounded A using (Bnd; finite)
 open SubSemiring finite using (Is-+; Is-*; Is-0; Is-resp)
 open SFinite (lemOf lem₁) using (∫ᴹ-cong)
@@ -57,6 +57,9 @@ private
     let n , b = Is-+ bg bh
     in n , ≤-trans (∫-mono μ le) (≤-trans (≤-reflexive (∫-+ μ g h)) b)
 
+  fin-summandʳ : ∀ {a b} → Bnd (a + b) → Bnd b
+  fin-summandʳ {a} {b} (n , h) = n , ≤-trans ≤-+ʳ (≤-trans (≤-reflexive (+-comm b a)) h)
+
   fin-sum : ∀ (μ : M X) (f g : X → ℚ) → Bnd (∫ μ (λ x → cut (f x))) → Bnd (∫ μ (λ x → cut (g x)))
           → Bnd (∫ μ (λ x → cut (f x ℚ.+ g x)))
   fin-sum μ f g = fin-below μ _ _ _ (λ x → cut-+ (f x) (g x))
@@ -68,7 +71,7 @@ private
     ≤-trans (≤-reflexive (cut-cong (Data.Rational.Properties.neg-distrib-+ (f x) (g x)))) (cut-+ (ℚ.- f x) (ℚ.- g x)))
     where import Data.Rational.Properties
 
-open Expectations.Laws commutativeSemiring Bnd Is-resp Is-0 Is-+ Is-* cancel-bnd
+open Expectations.Laws commutativeSemiring Bnd Is-resp Is-0 Is-+ Is-* cancel-bnd fin-summandʳ
   M ∫ ret _>>=_ ∫-cong ∫-ret ∫->>= ∫-+ ∫-* ∫-zero
   cut cut-cong cut-fin cut-* cut-nonpos cut-sum fin-sum fin-sum⁻
 
@@ -100,6 +103,7 @@ measures = record
   ; Expect-unique = Expect-unique
   ; Expect-+      = Expect-+
   ; Expect-*      = Expect-*
+  ; Expect-minus  = Expect-minus
   ; Expect-∫      = Expect-∫
   ; Expect-≈ᴹ     = Expect-≈ᴹ
   ; Expect-map    = Expect-map

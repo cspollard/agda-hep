@@ -339,37 +339,9 @@ module Sum (N : Monoid 0ℓ 0ℓ) where
   sum φ []       = ε
   sum φ (e ∷ es) = φ e ∙ sum φ es
 
--- A function `I` on results may be applied to each event or to the result, for
--- every sample and every integrand, exactly when it is a homomorphism. This is
--- the general form of §6: interpolating, merging bins and projecting onto one
--- histogram are all such functions, or are not.
-module Commutes (N P : Monoid 0ℓ 0ℓ) where
-  private
-    module N = Monoid N
-    module P = Monoid P
-  open Sum
-
-  record Hom (I : N.Carrier → P.Carrier) : Set where
-    field
-      I-cong : ∀ {a b} → a N.≈ b → I a P.≈ I b
-      I-ε    : I N.ε P.≈ P.ε
-      I-∙    : ∀ a b → I (a N.∙ b) P.≈ I a P.∙ I b
-
-  Passes : (N.Carrier → P.Carrier) → Set₁
-  Passes I = ∀ {E : Set} (φ : E → N.Carrier) es → I (sum N φ es) P.≈ sum P (λ e → I (φ e)) es
-
-  hom⇒passes : ∀ {I} → Hom I → Passes I
-  hom⇒passes h φ []       = Hom.I-ε h
-  hom⇒passes h φ (e ∷ es) =
-    P.trans (Hom.I-∙ h (φ e) (sum N φ es)) (P.∙-congˡ (hom⇒passes h φ es))
-
-  passes⇒hom : ∀ {I} → (∀ {a b} → a N.≈ b → I a P.≈ I b) → Passes I → Hom I
-  passes⇒hom {I} c p = record
-    { I-cong = c
-    ; I-ε    = p (λ a → a) []
-    ; I-∙    = λ a b → P.trans (c (N.∙-congˡ (N.sym (N.identityʳ b))))
-                 (P.trans (p (λ x → x) (a ∷ b ∷ [])) (P.∙-congˡ (P.identityʳ (I b))))
-    }
+-- A function on results may be applied to each event or to the result, for every
+-- sample and every integrand, exactly when it is a homomorphism. This is the
+-- general form of §6: `HEP.Stats.Interpolation` (`Sums`).
 
 -- Functions of the parameters are results too, added point by point, and so are
 -- families of integrals: one pass computes every member.

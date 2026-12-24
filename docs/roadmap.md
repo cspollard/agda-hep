@@ -11,12 +11,12 @@ The loop over simulated events, from a typed schema to a kernel.
 | The language: analyses, steps, pipelines, arrows between schemas, systematic variations, collections with folds and loops, selections as values | `HEP.DSL.*`; [tutorial](Tutorial.lagda.md) |
 | One meaning, a specification made of its images, and laws | `HEP.Semantics.*`; [`Semantics.md`](Semantics.md) |
 | Results: histograms with the variance of event totals, covariances between bins, cutflows | `HEP.Semantics.{PerEvent,Counters}` |
-| From simulation to a likelihood, over an interface to measures: unbiased estimates for every analysis, likelihoods in general, Poisson, binned and shape-only data | `HEP.Stats.*`; [`Model.md`](Model.md) |
+| From simulation to a likelihood, over an interface to measures: unbiased estimates for every analysis, likelihoods in general, Poisson, binned and shape-only data, interpolation between runs | `HEP.Stats.*`; [`Model.md`](Model.md) |
 | Checked compilation to kernels, proved in a model of MLIR and tested against the specification | `HEP.MLIR.*`; [`backends.md`](backends.md) |
 
 ## Next: L1, the pipeline end to end
 
-From a model to a likelihood, on one worked example, with every approximation named ([`Model.md`](Model.md), "Plan"). A [sketch of that example](../sketch/Counting.agda) is proved, and L1a to L1c are in `HEP.Stats`, over an interface that [`qbs`](qbs-requests.md) satisfies (`HEP.QBS.Instance`). **L1d** is open: results at points, and interpolation. The sketch can also be rebuilt on `HEP.Stats.Histogram`. Nothing else starts before it is right.
+From a model to a likelihood, on one worked example, with every approximation named ([`Model.md`](Model.md), "Plan"). A [sketch of that example](../sketch/Counting.agda) is proved, and L1a to L1d are in `HEP.Stats`, over an interface that [`qbs`](qbs-requests.md) satisfies (`HEP.QBS.Instance`). What is left is to rebuild the sketch on `HEP.Stats.Fit`, so that the example uses the library's theorem and has several bins. Nothing else starts before it is right.
 
 ## After L1
 

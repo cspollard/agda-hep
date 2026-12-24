@@ -6,7 +6,7 @@ How sure each claim is:
 
 - **[proved]** in the library;
 - **[checked]** proved in [`ModelTests`](../test/ModelTests.agda), for finite measures with rational weights;
-- **[qbs]** proved in `qbs`, or in our [prototype](qbs/PoissonProcess.agda) on it, for s-finite measures;
+- **[qbs]** proved in `qbs`, for s-finite measures;
 - **[argued]** a standard fact or a short argument, not formalised here.
 
 ## 1. The pipeline
@@ -106,8 +106,10 @@ A poor choice of `Y` makes the likelihood less informative, not wrong. An error 
 
 **Variations approximate a function of `θ`.** A run cannot store such a function in general. It does one of two things:
 
-- **Exact, by finitely many integrals**, if `f_θ(x) = Σₛ cₛ(θ) gₛ(x)` **[checked]** (`finite-rank`). A signal strength is such a case, and so are amplitudes polynomial in couplings.
-- **Approximate, by points.** Compute `ν` at a finite set of points, and extend it with an interpolation `I`. **Any `I` may be used.** It may be applied to each event or to the result, interchangeably, *exactly when it is a homomorphism of results* **[checked]** (`Commutes`). Linear interpolation is one. Exponential interpolation is not, so merging two bins before or after it gives different answers. The language should make the order explicit.
+- **Exact, by finitely many integrals**, if `f_θ(x) = Σₛ cₛ(θ) gₛ(x)` **[proved]** (`finite-rank`) for `cₛ ≥ 0`, and **[checked]** for either sign. A signal strength is such a case, and so are amplitudes polynomial in couplings.
+- **Approximate, by points.** Compute `ν` at a finite set of points, and extend it with an interpolation `I`. **Any `I` may be used**: the result is the likelihood of the fitted model (`fit`), and that of nature wherever `I` gives the true yields (`exact`). At the points that is so if `I` returns what it is given there; between them it is the named assumption `Interpolates` **[proved]** ([`HEP.Stats.Interpolation`](../src/HEP/Stats/Interpolation.agda), [`HEP.Stats.Fit`](../src/HEP/Stats/Fit.agda)).
+
+  `I` may be applied to each event or to the result, interchangeably, *exactly when it is a homomorphism of results* **[proved]** (`Sums`). For a rule used in each bin, this is also exactly when it may be applied before or after merging bins (`additive⇒merges`, `merges⇒additive`). Linear interpolation passes, and exponential interpolation does not **[checked]** (`power`). The language should make the order explicit.
 
 A point may shift several parameters. At a point that is run, nothing is assumed about how shifts combine. Between points, `I` assumes it. Today a run shifts one parameter at a time.
 
@@ -118,7 +120,7 @@ A point may shift several parameters. At a point that is run, nothing is assumed
 | The model or detector is wrong | `μ_θ` | parameters with constraints; scale factors |
 | Finite simulation | `ν̂` in place of `ν` | its variance; a likelihood term for the sample itself |
 | Normalising by the sum of generated weights | `ν̂` becomes a ratio of sums | a normalisation known beforehand |
-| Points and interpolation | `I` | more points |
+| Points and interpolation | `I`, by the hypothesis `Interpolates` | more points |
 | A learned ratio is not the minimum | `g_θ` | the loss, calibration on simulation |
 | Asymptotic formulas | the answer | the size of the data |
 
@@ -146,7 +148,7 @@ Rows hold rational data, so every analysis is measurable with nothing to prove *
 | L1a. Interface | measures, integrals, kernels, densities; a finite instance | proved: `HEP.Stats.{Measures,Finite}`; `qbs` is an instance, with its Poisson processes, assuming excluded middle: `HEP.QBS.Instance` |
 | L1b. Folds | one run of *any* analysis estimates its integrals, without bias | proved: `HEP.Semantics.Meaning.Integrand`, `HEP.Stats.Estimate` |
 | L1c. Likelihood | in general; for Poisson data, unbinned and binned; for a shape alone | proved: `HEP.Stats.{Likelihood,Poisson}`, and `HEP.Stats.Histogram` for histograms of the DSL |
-| L1d. Inference | results at points, any interpolation, the homomorphism criterion | open; the last is **[checked]** |
+| L1d. Inference | results at points, any interpolation, the homomorphism criterion | proved: `HEP.Stats.{Interpolation,Fit}`, for histograms of the DSL |
 | L1e. One example | a counting experiment with a background and one systematic, from model to likelihood, simulated through the DSL | proved, over the same interface: [`sketch/Counting.agda`](../sketch/Counting.agda) |
 
 - *Done when:* the example's likelihood is proved to be the density of its data, given exact `ν`, and its `ν̂` is proved unbiased. Every approximation it uses is a named hypothesis or a named function.

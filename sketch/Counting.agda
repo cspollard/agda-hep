@@ -2,8 +2,8 @@
 
 -- A SKETCH: stage L1e of `docs/Model.md`. One counting experiment, from a model
 -- to a likelihood, to test whether the big picture fits together. What it takes
--- from measures and Poisson processes is an interface, and `Processes` has no
--- instance. It is not part of the build. To check it:
+-- from measures and Poisson processes is an interface, which `qbs` satisfies
+-- (`HEP.QBS.Instance`). It is not part of the build. To check it:
 --
 --   agda -i src -i test -i sketch sketch/Counting.agda
 --
@@ -37,9 +37,10 @@
 --   5. inference: points, interpolation, an answer (L1d)
 --   6. every approximation, by name
 --
--- Parts 0, 3 and 4 are mostly in the library by now: `HEP.Stats` (measures, a
--- finite instance, `unbiased`, likelihoods and Poisson data) and
--- `HEP.Semantics.Meaning.Integrand`.
+-- Parts 0 and 3 to 5 are mostly in the library by now: `HEP.Stats` (measures, a
+-- finite instance, `unbiased`, likelihoods and Poisson data, interpolation in
+-- `HEP.Stats.Fit`) and `HEP.Semantics.Meaning.Integrand`. Part 5 here is still
+-- its own, with one bin.
 --
 -- One simplification: the parameters are a plain set here. A prior on real
 -- parameters needs `qbs`, and a likelihood that is measurable in `θ`.

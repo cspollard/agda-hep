@@ -14,6 +14,7 @@ open import Data.List.Base using (List; []; _∷_; length)
 open import Data.Nat.Base using (ℕ; zero; suc)
 open import Data.Product.Base using (_×_; _,_)
 open import Data.Unit.Base using (⊤; tt)
+open import Relation.Binary.PropositionalEquality.Core using (_≡_; refl)
 import Relation.Binary.Reasoning.Setoid as SetoidR
 
 open Measures 𝕄
@@ -199,44 +200,49 @@ counting (suc n) = ret zero ⊕ map suc (counting n)
 bin : ∀ {n} → M (Fin n) → Fin n → W
 bin μ i = ∫ μ (at i)
 
-private
-  Σ-cong : ∀ {n} {f g : Fin n → W} → (∀ i → f i ≈ g i) → Σᵂ f ≈ Σᵂ g
-  Σ-cong {zero}  p = N.refl
-  Σ-cong {suc n} p = N.+-cong (p zero) (Σ-cong (λ i → p (suc i)))
+at-sym : ∀ {n} (i j : Fin n) → at i j ≡ at j i
+at-sym zero    zero    = refl
+at-sym zero    (suc _) = refl
+at-sym (suc _) zero    = refl
+at-sym (suc i) (suc j) = at-sym i j
 
-  Σ-0 : ∀ n → Σᵂ {n} (λ _ → 0ᵂ) ≈ 0ᵂ
-  Σ-0 zero    = N.refl
-  Σ-0 (suc n) = N.trans (N.+-identityˡ _) (Σ-0 n)
+Σ-cong : ∀ {n} {f g : Fin n → W} → (∀ i → f i ≈ g i) → Σᵂ f ≈ Σᵂ g
+Σ-cong {zero}  p = N.refl
+Σ-cong {suc n} p = N.+-cong (p zero) (Σ-cong (λ i → p (suc i)))
 
-  ∫-Σ : ∀ {n} (μ : M X) (f : Fin n → X → W)
-      → ∫ μ (λ x → Σᵂ (λ i → f i x)) ≈ Σᵂ (λ i → ∫ μ (f i))
-  ∫-Σ {n = zero}  μ f = ∫-0 μ
-  ∫-Σ {n = suc n} μ f = N.trans (∫-+ μ _ _) (N.+-congˡ (∫-Σ μ (λ i → f (suc i))))
+Σ-0 : ∀ n → Σᵂ {n} (λ _ → 0ᵂ) ≈ 0ᵂ
+Σ-0 zero    = N.refl
+Σ-0 (suc n) = N.trans (N.+-identityˡ _) (Σ-0 n)
 
-  ∫-counting : ∀ n f → ∫ (counting n) f ≈ Σᵂ f
-  ∫-counting zero    f = ∫-none f
-  ∫-counting (suc n) f = N.trans (∫-⊕ _ _ f) (N.+-cong (∫-ret zero f)
-    (N.trans (∫-map suc (counting n) f) (∫-counting n (λ i → f (suc i)))))
+∫-Σ : ∀ {n} (μ : M X) (f : Fin n → X → W)
+    → ∫ μ (λ x → Σᵂ (λ i → f i x)) ≈ Σᵂ (λ i → ∫ μ (f i))
+∫-Σ {n = zero}  μ f = ∫-0 μ
+∫-Σ {n = suc n} μ f = N.trans (∫-+ μ _ _) (N.+-congˡ (∫-Σ μ (λ i → f (suc i))))
 
-  -- A function on the bins is the sum of its values times the indicators.
-  split : ∀ {n} (f : Fin n → W) j → f j ≈ Σᵂ (λ i → at i j *ᵂ f i)
-  split {suc n} f zero = N.sym (N.trans
-    (N.+-cong (N.*-identityˡ _) (N.trans (Σ-cong {g = λ _ → 0ᵂ} (λ i → N.zeroˡ (f (suc i)))) (Σ-0 n)))
-    (N.+-identityʳ _))
-  split {suc n} f (suc j) = N.sym (N.trans
-    (N.+-cong (N.zeroˡ _) (N.sym (split (λ i → f (suc i)) j)))
-    (N.+-identityˡ _))
+∫-counting : ∀ n f → ∫ (counting n) f ≈ Σᵂ f
+∫-counting zero    f = ∫-none f
+∫-counting (suc n) f = N.trans (∫-⊕ _ _ f) (N.+-cong (∫-ret zero f)
+  (N.trans (∫-map suc (counting n) f) (∫-counting n (λ i → f (suc i)))))
 
-  ∫-bins : ∀ {n} (μ : M (Fin n)) f → ∫ μ f ≈ Σᵂ (λ i → bin μ i *ᵂ f i)
-  ∫-bins μ f = begin
-    ∫ μ f
-      ≈⟨ ∫-cong μ (split f) ⟩
-    ∫ μ (λ j → Σᵂ (λ i → at i j *ᵂ f i))
-      ≈⟨ ∫-Σ μ (λ i j → at i j *ᵂ f i) ⟩
-    Σᵂ (λ i → ∫ μ (λ j → at i j *ᵂ f i))
-      ≈⟨ Σ-cong (λ i → N.trans (∫-cong μ (λ j → N.*-comm _ _))
-           (N.trans (∫-* μ (f i) (at i)) (N.*-comm _ _))) ⟩
-    Σᵂ (λ i → bin μ i *ᵂ f i) ∎
+-- A function on the bins is the sum of its values times the indicators.
+sum-at : ∀ {n} (f : Fin n → W) j → f j ≈ Σᵂ (λ i → at i j *ᵂ f i)
+sum-at {suc n} f zero = N.sym (N.trans
+  (N.+-cong (N.*-identityˡ _) (N.trans (Σ-cong {g = λ _ → 0ᵂ} (λ i → N.zeroˡ (f (suc i)))) (Σ-0 n)))
+  (N.+-identityʳ _))
+sum-at {suc n} f (suc j) = N.sym (N.trans
+  (N.+-cong (N.zeroˡ _) (N.sym (sum-at (λ i → f (suc i)) j)))
+  (N.+-identityˡ _))
+
+∫-bins : ∀ {n} (μ : M (Fin n)) f → ∫ μ f ≈ Σᵂ (λ i → bin μ i *ᵂ f i)
+∫-bins μ f = begin
+  ∫ μ f
+    ≈⟨ ∫-cong μ (sum-at f) ⟩
+  ∫ μ (λ j → Σᵂ (λ i → at i j *ᵂ f i))
+    ≈⟨ ∫-Σ μ (λ i j → at i j *ᵂ f i) ⟩
+  Σᵂ (λ i → ∫ μ (λ j → at i j *ᵂ f i))
+    ≈⟨ Σ-cong (λ i → N.trans (∫-cong μ (λ j → N.*-comm _ _))
+         (N.trans (∫-* μ (f i) (at i)) (N.*-comm _ _))) ⟩
+  Σᵂ (λ i → bin μ i *ᵂ f i) ∎
 
 binned : ∀ {n} (k : Θ → M (Fin n)) → Likelihood k
 binned {n = n} k = record

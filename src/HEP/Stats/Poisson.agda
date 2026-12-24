@@ -131,14 +131,14 @@ module Poisson {ℓ} (𝕄 : Measures ℓ) (ℙ : Processes 𝕄) where
   count i []       = 0
   count i (j ∷ js) = same i j + count i js
 
+  ∏ᵂ-cong : ∀ {n} {f g : Fin n → W} → (∀ i → f i ≈ g i) → ∏ᵂ f ≈ ∏ᵂ g
+  ∏ᵂ-cong {zero}  p = N.refl
+  ∏ᵂ-cong {suc n} p = N.*-cong (p zero) (∏ᵂ-cong (λ i → p (suc i)))
+
   private
     pow-+ : ∀ v a b → pow v (a + b) ≈ pow v a *ᵂ pow v b
     pow-+ v zero    b = N.sym (N.*-identityˡ _)
     pow-+ v (suc a) b = N.trans (N.*-congˡ (pow-+ v a b)) (N.sym (N.*-assoc _ _ _))
-
-    ∏ᵂ-cong : ∀ {n} {f g : Fin n → W} → (∀ i → f i ≈ g i) → ∏ᵂ f ≈ ∏ᵂ g
-    ∏ᵂ-cong {zero}  p = N.refl
-    ∏ᵂ-cong {suc n} p = N.*-cong (p zero) (∏ᵂ-cong (λ i → p (suc i)))
 
     ∏ᵂ-1 : ∀ n → ∏ᵂ {n} (λ _ → 1ᵂ) ≈ 1ᵂ
     ∏ᵂ-1 zero    = N.refl

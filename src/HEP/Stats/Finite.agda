@@ -8,7 +8,7 @@ module HEP.Stats.Finite where
 open import Algebra.Bundles using (CommutativeRing)
 open import Data.List.Base using (List; []; _∷_; _++_)
 open import Data.Product.Base using (_,_)
-open import Data.Rational.Base using (ℚ; 0ℚ; 1ℚ; _+_; _*_)
+open import Data.Rational.Base using (ℚ; 0ℚ; 1ℚ; _+_; _*_; -_)
 import Data.Rational.Properties as ℚP
 open import Data.Rational.Solver using (module +-*-Solver)
 open import Data.Unit.Base using (⊤; tt)
@@ -17,7 +17,7 @@ open import Relation.Binary.PropositionalEquality using (_≡_; refl; sym; trans
 
 open import HEP.Category.Bag using (M; ret; scale; _>>=_)
 open import HEP.Stats.Measures using (Measures)
-open +-*-Solver using (solve; _:=_; _:+_; _:*_; con)
+open +-*-Solver using (solve; _:=_; _:+_; _:*_; :-_; con)
 
 private variable
   X Y : Set
@@ -121,6 +121,11 @@ finite = record
   ; Expect-unique = λ h k → trans (sym h) k
   ; Expect-+      = λ {_} {μ} {f} {g} h k → trans (∫-+ μ f g) (cong₂ _+_ h k)
   ; Expect-*      = λ {_} {μ} {f} q h → trans (∫-* μ q f) (cong (q *_) h)
+  ; Expect-minus  = λ {_} {μ} {f} {g} {u} {w} p q →
+      trans (∫-+ μ f (λ x → - g x))
+        (trans (cong₂ _+_ p (trans (∫-cong μ (λ x → solve 1 (λ a → :- a := (:- con 1ℚ) :* a) refl (g x)))
+                              (trans (∫-* μ (- 1ℚ) g) (cong (- 1ℚ *_) q))))
+               (solve 2 (λ u w → (u :+ w) :+ (:- con 1ℚ) :* u := w) refl u w))
   ; Expect-∫      = λ μ f _ _ → refl
   ; Expect-≈ᴹ     = λ {_} {_} {_} {f} μ≈ν h → trans (sym (μ≈ν f)) h
   ; Expect-map    = λ μ h f p → trans (∫-map h μ f) p

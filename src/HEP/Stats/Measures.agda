@@ -11,7 +11,7 @@ open import Data.List.Base using (List; []; _∷_)
 open import Data.Maybe.Base using (Maybe; just; nothing)
 open import Data.Nat.Base using (ℕ; zero; suc)
 open import Data.Product.Base using (_×_; _,_; proj₁; proj₂)
-open import Data.Rational.Base using (ℚ; 0ℚ; 1ℚ; _+_; _*_; NonNegative)
+open import Data.Rational.Base using (ℚ; 0ℚ; 1ℚ; _+_; _*_; _-_; NonNegative)
 open import Level using () renaming (suc to lsuc)
 open import Relation.Binary.PropositionalEquality using (_≡_)
 
@@ -74,6 +74,9 @@ record Measures ℓ : Set (lsuc ℓ) where
               → Expect μ (λ x → f x + g x) (v +ᵂ w)
     Expect-*  : ∀ {μ : M X} {f v} q .{{_ : NonNegative q}} → Expect μ f v
               → Expect μ (λ x → q * f x) (⌜ q ⌝ *ᵂ v)
+    -- Expectations subtract, when the result is not negative.
+    Expect-minus : ∀ {μ : M X} {f g u w} → Expect μ f (u +ᵂ w) → Expect μ g u
+                 → Expect μ (λ x → f x - g x) w
     -- For a function that is nowhere negative, the two integrals agree.
     Expect-∫  : ∀ (μ : M X) (f : X → ℚ) (nn : ∀ x → NonNegative (f x))
               → Finite (∫ μ (λ x → ⌜ f x ⌝ {{nn x}}))
