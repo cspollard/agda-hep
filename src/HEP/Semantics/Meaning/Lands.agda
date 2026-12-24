@@ -6,10 +6,10 @@
 -- analysis (`HEP.Stats.Histogram`).
 module HEP.Semantics.Meaning.Lands where
 
-open import Data.Bool.Base using (true; false; if_then_else_)
+open import Data.Bool.Base using (Bool; true; false; _∧_; if_then_else_)
 open import Data.Fin.Base using (Fin; toℕ; fromℕ<)
 open import Data.Fin.Properties using (_≟_; toℕ<n; toℕ-fromℕ<; toℕ-injective)
-open import Data.List.Base using (List; []; _∷_; concatMap; head; length)
+open import Data.List.Base using (List; []; _∷_; concatMap; filterᵇ; head; length)
 open import Data.Maybe.Base using (Maybe; just; nothing; maybe′; _>>=_)
 open import Data.Nat.Base using (ℕ; zero; suc; _≤_; s≤s; _≡ᵇ_)
 import Data.Nat.Properties as ℕP
@@ -23,6 +23,8 @@ open import Relation.Binary.PropositionalEquality
 open import Relation.Nullary.Decidable.Core using (does; yes; no)
 
 open import HEP.Backend.FillsOnce using (fillsOnceAt)
+open import HEP.Category.Fold using (sumw; mkMoments)
+open import HEP.Core.Reducer using (Reducer; momentsR)
 open import HEP.DSL.Analysis using (Analysis)
 open import HEP.DSL.Dependence using (sameHist)
 open import HEP.DSL.Types
@@ -33,7 +35,7 @@ open import HEP.Semantics.Meaning.Eval using (embeds)
 open import HEP.Semantics.Meaning.Integrand using (total; integrand; binΣw)
 open import HEP.Semantics.Output using (Record; filled; ticked; FillRecord; mkFill; fills; binOf; at)
 open import HEP.Semantics.PerEvent using (fillsOnceAt-once)
-open FillRecord using (fillAxis; value; fillWgt)
+open FillRecord using (histPath; fillAxis; value; fillWgt)
 
 private variable
   Γ : Schema
@@ -77,6 +79,23 @@ private
   share : ℕ → FillRecord → ℚ
   share b f = adds b (binOf (fillAxis f) (value f)) (fillWgt f)
 
+  -- The conditions are variables in the next two lemmas. A `with` on them in
+  -- `over-fills` itself normalises `binOf` and rationals, and takes 5 GB.
+  bin-share : ∀ same here v w
+            → sumw (if same ∧ here then Reducer.act momentsR w (mkMoments 1ℚ 1ℚ v)
+                                   else Reducer.ε momentsR)
+              ≡ (if same then (if here then w * 1ℚ else 0ℚ) else 0ℚ)
+  bin-share true  true  _ _ = refl
+  bin-share true  false _ _ = refl
+  bin-share false _     _ _ = refl
+
+  total-filter : ∀ (p : FillRecord → Bool) (g : FillRecord → ℚ) f fs
+               → total g (filterᵇ p (f ∷ fs))
+                 ≡ (if p f then g f else 0ℚ) + total g (filterᵇ p fs)
+  total-filter p g f fs with p f
+  ... | true  = refl
+  ... | false = sym (ℚP.+-identityˡ _)
+
   -- A bin's total over records is a total over the fills of its histogram.
   over-fills : ∀ u h b (ρs : List Record)
              → total (binΣw h b) ρs
@@ -84,11 +103,11 @@ private
   over-fills u h b []                        = refl
   over-fills u h b (ticked _ _ _ _ ∷ ρs)     =
     trans (ℚP.+-identityˡ _) (over-fills u h b ρs)
-  over-fills u h b (filled p n x v w ∷ ρs) with sameHist (joinPath (at p) n) h
-  ... | false = trans (ℚP.+-identityˡ _) (over-fills u h b ρs)
-  ... | true with binOf x v ≡ᵇ b
-  ...   | true  = cong (w * 1ℚ +_) (over-fills u h b ρs)
-  ...   | false = cong (0ℚ +_) (over-fills u h b ρs)
+  over-fills u h b (filled p n x v w ∷ ρs) =
+    trans (cong₂ _+_ (bin-share (sameHist (joinPath (at p) n) h) (binOf x v ≡ᵇ b) v w)
+                     (over-fills u h b ρs))
+          (sym (total-filter (λ f → sameHist (histPath f) h) (share b)
+                 (mkFill (joinPath (at p) n) u x v w) (concatMap (fills u) ρs)))
 
   one-fill : ∀ {n} (b : Fin n) k w
            → adds (toℕ b) k w + 0ℚ ≡ w * isAt b (within n k)
