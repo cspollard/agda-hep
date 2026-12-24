@@ -21,19 +21,26 @@ Not used yet:
 From `plans/08-reply.md` in `qbs`:
 
 1. *Morphisms between `ListQ (DiscQ X)` and `DiscQ (List X)`?* We need only the first to the second, and have it (`HEP.QBS.Instance.Lists`). Nothing to do.
-2. *`PPP-select` as a theorem of the library?* Yes please. We have proved it for plain sets (`HEP.QBS.Instance.Processes`), by the route they suggest.
+2. *`PPP-select` as a theorem of the library?* Yes please, and we have offered it: see below. We had proved it for plain sets (`HEP.QBS.Instance.Processes`), by the route they suggest.
 3. *Which form of `Finite`?* Theirs, "at most some natural number", fits. There are two forms of the number, `Exp.natE` and `Bounded.nat`, which we had to prove equal (`natE≈nat`).
 
-## Would sit better in `qbs`
+## Offered to `qbs`
 
-In order of use to others:
+In [cspollard/qbs#2](https://github.com/cspollard/qbs/pull/2), open as of 2026-12-24, from the branch `dev/from-agda-hep`. All of it is exported by `QBS.Poisson`.
 
-- **`PPP-select`**, for `k : X ⇒ Y + 1` and any quasi-Borel `X` and `Y`: keeping and relabelling the points of a Poisson process gives a Poisson process. `PPP-filter` is the case that only keeps.
-- `natE n ≈ nat n`.
-- On cuts, without the hypothesis that both are non-negative: `rc (p + q) ≤ rc p + rc q`, and `rc (q p) ≈ rc q · rc p` for `q ≥ 0` (`HEP.QBS.Instance.Cuts`).
-- A family of morphisms `B ⇒ Y` indexed by a plain set, as one morphism from `DiscQ A × B` (`mor₂` in `HEP.QBS.Instance.Discrete`).
+| There | What | Would replace here, in `HEP.QBS.Instance` |
+|---|---|---|
+| `PPP-select`, `PPP-selectM`, `PPP-select-joint` | keeping and relabelling the points of a Poisson process gives a Poisson process, on any quasi-Borel spaces | the proof in `Processes` |
+| `natE≈nat` | the two embeddings of the naturals agree | the same lemma |
+| `rc-⊕-sub`, `rc-⊗ˡ` | sums and products of cuts, without both being non-negative | lemmas in `Cuts` |
+| `uncurryDisc` | a family of morphisms from a plain set, as one morphism | `mor₂` in `Discrete` |
+
+Once it is merged: move `deps/qbs` to it, use these in place of ours, and shorten this document.
+
+Not offered, for them to weigh:
+
 - Additivity and monotonicity of `∫ᴹ` beside its other laws, not in `FatouAux` and `SupTest`.
-- A zero measure on every space, the empty one included. This would remove our `Maybe`, but changes what a measure is there, so it is theirs to weigh.
+- A zero measure on every space, the empty one included. This would remove our `Maybe`, but changes what a measure is there.
 
 ## Later
 

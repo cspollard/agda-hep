@@ -20,7 +20,7 @@ Done: from a model to a likelihood, on one worked example with several bins, wit
 
 ## After L1
 
-The order is still to be decided. Each new construct is a pure map, a step or an observation, and comes with its meaning and laws.
+First comes a short design, to be reviewed before any code, of named parameters and points of parameter space: HistFactory-like likelihoods and typed results need both. The order after that is still to be decided. Each new construct is a pure map, a step or an observation, and comes with its meaning and laws.
 
 **Inference**
 
@@ -34,7 +34,7 @@ The order is still to be decided. Each new construct is a pure map, a step or an
   - reading or writing a `pyhf` workspace, to compare values with an independent implementation.
 - **Correlated entries.** One input row is one event. Samples whose rows belong together, such as NLO counter-events, need a column that groups them, or must be refused.
 - **Data and simulation.** A run on data must leave out scale factors and variations. Nothing enforces that yet.
-- **Learned ratios and summaries.** Losses and features as reducers, then derivatives. `collect`, which returns features of each event, needs an output buffer whose size depends on the data.
+- **Learned ratios and summaries.** Losses and features as reducers, then derivatives. For derivatives, `agda-mlir` now proves that the SSA block it generates for `grad` of a loss computes the true gradient (`AD.Full.EndToEnd`), over exact scalars whose order is decidable; our folds over events are not in its language. `collect`, which returns features of each event, needs an output buffer whose size depends on the data.
 - **Finite simulation.** The sample as one more measurement in the likelihood. The law of a bin is compound Poisson. Two approximations match its mean and variance, the scaled Poisson and the Gaussian, and each needs a bound on its error.
 - **Rates estimated as zero or negative**, as samples with negative weights allow. This is delicate: refusing, clipping and merging bins each change the inference. It belongs with finite simulation.
 
@@ -67,4 +67,4 @@ The order is still to be decided. Each new construct is a pure map, a step or an
 | [`agda-reals`](https://github.com/cspollard/agda-reals), [`agda-jet`](https://github.com/cspollard/agda-jet) | adapters for kinematics and jet clustering, not connected to the language |
 | [`qbs`](https://github.com/cspollard/qbs) | the general instance of `HEP.Stats.Measures` and of Poisson processes (`HEP.QBS.Instance`), for [`Model.md`](Model.md) |
 
-The core is `--without-K --safe` and imports no submodule (`make layout`). Proofs are over exact numbers and kernels are `f64`: keep the two claims apart.
+The core is `--without-K --safe` and imports no submodule (`make layout`). Proofs are over exact numbers and kernels are `f64`: keep the two claims apart. Each submodule is pinned to a commit of its `main`. `agda-reals` and `agda-mlir` have submodules of their own (`agda-logic`, `agda-nn`), which nothing we import needs.

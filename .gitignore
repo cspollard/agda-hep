@@ -17,3 +17,6 @@ latex/
 .DS_Store
 *.swp
 *~
+
+# Hand-over note for the next session
+NEXT.md

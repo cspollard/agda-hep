@@ -15,7 +15,7 @@ The loop over events is built:
 - A selection of a collection is a value (`HEP.DSL.Collection`), with folds and loops as derived forms.
 - `HEP.MLIR.Compile.compile` is the only way to a kernel, and refuses flagged analyses.
 
-A fresh checkout needs `git submodule update --init`. Agda finds the standard library and `agda-categories` through `~/.agda/libraries`; `agda-hep.agda-lib` includes the submodules.
+A fresh checkout needs `git submodule update --init` (not recursive: the submodules' own submodules, `agda-logic`, `agda-nn` and a second `agda-reals`, are not used by what we import). Agda finds the standard library and `agda-categories` through `~/.agda/libraries`; `agda-hep.agda-lib` includes the submodules.
 
 ## Commands
 
@@ -57,4 +57,4 @@ make rt-test             # compile kernels with LLVM/MLIR 23 and compare with th
 - Before writing a general definition or lemma, look in `agda-categories` and the standard library.
 - Type-checking does not validate emitted MLIR. Run `make rt-test` after any change under `HEP/MLIR`.
 - A new `ΣHEP` operation needs a case in `HEP.MLIR.Model`, and a change to the lowering a matching change to `HEP.MLIR.Correct`.
-- Proofs about `sem (lowerProgram …)` or rationals can exhaust the heap when an implicit argument is left to unification: give summands and predicates explicitly, and use helper lemmas instead of `with` or `rewrite` on large goals. Evaluating the model on concrete events inside Agda does not fit in 6 GB.
+- Proofs about `sem (lowerProgram …)` or rationals can exhaust the heap when an implicit argument is left to unification: give summands and predicates explicitly, and use helper lemmas instead of `with` or `rewrite` on large goals. A `with` normalises the goal: in `HEP.Semantics.Meaning.Lands`, moving the case split to a lemma about arbitrary Booleans took the check from 4.9 GB to 0.6. Evaluating the model on concrete events inside Agda does not fit in 6 GB.

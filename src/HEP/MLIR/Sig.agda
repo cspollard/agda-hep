@@ -36,7 +36,7 @@ open import Relation.Nullary.Decidable.Core using (yes; no)
 open import Linear.Prod using (Prod; ι; _⊗_)
 open import Syntax.Ty using (Scalar; i1; f64; index; Ty; scalar; tensor; Obj; 𝟙; ‵_; _×_; _,_)
 open import Syntax.Sig using (Sig)
-open import Syntax.DecEq using (Dec₂; Het₂; ⌊_⌋)
+open import Syntax.DecEq using (Dec₂; yes!; ⌊_⌋)
 open import Codegen.Emit using (PrintGen; Names; names; commaSep)
 
 open import HEP.DSL.Types
@@ -579,58 +579,58 @@ private
 -- Sound decidable equality on `ΣHEP` for `agda-mlir`'s `Codegen.CSE`.
 eqHEP : Dec₂ ΣHEP
 eqHEP (constF v x) (constF w y) with v ≟ʷ w | x ≟ᴰ y
-... | just refl | just refl = just refl
+... | just refl | just refl = yes!
 ... | _         | _         = nothing
 eqHEP (constB v a) (constB w b) with v ≟ʷ w | a BoolP.≟ b
-... | just refl | yes refl = just refl
+... | just refl | yes refl = yes!
 ... | _         | _        = nothing
 eqHEP (constIdx m) (constIdx n) with m ℕP.≟ n
-... | yes refl = just refl
+... | yes refl = yes!
 ... | no _     = nothing
 eqHEP (addF v) (addF w) with v ≟ʷ w
-... | just refl = just refl
+... | just refl = yes!
 ... | nothing   = nothing
 eqHEP (subF v) (subF w) with v ≟ʷ w
-... | just refl = just refl
+... | just refl = yes!
 ... | nothing   = nothing
 eqHEP (mulF v) (mulF w) with v ≟ʷ w
-... | just refl = just refl
+... | just refl = yes!
 ... | nothing   = nothing
 eqHEP (cmpGeF v) (cmpGeF w) with v ≟ʷ w
-... | just refl = just refl
+... | just refl = yes!
 ... | nothing   = nothing
 eqHEP (cmpEqF v) (cmpEqF w) with v ≟ʷ w
-... | just refl = just refl
+... | just refl = yes!
 ... | nothing   = nothing
 eqHEP (andI v) (andI w) with v ≟ʷ w
-... | just refl = just refl
+... | just refl = yes!
 ... | nothing   = nothing
 eqHEP (orI v) (orI w) with v ≟ʷ w
-... | just refl = just refl
+... | just refl = yes!
 ... | nothing   = nothing
 eqHEP (notI v) (notI w) with v ≟ʷ w
-... | just refl = just refl
+... | just refl = yes!
 ... | nothing   = nothing
 eqHEP (selectF v) (selectF w) with v ≟ʷ w
-... | just refl = just refl
+... | just refl = yes!
 ... | nothing   = nothing
 eqHEP (selectI v) (selectI w) with v ≟ʷ w
-... | just refl = just refl
+... | just refl = yes!
 ... | nothing   = nothing
 eqHEP (loadWeight v) (loadWeight w) with v ≟ʷ w
-... | just refl = just refl
+... | just refl = yes!
 ... | nothing   = nothing
 eqHEP (loadNum v a) (loadNum w b) with v ≟ʷ w | a StrP.≟ b
-... | just refl | yes refl = just refl
+... | just refl | yes refl = yes!
 ... | _         | _        = nothing
 eqHEP (loadMask v a) (loadMask w b) with v ≟ʷ w | a StrP.≟ b
-... | just refl | yes refl = just refl
+... | just refl | yes refl = yes!
 ... | _         | _        = nothing
 eqHEP (loadObjNum c f) (loadObjNum d g) with c StrP.≟ d | f StrP.≟ g
-... | yes refl | yes refl = just refl
+... | yes refl | yes refl = yes!
 ... | _        | _        = nothing
 eqHEP (loadObjMask c f) (loadObjMask d g) with c StrP.≟ d | f StrP.≟ g
-... | yes refl | yes refl = just refl
+... | yes refl | yes refl = yes!
 ... | _        | _        = nothing
 eqHEP (foldOver v c fs Γ us {τ = σ} i z k o) (foldOver w d gs Δ vs {τ = τ} j y l p)
   with v ≟ʷ w | c StrP.≟ d | fs ≟ᶠˢ gs | Γ ≟ˢ Δ | us ≟ᶠˢ vs | σ ≟ᵇᵗ τ
@@ -639,32 +639,32 @@ eqHEP (foldOver v c fs Γ us {τ = σ} i z k o) (foldOver w d gs Δ vs {τ = τ}
 ...   | just refl with z ≟ᴱˢ y
 ...     | nothing   = nothing
 ...     | just refl with k ≟ᵗ l | o ≟ᴱ p
-...       | just refl | just refl = just refl
+...       | just refl | just refl = yes!
 ...       | _         | _         = nothing
 eqHEP (foldOver v c fs Γ us i z k o) (foldOver w d gs Δ vs j y l p) | _ | _ | _ | _ | _ | _ = nothing
 eqHEP (binIndex x) (binIndex y) with x ≟ˣ y
-... | just refl = just refl
+... | just refl = yes!
 ... | nothing   = nothing
 eqHEP (histAccum v₁ h₁ b₁) (histAccum v₂ h₂ b₂)
   with v₁ ℕP.≟ v₂ | h₁ ℕP.≟ h₂ | b₁ ℕP.≟ b₂
-... | yes refl | yes refl | yes refl = just refl
+... | yes refl | yes refl | yes refl = yes!
 ... | _        | _        | _        = nothing
 eqHEP (histAccumBatch B₁ v₁ h₁ b₁ x) (histAccumBatch B₂ v₂ h₂ b₂ y)
   with B₁ ℕP.≟ B₂ | v₁ ℕP.≟ v₂ | h₁ ℕP.≟ h₂ | b₁ ℕP.≟ b₂ | x ≟ˣ y
-... | yes refl | yes refl | yes refl | yes refl | just refl = just refl
+... | yes refl | yes refl | yes refl | yes refl | just refl = yes!
 ... | _        | _        | _        | _        | _         = nothing
 eqHEP (eventAccum L₁ v₁ h₁ b₁) (eventAccum L₂ v₂ h₂ b₂)
   with L₁ ℕP.≟ L₂ | v₁ ℕP.≟ v₂ | h₁ ℕP.≟ h₂ | b₁ ℕP.≟ b₂
-... | yes refl | yes refl | yes refl | yes refl = just refl
+... | yes refl | yes refl | yes refl | yes refl = yes!
 ... | _        | _        | _        | _        = nothing
 eqHEP (eventAccumBatch B₁ L₁ v₁ h₁ b₁ x) (eventAccumBatch B₂ L₂ v₂ h₂ b₂ y)
   with B₁ ℕP.≟ B₂ | L₁ ℕP.≟ L₂ | v₁ ℕP.≟ v₂ | h₁ ℕP.≟ h₂ | b₁ ℕP.≟ b₂ | x ≟ˣ y
-... | yes refl | yes refl | yes refl | yes refl | yes refl | just refl = just refl
+... | yes refl | yes refl | yes refl | yes refl | yes refl | just refl = yes!
 ... | _        | _        | _        | _        | _        | _         = nothing
 eqHEP (cutAccum w₁ v₁ c₁) (cutAccum w₂ v₂ c₂)
   with w₁ ≟ʷ w₂ | v₁ ℕP.≟ v₂ | c₁ ℕP.≟ c₂
-... | just refl | yes refl | yes refl = just refl
+... | just refl | yes refl | yes refl = yes!
 ... | _         | _        | _        = nothing
-eqHEP negLogPois negLogPois     = just refl
-eqHEP negLogGauss negLogGauss   = just refl
+eqHEP negLogPois negLogPois     = yes!
+eqHEP negLogGauss negLogGauss   = yes!
 eqHEP _ _                       = nothing
