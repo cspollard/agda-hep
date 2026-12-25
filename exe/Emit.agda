@@ -263,61 +263,60 @@ goodAnalysis =
 -- and many fall exactly on bin edges.
 ------------------------------------------------------------------------
 
-private
-  next : ℕ → ℕ
-  next s = (s * 1103515245 + 12345) % 2147483648
+next : ℕ → ℕ
+next s = (s * 1103515245 + 12345) % 2147483648
 
-  draw : ℕ → ℕ → ℕ × ℕ            -- state, bound ↦ value, state
-  draw s zero    = 0 , next s
-  draw s (suc b) = ((s / 65536) % suc b) , next s
+draw : ℕ → ℕ → ℕ × ℕ            -- state, bound ↦ value, state
+draw s zero    = 0 , next s
+draw s (suc b) = ((s / 65536) % suc b) , next s
 
-  quarter : ℕ → ℚ
-  quarter n = fromℕℚ n *ℚ toℚ (dec 25 2)
+quarter : ℕ → ℚ
+quarter n = fromℕℚ n *ℚ toℚ (dec 25 2)
 
-  events : ℕ → ℕ → List (Event Toy)
-  events zero    _  = []
-  events (suc k) s₀ =
-    let w  , s₁ = draw s₀ 8
-        pt , s₂ = draw s₁ 1400     -- 0 … 350 in steps of 0.25
-        nj , s₃ = draw s₂ 12
-        tr , s₄ = draw s₃ 4
-        br , s₅ = draw s₄ 2
-    in mkEvent (quarter (suc w))
-         (quarter pt ∷ fromℕℚ nj ∷ not0 tr ∷ not0 br ∷ [])
-       ∷ events k s₅
-    where
-      not0 : ℕ → Bool
-      not0 zero = false
-      not0 _    = true
+events : ℕ → ℕ → List (Event Toy)
+events zero    _  = []
+events (suc k) s₀ =
+  let w  , s₁ = draw s₀ 8
+      pt , s₂ = draw s₁ 1400     -- 0 … 350 in steps of 0.25
+      nj , s₃ = draw s₂ 12
+      tr , s₄ = draw s₃ 4
+      br , s₅ = draw s₄ 2
+  in mkEvent (quarter (suc w))
+       (quarter pt ∷ fromℕℚ nj ∷ not0 tr ∷ not0 br ∷ [])
+     ∷ events k s₅
+  where
+    not0 : ℕ → Bool
+    not0 zero = false
+    not0 _    = true
 
-  nEvents : ℕ
-  nEvents = 1003
+nEvents : ℕ
+nEvents = 1003
 
-  -- Jet events: up to 7 jets each, so there are events with none.
-  jetsOf : ℕ → ℕ → List (ORow JetFields) × ℕ
-  jetsOf zero    s = [] , s
-  jetsOf (suc k) s =
-    let pt , s₁ = draw s 800       -- 0 … 200 in steps of 0.25
-        b  , s₂ = draw s₁ 3
-        rest , s₃ = jetsOf k s₂
-    in (quarter pt ∷ (b ≡ᵇ 0) ∷ []) ∷ rest , s₃
+-- Jet events: up to 7 jets each, so there are events with none.
+jetsOf : ℕ → ℕ → List (ORow JetFields) × ℕ
+jetsOf zero    s = [] , s
+jetsOf (suc k) s =
+  let pt , s₁ = draw s 800       -- 0 … 200 in steps of 0.25
+      b  , s₂ = draw s₁ 3
+      rest , s₃ = jetsOf k s₂
+  in (quarter pt ∷ (b ≡ᵇ 0) ∷ []) ∷ rest , s₃
 
-  jetEvents′ : ℕ → ℕ → List (Event Jets)
-  jetEvents′ zero    _  = []
-  jetEvents′ (suc k) s₀ =
-    let w   , s₁ = draw s₀ 8
-        met , s₂ = draw s₁ 800
-        n   , s₃ = draw s₂ 8
-        js  , s₄ = jetsOf n s₃
-        tr  , s₅ = draw s₄ 4
-    in mkEvent (quarter (suc w))
-         (quarter met ∷ js ∷ (if tr ≡ᵇ 0 then false else true) ∷ [])
-       ∷ jetEvents′ k s₅
+jetEvents′ : ℕ → ℕ → List (Event Jets)
+jetEvents′ zero    _  = []
+jetEvents′ (suc k) s₀ =
+  let w   , s₁ = draw s₀ 8
+      met , s₂ = draw s₁ 800
+      n   , s₃ = draw s₂ 8
+      js  , s₄ = jetsOf n s₃
+      tr  , s₅ = draw s₄ 4
+  in mkEvent (quarter (suc w))
+       (quarter met ∷ js ∷ (if tr ≡ᵇ 0 then false else true) ∷ [])
+     ∷ jetEvents′ k s₅
 
-  -- Where each event's jets start, and where the last one's end.
-  offsets : ℕ → List (List (ORow JetFields)) → List ℕ
-  offsets n []         = n ∷ []
-  offsets n (js ∷ jss) = n ∷ offsets (n + length js) jss
+-- Where each event's jets start, and where the last one's end.
+offsets : ℕ → List (List (ORow JetFields)) → List ℕ
+offsets n []         = n ∷ []
+offsets n (js ∷ jss) = n ∷ offsets (n + length js) jss
 
 ------------------------------------------------------------------------
 -- What the specification gives, laid out like the kernel's tensors
@@ -328,162 +327,160 @@ private
 -- and by the rows: hence `binOfBinned`, proved equal to the `binOfBags` that
 -- `binContent` is, and `cutTableOfBags`, which is how `cutTable` is defined.
 
-private
-  Cells : Set
-  Cells = List ℚ
+Cells : Set
+Cells = List ℚ
 
-  -- `binContent` for every variation, histogram and bin, in that order. Each
-  -- fill is binned once for its histogram (`binOfBinned-binned`). Slots without
-  -- a histogram are zero.
-  reference : ∀ {Γ} → Analysis Γ → List (Event Γ) → Cells
-  reference a es = concatMap universe (universes (planVars p))
-    where
-      p = planOf a
+-- `binContent` for every variation, histogram and bin, in that order. Each
+-- fill is binned once for its histogram (`binOfBinned-binned`). Slots without
+-- a histogram are zero.
+reference : ∀ {Γ} → Analysis Γ → List (Event Γ) → Cells
+reference a es = concatMap universe (universes (planVars p))
+  where
+    p = planOf a
 
-      histogram : List (List Record) → Maybe String → Cells
-      histogram bags nothing  =
-        applyUpTo (λ _ → 0ℚ) (nBinSlots p * 3)
-      histogram bags (just h) =
-        let own = map (concatMap (binned h)) bags
-        in concatMap (λ b → let y = binOfBinned b own
-                            in sumw y ∷ sumw2 y ∷ sumwx y ∷ [])
-                     (upTo (nBinSlots p))
+    histogram : List (List Record) → Maybe String → Cells
+    histogram bags nothing  =
+      applyUpTo (λ _ → 0ℚ) (nBinSlots p * 3)
+    histogram bags (just h) =
+      let own = map (concatMap (binned h)) bags
+      in concatMap (λ b → let y = binOfBinned b own
+                          in sumw y ∷ sumw2 y ∷ sumwx y ∷ [])
+                   (upTo (nBinSlots p))
 
-      universe : Point → Cells
-      universe u =
-        let bags = map (meaningEvent u a) es
-        in concatMap (λ j → histogram bags (head (drop j (map proj₁ (planHists p)))))
-                     (upTo (nHistSlots p))
+    universe : Point → Cells
+    universe u =
+      let bags = map (meaningEvent u a) es
+      in concatMap (λ j → histogram bags (head (drop j (map proj₁ (planHists p)))))
+                   (upTo (nHistSlots p))
 
-  -- The specification's cutflow, laid out `[vars][cuts][4]`: the rows of each
-  -- point in turn, nominal first, which is the kernel's order.
-  cutCells : List CutEntry → Cells
-  cutCells = concatMap λ c →
-    fromℕℚ (passN c) ∷ fromℕℚ (failN c) ∷ passW c ∷ failW c ∷ []
+-- The specification's cutflow, laid out `[vars][cuts][4]`: the rows of each
+-- point in turn, nominal first, which is the kernel's order.
+cutCells : List CutEntry → Cells
+cutCells = concatMap λ c →
+  fromℕℚ (passN c) ∷ fromℕℚ (failN c) ∷ passW c ∷ failW c ∷ []
 
-  -- `streamCutflow a es`, with each point's bags computed once.
-  cutReference : ∀ {Γ} → Analysis Γ → List (Event Γ) → Cells
-  cutReference a es =
-    cutCells (concatMap (λ u → cutTableOfBags u (cutSites "" a) (map (meaningEvent u a) es))
-                        (universes (defaultPoints a)))
+-- `streamCutflow a es`, with each point's bags computed once.
+cutReference : ∀ {Γ} → Analysis Γ → List (Event Γ) → Cells
+cutReference a es =
+  cutCells (concatMap (λ u → cutTableOfBags u (cutSites "" a) (map (meaningEvent u a) es))
+                      (universes (defaultPoints a)))
 
 ------------------------------------------------------------------------
 -- C output
 ------------------------------------------------------------------------
 
-private
-  cNum : ℚ → String
-  cNum q = showℤ (↥ q) ++ ".0/" ++ show (↧ₙ q) ++ ".0"
+cNum : ℚ → String
+cNum q = showℤ (↥ q) ++ ".0/" ++ show (↧ₙ q) ++ ".0"
 
-  cBool : Bool → String
-  cBool true  = "1"
-  cBool false = "0"
+cBool : Bool → String
+cBool true  = "1"
+cBool false = "0"
 
-  cArray : String → String → List String → String
-  cArray ty name xs =
-    "static const " ++ ty ++ " " ++ name ++ "[] = {\n" ++ intersperse ",\n" xs ++ "\n};\n"
+cArray : String → String → List String → String
+cArray ty name xs =
+  "static const " ++ ty ++ " " ++ name ++ "[] = {\n" ++ intersperse ",\n" xs ++ "\n};\n"
 
-  cShape : ∀ {Γ} → String → Analysis Γ → String
-  cShape name a =
-    let p = planOf a
-    in "#define " ++ name ++ "_VARS " ++ show (nVarSlots p) ++ "\n"
-    ++ "#define " ++ name ++ "_HISTS " ++ show (nHistSlots p) ++ "\n"
-    ++ "#define " ++ name ++ "_BINS " ++ show (nBinSlots p) ++ "\n"
-    ++ "#define " ++ name ++ "_COPIES " ++ show (length (nominalCopies a)) ++ "\n"
-    ++ "#define " ++ name ++ "_CUTS " ++ show (nCuts a) ++ "\n"
-    ++ "#define " ++ name ++ "_CUT_COPIES " ++ show (length (cutCopies a)) ++ "\n"
+cShape : ∀ {Γ} → String → Analysis Γ → String
+cShape name a =
+  let p = planOf a
+  in "#define " ++ name ++ "_VARS " ++ show (nVarSlots p) ++ "\n"
+  ++ "#define " ++ name ++ "_HISTS " ++ show (nHistSlots p) ++ "\n"
+  ++ "#define " ++ name ++ "_BINS " ++ show (nBinSlots p) ++ "\n"
+  ++ "#define " ++ name ++ "_COPIES " ++ show (length (nominalCopies a)) ++ "\n"
+  ++ "#define " ++ name ++ "_CUTS " ++ show (nCuts a) ++ "\n"
+  ++ "#define " ++ name ++ "_CUT_COPIES " ++ show (length (cutCopies a)) ++ "\n"
 
-  cutArray : ∀ {Γ} → String → Analysis Γ → List (Event Γ) → String
-  cutArray name a es =
-    cArray "double" (name ++ "_cutflow") (map cNum (cutReference a es))
-      ++ emitCutNames name a
+cutArray : ∀ {Γ} → String → Analysis Γ → List (Event Γ) → String
+cutArray name a es =
+  cArray "double" (name ++ "_cutflow") (map cNum (cutReference a es))
+    ++ emitCutNames name a
 
-  toyData : String
-  toyData =
-    let es = events nEvents 2026
-        column : ∀ {τ} → Ref Toy (val τ) → List ⟦ τ ⟧ᵀ
-        column r = map (λ e → lookupRow (row e) r) es
-    in cArray "double" "ev_pt" (map cNum (column here))
-    ++ cArray "double" "ev_njets" (map cNum (column (there here)))
-    ++ cArray "uint8_t" "ev_pass_trig" (map cBool (column (there (there here))))
-    ++ cArray "uint8_t" "ev_is_barrel" (map cBool (column (there (there (there here)))))
-    ++ cArray "double" "ev_weight" (map (λ e → cNum (weight e)) es)
-    ++ cShape "DEMO" demoAnalysis
-    ++ cArray "double" "demo_expected" (map cNum (reference demoAnalysis es))
-    ++ cShape "EDGE" edgeAnalysis
-    ++ cArray "double" "edge_expected" (map cNum (reference edgeAnalysis es))
-    ++ cShape "SPLIT" splitAnalysis
-    ++ cArray "double" "split_expected" (map cNum (reference splitAnalysis es))
-    ++ cShape "FLAT" flatAnalysis
-    ++ cArray "double" "flat_expected" (map cNum (reference flatAnalysis es))
-    ++ cShape "TWICE" twiceAnalysis
-    ++ cArray "double" "twice_expected" (map cNum (reference twiceAnalysis es))
-    ++ cShape "CALIB" calibratedAnalysis
-    ++ cArray "double" "calib_expected" (map cNum (reference calibratedAnalysis es))
-    ++ cutArray "calib" calibratedAnalysis es
-    ++ cutArray "demo" demoAnalysis es
-    ++ cutArray "edge" edgeAnalysis es
-    ++ cutArray "split" splitAnalysis es
+toyData : String
+toyData =
+  let es = events nEvents 2026
+      column : ∀ {τ} → Ref Toy (val τ) → List ⟦ τ ⟧ᵀ
+      column r = map (λ e → lookupRow (row e) r) es
+  in cArray "double" "ev_pt" (map cNum (column here))
+  ++ cArray "double" "ev_njets" (map cNum (column (there here)))
+  ++ cArray "uint8_t" "ev_pass_trig" (map cBool (column (there (there here))))
+  ++ cArray "uint8_t" "ev_is_barrel" (map cBool (column (there (there (there here)))))
+  ++ cArray "double" "ev_weight" (map (λ e → cNum (weight e)) es)
+  ++ cShape "DEMO" demoAnalysis
+  ++ cArray "double" "demo_expected" (map cNum (reference demoAnalysis es))
+  ++ cShape "EDGE" edgeAnalysis
+  ++ cArray "double" "edge_expected" (map cNum (reference edgeAnalysis es))
+  ++ cShape "SPLIT" splitAnalysis
+  ++ cArray "double" "split_expected" (map cNum (reference splitAnalysis es))
+  ++ cShape "FLAT" flatAnalysis
+  ++ cArray "double" "flat_expected" (map cNum (reference flatAnalysis es))
+  ++ cShape "TWICE" twiceAnalysis
+  ++ cArray "double" "twice_expected" (map cNum (reference twiceAnalysis es))
+  ++ cShape "CALIB" calibratedAnalysis
+  ++ cArray "double" "calib_expected" (map cNum (reference calibratedAnalysis es))
+  ++ cutArray "calib" calibratedAnalysis es
+  ++ cutArray "demo" demoAnalysis es
+  ++ cutArray "edge" edgeAnalysis es
+  ++ cutArray "split" splitAnalysis es
 
-  jetData : String
-  jetData =
-    let es = jetEvents′ nEvents 511
-        jss = map (λ e → lookupRow (row e) (there here)) es
-        js  = concatMap (λ x → x) jss
-    in cArray "double" "jet_met" (map (λ e → cNum (lookupRow (row e) here)) es)
-    ++ cArray "uint8_t" "jet_pass_trig"
-         (map (λ e → cBool (lookupRow (row e) (there (there here)))) es)
-    ++ cArray "double" "jet_weight" (map (λ e → cNum (weight e)) es)
-    ++ cArray "int64_t" "jet_offsets" (map show (offsets 0 jss))
-    ++ cArray "double" "jet_pt" (map (λ { (pt ∷ _ ∷ []) → cNum pt }) js)
-    ++ cArray "uint8_t" "jet_btag" (map (λ { (_ ∷ b ∷ []) → cBool b }) js)
-    ++ "#define N_JETS " ++ show (length js) ++ "\n"
-    ++ cShape "JETS" jetAnalysis
-    ++ cArray "double" "jets_expected" (map cNum (reference jetAnalysis es))
-    ++ cutArray "jets" jetAnalysis es
-    ++ cShape "COARSE" coarseAnalysis
-    ++ cArray "double" "coarse_expected" (map cNum (reference coarseAnalysis es))
-    ++ cutArray "coarse" coarseAnalysis es
-    ++ cShape "BOUND" boundAnalysis
-    ++ cArray "double" "bound_expected" (map cNum (reference boundAnalysis es))
-    ++ cutArray "bound" boundAnalysis es
-    ++ cShape "MOVED" movedAnalysis
-    ++ cArray "double" "moved_expected" (map cNum (reference movedAnalysis es))
-    ++ cutArray "moved" movedAnalysis es
-    ++ cShape "GOOD" goodAnalysis
-    ++ cArray "double" "good_expected" (map cNum (reference goodAnalysis es))
-    ++ cutArray "good" goodAnalysis es
+jetData : String
+jetData =
+  let es = jetEvents′ nEvents 511
+      jss = map (λ e → lookupRow (row e) (there here)) es
+      js  = concatMap (λ x → x) jss
+  in cArray "double" "jet_met" (map (λ e → cNum (lookupRow (row e) here)) es)
+  ++ cArray "uint8_t" "jet_pass_trig"
+       (map (λ e → cBool (lookupRow (row e) (there (there here)))) es)
+  ++ cArray "double" "jet_weight" (map (λ e → cNum (weight e)) es)
+  ++ cArray "int64_t" "jet_offsets" (map show (offsets 0 jss))
+  ++ cArray "double" "jet_pt" (map (λ { (pt ∷ _ ∷ []) → cNum pt }) js)
+  ++ cArray "uint8_t" "jet_btag" (map (λ { (_ ∷ b ∷ []) → cBool b }) js)
+  ++ "#define N_JETS " ++ show (length js) ++ "\n"
+  ++ cShape "JETS" jetAnalysis
+  ++ cArray "double" "jets_expected" (map cNum (reference jetAnalysis es))
+  ++ cutArray "jets" jetAnalysis es
+  ++ cShape "COARSE" coarseAnalysis
+  ++ cArray "double" "coarse_expected" (map cNum (reference coarseAnalysis es))
+  ++ cutArray "coarse" coarseAnalysis es
+  ++ cShape "BOUND" boundAnalysis
+  ++ cArray "double" "bound_expected" (map cNum (reference boundAnalysis es))
+  ++ cutArray "bound" boundAnalysis es
+  ++ cShape "MOVED" movedAnalysis
+  ++ cArray "double" "moved_expected" (map cNum (reference movedAnalysis es))
+  ++ cutArray "moved" movedAnalysis es
+  ++ cShape "GOOD" goodAnalysis
+  ++ cArray "double" "good_expected" (map cNum (reference goodAnalysis es))
+  ++ cutArray "good" goodAnalysis es
 
-  header : String
-  header =
-       "/* Generated by exe/Emit.agda. */\n#include <stdint.h>\n"
-    ++ "#define N_EVENTS " ++ show nEvents ++ "\n"
-    ++ toyData
-    ++ jetData
+header : String
+header =
+     "/* Generated by exe/Emit.agda. */\n#include <stdint.h>\n"
+  ++ "#define N_EVENTS " ++ show nEvents ++ "\n"
+  ++ toyData
+  ++ jetData
 
-  -- Each analysis goes through `compile`, so one that fails a check stops the
-  -- run.
-  _and_ : List Problem ⊎ String → List Problem ⊎ String → List Problem ⊎ String
-  inj₁ ps and inj₁ qs = inj₁ (ps ++ˡ qs)
-  inj₁ ps and inj₂ _  = inj₁ ps
-  inj₂ _  and inj₁ qs = inj₁ qs
-  inj₂ s  and inj₂ t  = inj₂ (s ++ t)
+-- Each analysis goes through `compile`, so one that fails a check stops the
+-- run.
+_and_ : List Problem ⊎ String → List Problem ⊎ String → List Problem ⊎ String
+inj₁ ps and inj₁ qs = inj₁ (ps ++ˡ qs)
+inj₁ ps and inj₂ _  = inj₁ ps
+inj₂ _  and inj₁ qs = inj₁ qs
+inj₂ s  and inj₂ t  = inj₂ (s ++ t)
 
-  infixr 4 _and_
+infixr 4 _and_
 
-  kernels : List Problem ⊎ String
-  kernels =
-        compile "demo" demoAnalysis
-    and compile "edge" edgeAnalysis
-    and compile "split" splitAnalysis
-    and compile "flat" flatAnalysis
-    and compile "twice" twiceAnalysis
-    and compile "jets" jetAnalysis
-    and compile "coarse" coarseAnalysis
-    and compile "calib" calibratedAnalysis
-    and compile "bound" boundAnalysis
-    and compile "moved" movedAnalysis
-    and compile "good" goodAnalysis
+kernels : List Problem ⊎ String
+kernels =
+      compile "demo" demoAnalysis
+  and compile "edge" edgeAnalysis
+  and compile "split" splitAnalysis
+  and compile "flat" flatAnalysis
+  and compile "twice" twiceAnalysis
+  and compile "jets" jetAnalysis
+  and compile "coarse" coarseAnalysis
+  and compile "calib" calibratedAnalysis
+  and compile "bound" boundAnalysis
+  and compile "moved" movedAnalysis
+  and compile "good" goodAnalysis
 
 main : Main
 main = run (write kernels)

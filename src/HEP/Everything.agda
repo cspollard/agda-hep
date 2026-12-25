@@ -4,6 +4,7 @@
 -- Imports every library module (used by `make check` and `make html`).
 module HEP.Everything where
 
+import HEP.Backend.Accumulation
 import HEP.Backend.Check
 import HEP.Backend.CheckProofs
 import HEP.Backend.Cutflow
@@ -67,6 +68,11 @@ import HEP.MLIR.LowerStats
 import HEP.MLIR.Model
 import HEP.MLIR.Sig
 import HEP.MLIR.StatsAD
+import HEP.MLIR.Trial.Emit
+import HEP.MLIR.Trial.Lower
+import HEP.MLIR.Trial.Model
+import HEP.MLIR.Trial.Sig
+import HEP.MLIR.Trial.Statement
 import HEP.MLIR.Update
 import HEP.Physics.IRCSafety
 import HEP.Physics.Kinematics
@@ -75,7 +81,9 @@ import HEP.Reals.Bishop
 import HEP.Reals.Kinematics
 import HEP.ScaleFactor
 import HEP.Semantics
+import HEP.Semantics.Accumulate
 import HEP.Semantics.Arrow
+import HEP.Semantics.Bounded
 import HEP.Semantics.Bridge
 import HEP.Semantics.Collection
 import HEP.Semantics.Constructs
@@ -86,6 +94,7 @@ import HEP.Semantics.Dependence
 import HEP.Semantics.Expr
 import HEP.Semantics.Fold
 import HEP.Semantics.Generators
+import HEP.Semantics.Graded
 import HEP.Semantics.Laws
 import HEP.Semantics.Meaning
 import HEP.Semantics.Meaning.Core

@@ -13,7 +13,7 @@ The loop over events is built, and so is the theory from simulation to a likelih
 - Arrows between schemas are one generator, `arrᵍ`. Only `elaborate` turns one into a binding (`define`) and a renaming.
 - A systematic is a setting of a parameter, which is its name (`HEP.DSL.Param`); a point (`HEP.DSL.Point`) gives settings to finitely many, and `varied p s a b` is `b` where `p` is at `s ≠ 0`. A scale-factor slot is a `String`, and not a parameter. The meaning is defined at any point, but `compile` runs the default ones only, each shift alone. Points as an input are on the roadmap.
 - A selection of a collection is a value (`HEP.DSL.Collection`), with folds and loops as derived forms.
-- `HEP.MLIR.Compile.compile` is the only way to a kernel, and refuses flagged analyses.
+- `HEP.MLIR.Compile.compile` is the only way to a kernel, and refuses flagged analyses. `HEP.MLIR.Trial` is a new lowering on trial (`docs/roadmap.md`), which nothing else uses.
 
 A fresh checkout needs `git submodule update --init` (not recursive: the submodules' own submodules, `agda-logic`, `agda-nn` and a second `agda-reals`, are not used by what we import). Agda finds the standard library and `agda-categories` through `~/.agda/libraries`; `agda-hep.agda-lib` includes the submodules.
 
@@ -23,6 +23,7 @@ A fresh checkout needs `git submodule update --init` (not recursive: the submodu
 make RAMLIMIT=4G check   # layout rule, library, tests, tutorial, executables (~30 s incremental)
 make qbs                 # the instance from qbs, not part of check (minutes the first time)
 make rt-test             # compile kernels with LLVM/MLIR 23 and compare with the specification
+make trial               # rt-test, then the same for the kernels on trial (HEP.MLIR.Trial)
 ```
 
 `make rt-test` finds LLVM through `brew --prefix llvm`, or `LLVM_BIN=...`. CI (`.github/workflows/check.yml`) runs all three, using a prebuilt Agda from `wenkokke/setup-agda` on `ubuntu-22.04`, as `agda-reals` and `agda-mlir` do. A run takes about 9 minutes without cached interfaces.

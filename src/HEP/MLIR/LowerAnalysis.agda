@@ -210,6 +210,41 @@ updateOf a =
   lowerUniverses (planOf a) (nCuts a) (scratchOf a) (neededBy a) (elaborate a)
                  (universes (planVars (planOf a)))
 
+-- The columns of a schema, as arguments of a kernel: declared, by name only, and
+-- their types.
+memrefTy : BTy → String
+memrefTy num  = "memref<?xf64>"
+memrefTy bool = "memref<?xi8>"
+
+fieldArgs : String → Fields → String
+fieldArgs c []             = ""
+fieldArgs c ((n , τ) ∷ fs) =
+  "%obj_" ++ c ++ "." ++ n ++ ": " ++ memrefTy τ ++ ", " ++ fieldArgs c fs
+
+columnArgs : Schema → String
+columnArgs []             = ""
+columnArgs ((n ∶ τ) ∷ Γ)  = "%col_" ++ n ++ ": " ++ memrefTy τ ++ ", " ++ columnArgs Γ
+columnArgs ((c ∶* fs) ∷ Γ) =
+  "%off_" ++ c ++ ": memref<?xi64>, " ++ fieldArgs c fs ++ columnArgs Γ
+
+fieldNames : String → Fields → String
+fieldNames c []             = ""
+fieldNames c ((n , _) ∷ fs) = "%obj_" ++ c ++ "." ++ n ++ ", " ++ fieldNames c fs
+
+columnNames : Schema → String
+columnNames []              = ""
+columnNames ((n ∶ _) ∷ Γ)   = "%col_" ++ n ++ ", " ++ columnNames Γ
+columnNames ((c ∶* fs) ∷ Γ) = "%off_" ++ c ++ ", " ++ fieldNames c fs ++ columnNames Γ
+
+columnTypes : Schema → String
+columnTypes []              = ""
+columnTypes ((_ ∶ τ) ∷ Γ)   = memrefTy τ ++ ", " ++ columnTypes Γ
+columnTypes ((_ ∶* fs) ∷ Γ) = "memref<?xi64>, " ++ fieldTypes fs ++ columnTypes Γ
+  where
+    fieldTypes : Fields → String
+    fieldTypes []             = ""
+    fieldTypes ((_ , τ) ∷ gs) = memrefTy τ ++ ", " ++ fieldTypes gs
+
 private
   histMemref : Plan → String
   histMemref p =
@@ -218,40 +253,6 @@ private
 
   cutMemref : Plan → ℕ → String
   cutMemref p n = "memref<" ++ show (nVarSlots p) ++ "x" ++ show n ++ "x4xf64>"
-
-  memrefTy : BTy → String
-  memrefTy num  = "memref<?xf64>"
-  memrefTy bool = "memref<?xi8>"
-
-  fieldArgs : String → Fields → String
-  fieldArgs c []             = ""
-  fieldArgs c ((n , τ) ∷ fs) =
-    "%obj_" ++ c ++ "." ++ n ++ ": " ++ memrefTy τ ++ ", " ++ fieldArgs c fs
-
-  columnArgs : Schema → String
-  columnArgs []             = ""
-  columnArgs ((n ∶ τ) ∷ Γ)  = "%col_" ++ n ++ ": " ++ memrefTy τ ++ ", " ++ columnArgs Γ
-  columnArgs ((c ∶* fs) ∷ Γ) =
-    "%off_" ++ c ++ ": memref<?xi64>, " ++ fieldArgs c fs ++ columnArgs Γ
-
-  -- The same arguments, by name only.
-  fieldNames : String → Fields → String
-  fieldNames c []             = ""
-  fieldNames c ((n , _) ∷ fs) = "%obj_" ++ c ++ "." ++ n ++ ", " ++ fieldNames c fs
-
-  columnNames : Schema → String
-  columnNames []              = ""
-  columnNames ((n ∶ _) ∷ Γ)   = "%col_" ++ n ++ ", " ++ columnNames Γ
-  columnNames ((c ∶* fs) ∷ Γ) = "%off_" ++ c ++ ", " ++ fieldNames c fs ++ columnNames Γ
-
-  columnTypes : Schema → String
-  columnTypes []              = ""
-  columnTypes ((_ ∶ τ) ∷ Γ)   = memrefTy τ ++ ", " ++ columnTypes Γ
-  columnTypes ((_ ∶* fs) ∷ Γ) = "memref<?xi64>, " ++ fieldTypes fs ++ columnTypes Γ
-    where
-      fieldTypes : Fields → String
-      fieldTypes []             = ""
-      fieldTypes ((_ , τ) ∷ gs) = memrefTy τ ++ ", " ++ fieldTypes gs
 
   -- The text of the scratch, empty if there is none: the extra parameters of
   -- the body, their names and types where it is called, and the lines around
