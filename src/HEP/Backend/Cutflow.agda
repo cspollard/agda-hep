@@ -30,8 +30,8 @@ open import Data.String.Base using (String)
 open import HEP.DSL.Types using (Schema; Event; Row; row; weight; joinPath)
 open import HEP.DSL.Analysis
 open import HEP.DSL.Algebra using (AnalysisAlg; foldAnalysis)
-open import HEP.DSL.Param using (Param)
-open import HEP.DSL.Variations using (Universe; universes; variations)
+open import HEP.DSL.Point using (Point)
+open import HEP.DSL.Variations using (universes; defaultPoints)
 open import HEP.DSL.Generators using (belowᵍ)
 open import HEP.Semantics.Generators using (gen)
 open import HEP.Semantics.Weighted using (W)
@@ -48,7 +48,7 @@ record CutCtx (Γ : Schema) : Set where
     cRow     : Row Γ
     cPath    : String
     cWeight  : ℚ
-    cVar     : Universe
+    cVar     : Point
     cReached : Bool      -- did the event pass every enclosing cut?
 
 open CutCtx public
@@ -58,7 +58,7 @@ CutflowM Γ = CutCtx Γ → List CutEntry
 
 -- The line one event contributes at one cut: it counts only if every enclosing
 -- cut was passed (`reached`), and then as a pass or a fail.
-cutEntry : Universe → String → String → ℚ → Bool → Bool → CutEntry
+cutEntry : Point → String → String → ℚ → Bool → Bool → CutEntry
 cutEntry u path name w reached p =
   if reached
   then (if p then mkCutEntry u path name 1 0 w 0ℚ else mkCutEntry u path name 0 1 0ℚ w)
@@ -77,7 +77,7 @@ mergeCutEntry a b = mkCutEntry
   (failW a + failW b)
 
 -- A table with nothing counted.
-zeroRows : Universe → List (String × String) → List CutEntry
+zeroRows : Point → List (String × String) → List CutEntry
 zeroRows u = map (λ (p , n) → mkCutEntry u p n 0 0 0ℚ 0ℚ)
 
 -- The tables of some rows, added up line by line; `zero` if there are none.
@@ -86,7 +86,7 @@ addRows zero []       = zero
 addRows zero (t ∷ ts) = foldl (zipWith mergeCutEntry) t ts
 
 -- The line a leaf's record adds to the cutflow, if it is a tick.
-tickEntry : Universe → String → ℚ → Bool → Payload → List CutEntry
+tickEntry : Point → String → ℚ → Bool → Payload → List CutEntry
 tickEntry u path w reached (fillᵖ _ _ _) = []
 tickEntry u path w reached (tickᵖ n p)   = cutEntry u path n w reached p ∷ []
 
@@ -113,19 +113,19 @@ cutflowAlg = record
                   (map (λ y → body (rowCtxᶜ ctx y)) (gen (cVar ctx) g (cRow ctx)))
   }
 
--- One event, under each universe in `universes vs`.
-cutflowUnder : ∀ {Γ} → List Param → Analysis Γ → Event Γ → List CutEntry
+-- One event, under each point of `universes vs`.
+cutflowUnder : ∀ {Γ} → List Point → Analysis Γ → Event Γ → List CutEntry
 cutflowUnder vs a e =
   concatMap (λ u → foldAnalysis cutflowAlg a (mkCutCtx (row e) "" (weight e) u true))
             (universes vs)
 
 evalCutflow : ∀ {Γ} → Analysis Γ → Event Γ → List CutEntry
-evalCutflow a = cutflowUnder (variations a) a
+evalCutflow a = cutflowUnder (defaultPoints a) a
 
 -- Every row with nothing counted: the cutflow of no events.
 zeroCutflow : ∀ {Γ} → Analysis Γ → List CutEntry
 zeroCutflow a =
-  concatMap (λ u → zeroRows u (cutSites "" a)) (universes (variations a))
+  concatMap (λ u → zeroRows u (cutSites "" a)) (universes (defaultPoints a))
 
 -- The cutflow of a stream of events.
 cutflowStream : ∀ {Γ} → Analysis Γ → List (Event Γ) → List CutEntry

@@ -4,8 +4,8 @@
 -- by an arrow `f` (`along f`, which is `via (arrˢ f)`), does on an event of `Γ`
 -- is what it did on the event of `Δ` that `f` makes of it.
 --
---   * `transport-fills`: the fills, in the same order, in every universe;
---   * `transport-binState`: the histogram bins of a stream, per universe;
+--   * `transport-fills`: the fills, in the same order, at every point;
+--   * `transport-binState`: the histogram bins of a stream, per point;
 --   * `transport-cutflow`: the cutflow entries, names and counts.
 --
 -- The arrow is a generator of the syntax. The fills and the cutflow are so by
@@ -22,7 +22,7 @@ open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.DSL.Rename
 open import HEP.DSL.Arrow
-open import HEP.DSL.Variations using (Universe)
+open import HEP.DSL.Point using (Point)
 open import HEP.DSL.Sites public using (cutSites-rename)
 open import HEP.Backend.Eval
 open import HEP.Backend.Cutflow
@@ -45,8 +45,8 @@ transport-fills
   → ⟦ along f a ⟧ (mkCtx r p w u) ≡ ⟦ a ⟧ (mkCtx (⟦ f ⟧⇒ u r) p w u)
 transport-fills f a r p w u = eval-arr f a r p w u
 
--- The event of `Δ` that `f` makes of an event of `Γ`, in one universe.
-arrowEvent : Γ ⇒ Δ → Universe → Event Γ → Event Δ
+-- The event of `Δ` that `f` makes of an event of `Γ`, at one point.
+arrowEvent : Γ ⇒ Δ → Point → Event Γ → Event Δ
 arrowEvent f u e = mkEvent (weight e) (⟦ f ⟧⇒ u (row e))
 
 transport-binState

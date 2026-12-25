@@ -7,7 +7,6 @@ module PipelineTests where
 
 open import Data.Bool.Base using (true; false)
 open import Data.List.Base using (List; []; _∷_; length)
-open import Data.Maybe.Base using (nothing)
 open import Data.Nat.Base using (ℕ)
 open import Data.Rational.Base using (ℚ)
 open import Relation.Binary.PropositionalEquality using (_≡_; refl)
@@ -97,7 +96,7 @@ private
   body = hist1D "pt2" ptAxis (# "pt2")
 
 _ : evalStream (runPipeline doubled body) some
-    ≡ mkFill "pt2" nothing ptAxis (q 120) (q 1) ∷ []
+    ≡ mkFill "pt2" nominal ptAxis (q 120) (q 1) ∷ []
 _ = refl
 
 -- Two rows, the second on the new column.

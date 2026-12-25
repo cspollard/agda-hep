@@ -1,7 +1,7 @@
 {-# OPTIONS --without-K --safe #-}
 
 -- What an arrow between schemas means (`docs/Categories.md`, "Arrows"):
--- `⟦ f ⟧⇒`, a function on rows for each universe (`HEP.Semantics.Expr`).
+-- `⟦ f ⟧⇒`, a function on rows for each point (`HEP.Semantics.Expr`).
 --
 --   * `lookup-val`, `lookup-coll`: column by column, what it holds;
 --   * `arrow-fromRen`: the arrow of a renaming reads the row through it;
@@ -20,7 +20,7 @@ open import Relation.Binary.PropositionalEquality using (_≡_; refl; cong; cong
 open import HEP.DSL.Types
 open import HEP.DSL.Renaming
 open import HEP.DSL.Arrow
-open import HEP.DSL.Variations using (Universe)
+open import HEP.DSL.Point using (Point)
 open import HEP.Semantics.Expr using (evalExpr; evalExprs)
 open import HEP.Semantics.Expr public using (⟦_⟧⇒)
 open import HEP.Core.Program using (Program; run; define)
@@ -57,7 +57,7 @@ pull-wk : ∀ {n d} {v : ⟦ d ⟧ᶜ} (ρ : Ren Γ Δ) (r : Row Γ)
 pull-wk []      r = refl
 pull-wk (x ∷ ρ) r = cong (lookupRow r x ∷_) (pull-wk ρ r)
 
-arrow-pull : (f : Γ ⇒ Δ) (u : Universe) (r : Row Γ)
+arrow-pull : (f : Γ ⇒ Δ) (u : Point) (r : Row Γ)
            → pull (columnsOf f) (bindRow (evalExprs u r (valuesOf f)) r) ≡ ⟦ f ⟧⇒ u r
 arrow-pull []       u r = refl
 arrow-pull (e ∷ᵉ f) u r =
@@ -72,7 +72,7 @@ arrow-rename ρ r r′ q (e ∷ᵉ f) u =
   cong₂ _∷_ (rename-eval u ρ r r′ q e) (arrow-rename ρ r r′ q f u)
 arrow-rename ρ r r′ q (x ∷ᶜ f) u = cong₂ _∷_ (q x) (arrow-rename ρ r r′ q f u)
 
-arrow-reads : (f : Γ ⇒ Δ) (u : Universe) (r : Row Γ)
+arrow-reads : (f : Γ ⇒ Δ) (u : Point) (r : Row Γ)
             → Reads (columnsOf f) (bindRow (evalExprs u r (valuesOf f)) r) (⟦ f ⟧⇒ u r)
 arrow-reads f u r x =
   trans (pull-reads (columnsOf f) _ x) (cong (λ r′ → lookupRow r′ x) (arrow-pull f u r))

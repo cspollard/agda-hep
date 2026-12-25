@@ -46,6 +46,7 @@ module HEP.Examples.Counting where
 open import Algebra.Bundles using (CommutativeSemiring)
 open import Data.Bool.Base using (Bool; true; false; if_then_else_)
 open import Data.Fin.Base using (Fin; zero; suc; toℕ; remQuot)
+open import Data.Integer.Base using (1ℤ)
 open import Data.List.Base as List using (List; []; _∷_; concatMap; head; length; mapMaybe)
 open import Data.Maybe.Base using (Maybe; just; nothing; maybe′) renaming (_>>=_ to _>>=ᵐ_)
 open import Data.Nat.Base using (ℕ)
@@ -60,7 +61,7 @@ open import HEP.Category.Fold using (sumw)
 open import HEP.DSL.Analysis using (Analysis; Expr; #_; litN; guard; hist1D)
 open import HEP.DSL.Notation using (_∧_; _≥_)
 open import HEP.DSL.Types
-open import HEP.DSL.Variations using (Universe)
+open import HEP.DSL.Point as Point using (Point; _at_)
 open import HEP.Backend.FillsOnce using (fillsOnceAt)
 open import HEP.Examples.Toy using (Toy; jes; ptScaled)
 open import HEP.Semantics.Dependence using (fillsAt)
@@ -99,9 +100,9 @@ calibrate α (pt ∷ rest) = pt * (1ℚ + α * toℚ (dec 25 2)) ∷ rest
 pattern nominal = zero
 pattern up      = suc zero
 
-universe : Fin 2 → Universe
-universe nominal = nothing
-universe up      = just jes
+universe : Fin 2 → Point
+universe nominal = []
+universe up      = jes at 1ℤ
 
 shiftAt : Fin 2 → ℚ
 shiftAt nominal = 0ℚ
@@ -174,21 +175,21 @@ unweighted u r = trans (cong weight₁ (meaning-analysis u r)) (either (evalExpr
 nonNegative : ∀ u r → NonNegative (fillWeight u analysis h r)
 nonNegative u r = subst NonNegative (sym (unweighted u r)) _
 
--- The variation of the analysis is the shift of the event: in universe `s`, an
+-- The variation of the analysis is the shift of the event: at point `s`, an
 -- event lands where the shifted event lands nominally.
 lands-shifted : ∀ s r → landing (universe s) analysis h 4 r
-                        ≡ landing nothing analysis h 4 (calibrate (shiftAt s) r)
+                        ≡ landing Point.nominal analysis h 4 (calibrate (shiftAt s) r)
 lands-shifted s r = trans (lands (universe s) r)
-  (trans (cong₂ binAt (selects s r) (scales s r)) (sym (lands nothing (calibrate (shiftAt s) r))))
+  (trans (cong₂ binAt (selects s r) (scales s r)) (sym (lands Point.nominal (calibrate (shiftAt s) r))))
   where
     selects : ∀ s r → evalExpr (universe s) r passes
-                      ≡ evalExpr nothing (calibrate (shiftAt s) r) passes
+                      ≡ evalExpr Point.nominal (calibrate (shiftAt s) r) passes
     selects nominal (pt ∷ rest) =
-      cong (λ x → evalExpr nothing (x ∷ rest) passes) (sym (ℚP.*-identityʳ pt))
+      cong (λ x → evalExpr Point.nominal (x ∷ rest) passes) (sym (ℚP.*-identityʳ pt))
     selects up      (pt ∷ rest) = refl
 
     scales : ∀ s r → evalExpr (universe s) r ptScaled
-                     ≡ evalExpr nothing (calibrate (shiftAt s) r) ptScaled
+                     ≡ evalExpr Point.nominal (calibrate (shiftAt s) r) ptScaled
     scales nominal (pt ∷ rest) = sym (ℚP.*-identityʳ pt)
     scales up      (pt ∷ rest) = refl
 
@@ -238,10 +239,10 @@ module Experiment
 
   -- What the analysis makes of it: the yields in the four bins.
   yield : Fin 2 → ℚ → M (Fin 4)
-  yield p α = yields nothing analysis h 4 (recorded p α)
+  yield p α = yields Point.nominal analysis h 4 (recorded p α)
 
   ν : Θ → M (Fin 4)
-  ν θ = yields nothing analysis h 4 (nature θ)
+  ν θ = yields Point.nominal analysis h 4 (nature θ)
 
   -- The strength enters through a sum of two terms, so this is exact.
   strengths : Θ → Fin 2 → W
@@ -259,16 +260,16 @@ module Experiment
   ----------------------------------------------------------------------
 
   -- Both processes are simulated at the nominal shift, and the analysis is run
-  -- on each in both universes. These are the yields that the runs estimate.
+  -- on each at both points. These are the yields that the runs estimate.
   run : Fin 2 → Fin 2 → M (Fin 4)
   run p s = yields (universe s) analysis h 4
     (corrected (universe s) analysis h (nonNegative (universe s)) (produced p))
 
   -- They are nature's, at the shifts that are run.
   describes : ∀ p s → Describes (universe s) analysis h (nonNegative (universe s)) (produced p)
-                                nothing analysis h (recorded p (shiftAt s)) 4
+                                Point.nominal analysis h (recorded p (shiftAt s)) 4
   describes p s =
-    describes-changed (universe s) analysis h (nonNegative (universe s)) nothing analysis h 4
+    describes-changed (universe s) analysis h (nonNegative (universe s)) Point.nominal analysis h 4
       (calibrate (shiftAt s)) (unweighted (universe s)) (lands-shifted s) (produced p)
 
   -- A bin of a histogram of the DSL, on a sample.
@@ -288,7 +289,7 @@ module Experiment
     unbiased : ∀ p s b → Expect (draws (size p) (law p)) (content s b) (bin (yield p (shiftAt s)) b)
     unbiased p s b =
       estimates-data analysis h once (universe s) (nonNegative (universe s)) 4 b
-        (size p) (law-prob p) (represents p) nothing analysis h (describes p s) (finite p s b)
+        (size p) (law-prob p) (represents p) Point.nominal analysis h (describes p s) (finite p s b)
 
     -- So are the total yields at `θ`, from two independent samples, if the
     -- interpolation is linear with coefficients `c` that are not negative at `θ`.
@@ -329,13 +330,13 @@ module Experiment
 
   -- How data comes about: nature is Poisson, and the analysis selects events.
   observed : Θ → M Counts
-  observed θ = map (mapMaybe (landing nothing analysis h 4)) (PPP (nature θ))
+  observed θ = map (mapMaybe (landing Point.nominal analysis h 4)) (PPP (nature θ))
              ⊗ PPP (constantly (calibrationRate (shift θ)) (ret tt))
 
   -- On data, the histogram of the DSL holds the counts.
   data-histogram : ∀ b rs → content nominal b (List.map (mkEvent 1ℚ) rs)
-                            ≡ fromℕℚ (count b (mapMaybe (landing nothing analysis h 4) rs))
-  data-histogram = data-counts analysis h once nothing (unweighted nothing)
+                            ≡ fromℕℚ (count b (mapMaybe (landing Point.nominal analysis h 4) rs))
+  data-histogram = data-counts analysis h once Point.nominal (unweighted Point.nominal)
 
   calibration : Likelihood (λ θ → PPP (constantly (calibrationRate (shift θ)) (ret tt)))
   calibration = reparametrise shift (counted calibrationRate)
@@ -378,13 +379,13 @@ module Experiment
         process s = proj₁ (remQuot {2} 2 s)
         point   s = proj₂ (remQuot {2} 2 s)
 
-        histogram-at : Likelihood {Θ = ⊤} (λ _ → map (mapMaybe (landing nothing analysis h 4)) (PPP (nature θ)))
+        histogram-at : Likelihood {Θ = ⊤} (λ _ → map (mapMaybe (landing Point.nominal analysis h 4)) (PPP (nature θ)))
         histogram-at = record
           { reference = Exp (counting 4) ; L = λ _ → L̂ (together run) Î θ
           ; is-density = λ _ →
               density-at analysis h (λ s → universe (point s)) (λ s → produced (process s))
                 (λ s → nonNegative (universe (point s)))
-                analysis h nothing nature nature-finite 4 Î θ
+                analysis h Point.nominal nature nature-finite 4 Î θ
                 (mixture-agrees {c = strengths} {g = shift} {I = I} {κ = run} {μ = yield} {ν = ν}
                   ν-mixture θ right) }
 

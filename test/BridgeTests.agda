@@ -6,7 +6,6 @@ module BridgeTests where
 
 open import Data.Bool.Base using (true; false)
 open import Data.List.Base using (List; []; _∷_; [_])
-open import Data.Maybe.Base using (nothing; just)
 open import Data.Nat.Base using (ℕ)
 open import Data.Product.Base using (_,_)
 open import Data.Rational.Base using (ℚ)
@@ -26,10 +25,10 @@ private
   step = whereˢ (# "pass_trig") ⨾ weighˢ "id" (litN 3)
 
 -- A passing event is multiplied by the weight.
-_ : kept (simStep step (row (toyEvent 1 40 3 true false)) nothing)
+_ : kept (simStep step (row (toyEvent 1 40 3 true false)) nominal)
     ≡ [ ([] , q 3) , row (toyEvent 1 40 3 true false) ]
 _ = refl
 
 -- A failing one has no row.
-_ : kept (simStep step (row (toyEvent 1 40 3 false false)) nothing) ≡ []
+_ : kept (simStep step (row (toyEvent 1 40 3 false false)) nominal) ≡ []
 _ = refl

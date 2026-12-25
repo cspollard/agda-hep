@@ -6,7 +6,7 @@ module EqualTests where
 
 open import Data.List.Base using (List; []; _∷_)
 open import Data.List.Relation.Binary.Permutation.Propositional using (_↭_)
-open import Data.Maybe.Base using (nothing)
+open import Data.Product.Base using (_,_)
 open import Relation.Binary.PropositionalEquality using (_≡_; refl)
 
 open import HEP.DSL.Types
@@ -36,8 +36,8 @@ private
   _ : apart ≋ together
   _ = ≈ᵗ-≋ same
 
-  _ : ∀ es → binContent nothing apart "pt" 4 es ≡ binContent nothing together "pt" 4 es
-  _ = ≈ᵗ-binContent same nothing "pt" 4
+  _ : ∀ es → binContent nominal apart "pt" 4 es ≡ binContent nominal together "pt" 4 es
+  _ = ≈ᵗ-binContent same nominal "pt" 4
 
   _ : ∀ es → streamCutflowUnder [] apart es ↭ streamCutflowUnder [] together es
   _ = ≈ᵗ-streamCutflow same []
@@ -50,5 +50,5 @@ private
   vanishes : guard (ge ptScaled (litN 25)) (empty {Toy}) ≈ᵗ empty
   vanishes = FreeAnalyses.act-none _
 
-  _ : variations (guard (ge ptScaled (litN 25)) (empty {Toy})) ≡ jes ∷ []
+  _ : variations (guard (ge ptScaled (litN 25)) (empty {Toy})) ≡ (jes , up) ∷ []
   _ = refl

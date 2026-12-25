@@ -28,7 +28,8 @@ open import Relation.Nullary.Decidable using (yes; no; does)
 open import HEP.DSL.Types using (Axis; nBins; sameAxis)
 open import HEP.DSL.Analysis
 open import HEP.DSL.Generators using (slotsᵍ)
-open import HEP.DSL.Param using (Param; module Union)
+open import HEP.DSL.Param using (module Union)
+open import HEP.DSL.Point using (Shift)
 open import HEP.DSL.Variations using (variations)
 open import HEP.Core.Program using (Program; skip; _&_; onlyIf; scale; put; forObjects; define; moments; counts; histSites)
 open import HEP.Core.Elaborate using (elaborate)
@@ -94,7 +95,7 @@ record StaticReport : Set where
   field
     hists          : List (String × Axis)
     sfSlots        : List String
-    varIds         : List Param
+    varIds         : List Shift
     hasDuplicateSF : Bool
     hasHistConflict : Bool
 
@@ -116,7 +117,7 @@ nonNull []      = false
 nonNull (_ ∷ _) = true
 
 -- The variations come from `variations`, the same function that decides which
--- universes the evaluator runs. The histograms and their clashes are read off
+-- points the evaluator runs. The histograms and their clashes are read off
 -- the elaborated program, so their paths are the ones the evaluator and the
 -- kernels use.
 analyze : ∀ {Γ} → Analysis Γ → StaticReport

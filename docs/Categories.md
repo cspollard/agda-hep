@@ -14,7 +14,7 @@ This is the design. Read it before adding a construct. For a first look read [`I
 | Kind | What it is | Code |
 |---|---|---|
 | **Pure map** | a function of one row, written as syntax: an expression, a fold over a collection, an arrow `Γ ⇒ Δ` between schemas | [`HEP.DSL.Expr`](../src/HEP/DSL/Expr.agda), [`HEP.DSL.Arrow`](../src/HEP/DSL/Arrow.agda), [`HEP.DSL.Collection`](../src/HEP/DSL/Collection.agda) |
-| **Step** | a row to a list of rows, each with a channel path and a weight. Steps compose: they are the free category `𝕊` on the generators `Gen`, and `𝕄 u : 𝕊 → 𝕂` gives their meaning in the variation `u` | [`HEP.DSL.Generators`](../src/HEP/DSL/Generators.agda), [`HEP.DSL.Step`](../src/HEP/DSL/Step.agda), [`HEP.Semantics.Generators`](../src/HEP/Semantics/Generators.agda) |
+| **Step** | a row to a list of rows, each with a channel path and a weight. Steps compose: they are the free category `𝕊` on the generators `Gen`, and `𝕄 u : 𝕊 → 𝕂` gives their meaning at the point `u` of parameter space | [`HEP.DSL.Generators`](../src/HEP/DSL/Generators.agda), [`HEP.DSL.Step`](../src/HEP/DSL/Step.agda), [`HEP.Semantics.Generators`](../src/HEP/Semantics/Generators.agda) |
 | **Observation** | what is recorded. `Analysis` is the free presheaf of commutative monoids on the leaves, over `𝕊`: a leaf, `empty`, `a ∥ b`, or a generator in front of an analysis | [`HEP.DSL.Analysis`](../src/HEP/DSL/Analysis.agda), [`HEP.Category.FreePresheaf`](../src/HEP/Category/FreePresheaf.agda) |
 
 Because analyses are free, choosing what each leaf means fixes the meaning of all of them. That is `meaning`, a natural transformation into bags of records ([`HEP.Semantics.Meaning`](../src/HEP/Semantics/Meaning.agda)). Every output is computed from it.
@@ -79,7 +79,7 @@ Laws of the effect behind a step are proved for any monad `N`, with `P X = N (1 
 
 ## Arrows between schemas
 
-An arrow `Γ ⇒ Δ` gives, for each scalar column of `Δ`, an expression on `Γ`, and for each collection of `Δ`, a collection of `Γ` passed on whole. It means a function on rows, one per variation (`⟦_⟧⇒`). Identity, projection, renaming, calibrating a scalar column and `let` are all arrows.
+An arrow `Γ ⇒ Δ` gives, for each scalar column of `Δ`, an expression on `Γ`, and for each collection of `Δ`, a collection of `Γ` passed on whole. It means a function on rows, one per point (`⟦_⟧⇒`). Identity, projection, renaming, calibrating a scalar column and `let` are all arrows.
 
 - **Arrows compose as steps, not as one arrow.** If `f` computes `HT` by a fold and `g` uses `HT` inside another fold, `g ∘ f` cannot be written as expressions. So never substitute a definition into a fold's body: the composite is `arr f ⨾ arr g`, and in general a new value is bound, once.
 - **A renaming** (`Ren`, [`HEP.DSL.Rename`](../src/HEP/DSL/Rename.agda)) replaces references and copies nothing. `byName` matches columns by name.

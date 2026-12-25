@@ -5,7 +5,7 @@
 -- column `ρ` gives, what `r′` holds at each column. Then on `r` the renaming of
 -- a thing does what the thing does on `r′`:
 --
---   * `rename-eval`: expressions have the same value, in every universe;
+--   * `rename-eval`: expressions have the same value, at every point;
 --   * `run-rename`: a core program emits the same.
 --
 -- What it means for analyses is in `HEP.Semantics.Rename`.
@@ -25,8 +25,8 @@ open import HEP.DSL.Expr
   using (Expr; Exprs; col; lit; litB; add; mul; ge; eqN; andB; orB; notB; ite;
          varied; fold; done; _≔_⨾_)
 open import HEP.DSL.Renaming
-open import HEP.DSL.Variations using (Universe)
-open import HEP.Semantics.Expr using (evalExpr; evalExprs; active)
+open import HEP.DSL.Point using (Point; active)
+open import HEP.Semantics.Expr using (evalExpr; evalExprs)
 open import HEP.Core.Algebra using (cata; cata-cong)
 open import HEP.Core.Program
   using (run; Program; skip; _&_; onlyIf; scale; put; forObjects; define; moments; counts)
@@ -148,7 +148,7 @@ rename-eval u ρ r r′ q (ite c t f) =
   cong₃ (λ x y z → if x then y else z)
         (rename-eval u ρ r r′ q c) (rename-eval u ρ r r′ q t)
         (rename-eval u ρ r r′ q f)
-rename-eval u ρ r r′ q (varied v a b) with active u v
+rename-eval u ρ r r′ q (varied v s a b) with active u v s
 ... | true  = rename-eval u ρ r r′ q b
 ... | false = rename-eval u ρ r r′ q a
 rename-eval u ρ r r′ q (fold {fs} c items start step result) =

@@ -279,7 +279,7 @@ rename ρ (andB a b)     = andB (rename ρ a) (rename ρ b)
 rename ρ (orB a b)      = orB (rename ρ a) (rename ρ b)
 rename ρ (notB a)       = notB (rename ρ a)
 rename ρ (ite c t f)    = ite (rename ρ c) (rename ρ t) (rename ρ f)
-rename ρ (varied v a b) = varied v (rename ρ a) (rename ρ b)
+rename ρ (varied p s a b) = varied p s (rename ρ a) (rename ρ b)
 rename ρ (fold {fs} c items start step result) =
   fold (ren ρ c) (renames (innerʳ fs ρ) items) start step result
 
@@ -308,7 +308,7 @@ rename-id (andB a b)     = cong₂ andB (rename-id a) (rename-id b)
 rename-id (orB a b)      = cong₂ orB (rename-id a) (rename-id b)
 rename-id (notB a)       = cong notB (rename-id a)
 rename-id (ite c t f)    = cong₃ ite (rename-id c) (rename-id t) (rename-id f)
-rename-id (varied v a b) = cong₂ (varied v) (rename-id a) (rename-id b)
+rename-id (varied p s a b) = cong₂ (varied p s) (rename-id a) (rename-id b)
 rename-id (fold {fs} c items start step result) =
   cong₂ (λ c′ i → fold c′ i start step result)
         (ren-id c)
@@ -332,7 +332,7 @@ rename-∘ ρ σ (orB a b)      = cong₂ orB (rename-∘ ρ σ a) (rename-∘ �
 rename-∘ ρ σ (notB a)       = cong notB (rename-∘ ρ σ a)
 rename-∘ ρ σ (ite c t f)    =
   cong₃ ite (rename-∘ ρ σ c) (rename-∘ ρ σ t) (rename-∘ ρ σ f)
-rename-∘ ρ σ (varied v a b) = cong₂ (varied v) (rename-∘ ρ σ a) (rename-∘ ρ σ b)
+rename-∘ ρ σ (varied p s a b) = cong₂ (varied p s) (rename-∘ ρ σ a) (rename-∘ ρ σ b)
 rename-∘ ρ σ (fold {fs} c items start step result) =
   cong₂ (λ c′ i → fold c′ i start step result)
         (ren-∘ ρ σ c)

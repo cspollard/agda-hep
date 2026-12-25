@@ -1,7 +1,7 @@
 {-# OPTIONS --without-K --safe #-}
 
 -- THE meaning (`docs/Semantics.md`): `meaning u a` gives, for an event, a bag of
--- records in the universe `u`. A record holds values, never expressions.
+-- records at the point `u`. A record holds values, never expressions.
 --
 --   * `meaning` is `HEP.Category.FreePresheaf.Extend.interpret` in the presheaf of
 --     observations, so it is a natural transformation: `natural` is transport,
@@ -47,7 +47,7 @@ open import HEP.DSL.Types
 open import HEP.DSL.Analysis hiding (add)
 open import HEP.DSL.Generators
 open import HEP.DSL.Arrow using (_⇒_)
-open import HEP.DSL.Variations using (Universe)
+open import HEP.DSL.Point using (Point)
 open import HEP.Semantics.Expr using (evalExpr; evalExprs; ⟦_⟧⇒)
 open import HEP.Semantics.Weighted
 open import HEP.Semantics.Generators
@@ -63,7 +63,7 @@ private variable
 Bag : CommutativeMonoid 0ℓ 0ℓ
 Bag = ++-commutativeMonoid {A = Record}
 
-module Meaning (u : Universe) = Extend (Output.outputs Bag u) (records u)
+module Meaning (u : Point) = Extend (Output.outputs Bag u) (records u)
 
 open Output Bag using (add)
 
@@ -72,7 +72,7 @@ open Output Bag using (add)
 -- slower. Its equations are here and under "One generator" below. To evaluate
 -- it, say `opaque unfolding meaning`.
 opaque
-  meaning : Universe → Analysis Γ → W → Row Γ → List Record
+  meaning : Point → Analysis Γ → W → Row Γ → List Record
   meaning u = Meaning.interpret u
 
   meaning-none : ∀ u w (r : Row Γ) → meaning u empty w r ≡ []
@@ -222,7 +222,7 @@ meaning-bind u es a w r =
 -- Every homomorphism out of bags of records
 ------------------------------------------------------------------------
 
-module Image {X : CommutativeMonoid 0ℓ 0ℓ} (h : Category._⇒_ CMon Bag X) (u : Universe) where
+module Image {X : CommutativeMonoid 0ℓ 0ℓ} (h : Category._⇒_ CMon Bag X) (u : Point) where
   private module X = CommutativeMonoid X
   module AtLeaves = Extend (Output.outputs X u) (λ l w r → ⟦ h ⟧ʰ (records u l w r))
 

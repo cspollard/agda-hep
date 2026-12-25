@@ -1,7 +1,7 @@
 {-# OPTIONS --without-K --safe #-}
 
 -- Facts about the plan that a kernel's correctness rests on: different
--- universes and different histograms get different slots, every histogram a
+-- points and different histograms get different slots, every histogram a
 -- program fills is in the plan, and the slots listed as copies of nominal are
 -- exactly the ones that are not filled.
 module HEP.Backend.PlanProofs where
@@ -20,8 +20,6 @@ open import Data.List.Relation.Unary.AllPairs using ([]; _∷_)
 open import Data.List.Relation.Unary.Any using (Any; here; there)
 open import Data.List.Relation.Unary.Unique.Propositional using (Unique)
 import Data.List.Relation.Unary.Unique.Propositional.Properties as UniqueP
-open import Data.Maybe.Base using (just; nothing)
-open import Data.Maybe.Properties using (just-injective)
 open import Data.Nat.Base using (ℕ; suc)
 open import Data.Nat.Properties using (suc-injective)
 open import Data.Product.Base using (Σ; _×_; _,_; proj₁; proj₂)
@@ -32,15 +30,18 @@ import Data.String.Properties as StrP
 open import Data.Unit.Base using (⊤; tt)
 open import Relation.Binary.PropositionalEquality
   using (_≡_; _≢_; refl; sym; trans; cong; subst)
-open import Relation.Nullary.Decidable.Core using (yes; no; T?; proof)
+open import Relation.Nullary.Decidable.Core using (yes; no; T?; proof; does)
 open import Relation.Nullary.Reflects using (Reflects; invert)
 
 open import HEP.DSL.Types using (Schema; Axis; Row; innerRow; lookupRow; bindRow)
 open import HEP.DSL.Analysis
 open import HEP.DSL.Arrow using (valuesOf)
 open import HEP.DSL.Generators using (varsˡ; varsᵍ)
-open import HEP.DSL.Param using (Param; unionᵖ; _≟ᵖ_; _≡ᵖ_)
-open import HEP.DSL.Variations using (Universe; universes; exprVars; exprsVars; variations)
+open import HEP.DSL.Point
+  using (Shift; Point; nominal; atShift; unionˢ; shiftOf; _≟ˢ_; _≟ᵖᵗ_)
+open import HEP.DSL.Point using (Point)
+open import HEP.DSL.Variations
+  using (universes; exprVars; exprsVars; variations; defaultPoints)
 open import HEP.DSL.Dependence using (reaches; selects)
 open import HEP.Backend.Eval using (evalExprs; evalExpr)
 open import HEP.Core.Program
@@ -55,21 +56,21 @@ private
     Γ : Schema
 
 ------------------------------------------------------------------------
--- The variations of an analysis are listed once each
+-- The shifts of an analysis are listed once each, and so are its points
 ------------------------------------------------------------------------
 
 private
-  absent : ∀ k zs → any (k ≡ᵖ_) zs ≡ false → All (k ≢_) zs
+  absent : ∀ (k : Shift) zs → any (λ x → does (k ≟ˢ x)) zs ≡ false → All (k ≢_) zs
   absent k []       _ = []
-  absent k (z ∷ zs) p with k ≡ᵖ z in eq
-  ... | false = invert (subst (Reflects (k ≡ z)) eq (proof (k ≟ᵖ z))) ∷ absent k zs p
+  absent k (z ∷ zs) p with does (k ≟ˢ z) in eq
+  ... | false = invert (subst (Reflects (k ≡ z)) eq (proof (k ≟ˢ z))) ∷ absent k zs p
 
-unionᵖ-unique : ∀ xs {ys} → Unique ys → Unique (unionᵖ xs ys)
-unionᵖ-unique []       u = u
-unionᵖ-unique (k ∷ xs) {ys} u
-  with any (k ≡ᵖ_) (unionᵖ xs ys) in eq
-... | true  = unionᵖ-unique xs u
-... | false = absent k _ eq ∷ unionᵖ-unique xs u
+unionˢ-unique : ∀ xs {ys} → Unique ys → Unique (unionˢ xs ys)
+unionˢ-unique []       u = u
+unionˢ-unique (k ∷ xs) {ys} u
+  with any (λ x → does (k ≟ˢ x)) (unionˢ xs ys) in eq
+... | true  = unionˢ-unique xs u
+... | false = absent k _ eq ∷ unionˢ-unique xs u
 
 exprVars-unique : ∀ {Γ τ} (e : Expr Γ τ) → Unique (exprVars e)
 exprsVars-unique : ∀ {Γ fs} (es : Exprs Γ fs) → Unique (exprsVars es)
@@ -77,63 +78,74 @@ exprVars-unique (col _)      = []
 exprVars-unique (lit _)      = []
 exprVars-unique (litB _)     = []
 exprVars-unique (fold _ items start step result) =
-  unionᵖ-unique (exprsVars items)
-    (unionᵖ-unique (exprsVars start)
-      (unionᵖ-unique (exprsVars step) (exprVars-unique result)))
-exprVars-unique (add a b)    = unionᵖ-unique (exprVars a) (exprVars-unique b)
-exprVars-unique (mul a b)    = unionᵖ-unique (exprVars a) (exprVars-unique b)
-exprVars-unique (ge a b)     = unionᵖ-unique (exprVars a) (exprVars-unique b)
-exprVars-unique (eqN a b)    = unionᵖ-unique (exprVars a) (exprVars-unique b)
-exprVars-unique (andB a b)   = unionᵖ-unique (exprVars a) (exprVars-unique b)
-exprVars-unique (orB a b)    = unionᵖ-unique (exprVars a) (exprVars-unique b)
+  unionˢ-unique (exprsVars items)
+    (unionˢ-unique (exprsVars start)
+      (unionˢ-unique (exprsVars step) (exprVars-unique result)))
+exprVars-unique (add a b)    = unionˢ-unique (exprVars a) (exprVars-unique b)
+exprVars-unique (mul a b)    = unionˢ-unique (exprVars a) (exprVars-unique b)
+exprVars-unique (ge a b)     = unionˢ-unique (exprVars a) (exprVars-unique b)
+exprVars-unique (eqN a b)    = unionˢ-unique (exprVars a) (exprVars-unique b)
+exprVars-unique (andB a b)   = unionˢ-unique (exprVars a) (exprVars-unique b)
+exprVars-unique (orB a b)    = unionˢ-unique (exprVars a) (exprVars-unique b)
 exprVars-unique (notB a)     = exprVars-unique a
 exprVars-unique (ite c t f)  =
-  unionᵖ-unique (exprVars c) (unionᵖ-unique (exprVars t) (exprVars-unique f))
-exprVars-unique (varied v a b) =
-  unionᵖ-unique (v ∷ []) (unionᵖ-unique (exprVars a) (exprVars-unique b))
+  unionˢ-unique (exprVars c) (unionˢ-unique (exprVars t) (exprVars-unique f))
+exprVars-unique (varied p s a b) =
+  unionˢ-unique (shiftOf p s) (unionˢ-unique (exprVars a) (exprVars-unique b))
 
 exprsVars-unique done         = []
-exprsVars-unique (n ≔ e ⨾ es) = unionᵖ-unique (exprVars e) (exprsVars-unique es)
+exprsVars-unique (n ≔ e ⨾ es) = unionˢ-unique (exprVars e) (exprsVars-unique es)
 
 variations-unique : ∀ (a : Analysis Γ) → Unique (variations a)
 variations-unique empty     = []
-variations-unique (a ∥ b)   = unionᵖ-unique (variations a) (variations-unique b)
-variations-unique (leaf l)  = unionᵖ-unique (varsˡ l) []
-variations-unique (act g a) = unionᵖ-unique (varsᵍ g) (variations-unique a)
+variations-unique (a ∥ b)   = unionˢ-unique (variations a) (variations-unique b)
+variations-unique (leaf l)  = unionˢ-unique (varsˡ l) []
+variations-unique (act g a) = unionˢ-unique (varsᵍ g) (variations-unique a)
 
-universes-unique : ∀ {vs} → Unique vs → Unique (universes vs)
-universes-unique {vs} u = fresh vs ∷ UniqueP.map⁺ just-injective u
-  where
-    fresh : ∀ ws → All (nothing ≢_) (map just ws)
-    fresh []       = []
-    fresh (w ∷ ws) = (λ ()) ∷ fresh ws
+private
+  atShift-injective : ∀ {x y} → atShift x ≡ atShift y → x ≡ y
+  atShift-injective refl = refl
 
-∈-universes : ∀ {x vs} → just x ∈ universes vs → x ∈ vs
-∈-universes (there m) with ∈-map⁻ just m
-... | y , y∈ , refl = y∈
+  -- A shift alone is never the nominal point.
+  atShifts-nominal : ∀ xs → All (nominal ≢_) (map atShift xs)
+  atShifts-nominal []       = []
+  atShifts-nominal (x ∷ xs) = (λ ()) ∷ atShifts-nominal xs
+
+defaultPoints-unique : ∀ (a : Analysis Γ) → Unique (defaultPoints a)
+defaultPoints-unique a = UniqueP.map⁺ atShift-injective (variations-unique a)
+
+nominal∉defaultPoints : ∀ (a : Analysis Γ) → All (nominal ≢_) (defaultPoints a)
+nominal∉defaultPoints a = atShifts-nominal (variations a)
+
+universes-unique : ∀ {πs} → All (nominal ≢_) πs → Unique πs → Unique (universes πs)
+universes-unique n u = n ∷ u
+
+∈-universes : ∀ {π πs} → π ≢ nominal → π ∈ universes πs → π ∈ πs
+∈-universes π≢ (here eq)  = ⊥-elim (π≢ eq)
+∈-universes _  (there m)  = m
 
 ------------------------------------------------------------------------
 -- Slots determine what they are slots of
 ------------------------------------------------------------------------
 
 private
-  -- `findVarIdx (just v) xs` is one more than the position of `v`.
-  just-inj : ∀ {v w} xs → v ∈ xs → w ∈ xs
-           → findVarIdx (just v) xs ≡ findVarIdx (just w) xs → v ≡ w
-  just-inj {v} {w} (x ∷ xs) p q e with v ≟ᵖ x | w ≟ᵖ x
-  ... | yes v≡x | yes w≡x = trans v≡x (sym w≡x)
-  just-inj (x ∷ xs) (here v≡x) q e | no v≢x | _ = ⊥-elim (v≢x v≡x)
-  just-inj (x ∷ xs) p (here w≡x) e | _ | no w≢x = ⊥-elim (w≢x w≡x)
-  just-inj (x ∷ xs) (there p) (there q) e | no _ | no _ =
-    just-inj xs p q (cong suc (suc-injective (suc-injective e)))
+  -- The slot of a point that is not nominal is one more than its position.
+  at-inj : ∀ {x v y w} xs → (x ∷ v) ∈ xs → (y ∷ w) ∈ xs
+         → findVarIdx (x ∷ v) xs ≡ findVarIdx (y ∷ w) xs → x ∷ v ≡ y ∷ w
+  at-inj {x} {v} {y} {w} (z ∷ zs) p q e with (x ∷ v) ≟ᵖᵗ z | (y ∷ w) ≟ᵖᵗ z
+  ... | yes v≡z | yes w≡z = trans v≡z (sym w≡z)
+  at-inj (z ∷ zs) (here v≡z) q e | no v≢z | _ = ⊥-elim (v≢z v≡z)
+  at-inj (z ∷ zs) p (here w≡z) e | _ | no w≢z = ⊥-elim (w≢z w≡z)
+  at-inj (z ∷ zs) (there p) (there q) e | no _ | no _ =
+    at-inj zs p q (cong suc (suc-injective (suc-injective e)))
 
-slot-injective : ∀ {u u′ vs} → u ∈ universes vs → u′ ∈ universes vs
-               → findVarIdx u vs ≡ findVarIdx u′ vs → u ≡ u′
-slot-injective {nothing} {nothing} _ _ _  = refl
-slot-injective {nothing} {just _}  _ _ ()
-slot-injective {just _}  {nothing} _ _ ()
-slot-injective {just v}  {just w}  {vs} p q e =
-  cong just (just-inj vs (∈-universes p) (∈-universes q) e)
+slot-injective : ∀ {π π′ πs} → π ∈ universes πs → π′ ∈ universes πs
+               → findVarIdx π πs ≡ findVarIdx π′ πs → π ≡ π′
+slot-injective {[]}    {[]}    _ _ _  = refl
+slot-injective {[]}    {_ ∷ _} _ _ ()
+slot-injective {_ ∷ _} {[]}    _ _ ()
+slot-injective {_ ∷ _} {_ ∷ _} {πs} p q e =
+  at-inj πs (∈-universes (λ ()) p) (∈-universes (λ ()) q) e
 
 histIdx-injective : ∀ {k j xs} → MemHist k xs → MemHist j xs
                   → findHistIdx k xs ≡ findHistIdx j xs → k ≡ j
@@ -198,10 +210,10 @@ module _ (a : Analysis Γ) where
     vs = planVars p
     hs = planHists p
 
-    slot : Param → String × Axis → ℕ × ℕ
-    slot v h = findVarIdx (just v) vs , findHistIdx (proj₁ h) hs
+    slot : Point → String × Axis → ℕ × ℕ
+    slot v h = findVarIdx v vs , findHistIdx (proj₁ h) hs
 
-    unreached : Param → List (String × Axis)
+    unreached : Point → List (String × Axis)
     unreached v = filterᵇ (λ h → not (reaches a v (proj₁ h))) hs
 
     to-T : ∀ {b} → b ≡ false → T (not b)
@@ -212,14 +224,14 @@ module _ (a : Analysis Γ) where
 
   nominalCopies-complete
     : ∀ {v path ax} → v ∈ vs → (path , ax) ∈ hs → reaches a v path ≡ false
-    → (findVarIdx (just v) vs , findHistIdx path hs) ∈ nominalCopies a
+    → (findVarIdx v vs , findHistIdx path hs) ∈ nominalCopies a
   nominalCopies-complete {v} v∈ h∈ q =
     ∈-concatMap⁺ (λ v → map (slot v) (unreached v))
       (lose v∈ (∈-map⁺ (slot v) (∈-filter⁺ (λ h → T? (not (reaches a v (proj₁ h)))) h∈ (to-T q))))
 
   nominalCopies-sound
     : ∀ {x} → x ∈ nominalCopies a
-    → Σ Param λ v → Σ (String × Axis) λ h →
+    → Σ Point λ v → Σ (String × Axis) λ h →
         v ∈ vs × h ∈ hs × reaches a v (proj₁ h) ≡ false × x ≡ slot v h
   nominalCopies-sound m
     with find (∈-concatMap⁻ (λ v → map (slot v) (unreached v)) m)
@@ -228,18 +240,18 @@ module _ (a : Analysis Γ) where
   ... | h∈hs , t = v , h , v∈ , h∈hs , from-T t , eq
 
   private
-    unselected : List Param
+    unselected : List Point
     unselected = filterᵇ (λ v → not (selects v a)) vs
 
   cutCopies-complete
-    : ∀ {v} → v ∈ vs → selects v a ≡ false → findVarIdx (just v) vs ∈ cutCopies a
+    : ∀ {v} → v ∈ vs → selects v a ≡ false → findVarIdx v vs ∈ cutCopies a
   cutCopies-complete v∈ q =
-    ∈-map⁺ (λ v → findVarIdx (just v) vs)
+    ∈-map⁺ (λ v → findVarIdx v vs)
       (∈-filter⁺ (λ v → T? (not (selects v a))) v∈ (to-T q))
 
   cutCopies-sound
     : ∀ {x} → x ∈ cutCopies a
-    → Σ Param λ v → v ∈ vs × selects v a ≡ false × x ≡ findVarIdx (just v) vs
-  cutCopies-sound m with ∈-map⁻ (λ v → findVarIdx (just v) vs) m
+    → Σ Point λ v → v ∈ vs × selects v a ≡ false × x ≡ findVarIdx v vs
+  cutCopies-sound m with ∈-map⁻ (λ v → findVarIdx v vs) m
   ... | v , v∈ , eq with ∈-filter⁻ (λ v → T? (not (selects v a))) {xs = vs} v∈
   ... | v∈vs , t = v , v∈vs , from-T t , eq

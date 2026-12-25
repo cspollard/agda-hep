@@ -15,7 +15,6 @@ open import Data.Bool.Base using (Bool; true; false; _∧_; _∨_; not; if_then_
 open import Data.Empty using (⊥; ⊥-elim)
 open import Data.Fin.Base using (Fin; zero; suc; toℕ)
 open import Data.List.Base using (List; []; _∷_; _++_; foldl; foldr; map; concatMap; allFin)
-open import Data.Maybe.Base using (nothing)
 open import Data.Nat.Base using (ℕ; zero; suc; _≡ᵇ_) renaming (_≤_ to _≤ℕ_)
 open import Data.Product.Base using (_×_; _,_; proj₁; proj₂)
 open import Data.Rational.Base using (ℚ; 0ℚ; 1ℚ; _+_; _*_; _-_; -_; _≤ᵇ_)
@@ -31,9 +30,10 @@ open import Relation.Nullary.Decidable.Core using (does)
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
-open import HEP.DSL.Variations using (Universe; universes)
+open import HEP.DSL.Point using (Point; active; nominal; active-nominal)
+open import HEP.DSL.Variations using (universes)
 open import HEP.DSL.Dependence using (reaches; selects)
-open import HEP.Semantics.Expr using (evalExpr; evalExprs; active)
+open import HEP.Semantics.Expr using (evalExpr; evalExprs)
 open import HEP.Semantics.Output using (binOf)
 open import HEP.Backend.Plan
 open import HEP.Category.Fold using (BinMoments; mkMoments; sumw)
@@ -118,7 +118,7 @@ module _ (env : Env) where
     open Lower load flat
 
     lowerOne-correct : ∀ {τ} (e : Expr Δ τ)
-                     → asVal τ (sem (lowerOne e) a) ≡ evalExpr nothing ρ e
+                     → asVal τ (sem (lowerOne e) a) ≡ evalExpr nominal ρ e
     lowerOne-correct (col r)  = load-correct r
     lowerOne-correct (lit d)  = refl
     lowerOne-correct (litB b) = refl
@@ -137,11 +137,14 @@ module _ (env : Env) where
     lowerOne-correct (ite {bool} c t f) =
       cong₃ (λ x y z → if x then y else z)
             (lowerOne-correct c) (lowerOne-correct t) (lowerOne-correct f)
-    lowerOne-correct (varied v x y)    = lowerOne-correct x
+    lowerOne-correct (varied v s x y)  =
+      trans (lowerOne-correct x)
+            (cong (λ c → if c then evalExpr nominal ρ y else evalExpr nominal ρ x)
+                  (sym (active-nominal v s)))
     lowerOne-correct (fold r _ _ _ _) = ⊥-elim (flat r)
 
     lowerTup-correct : ∀ {fs} (es : Exprs Δ fs)
-                     → tupVal fs (sem (lowerTup es) a) ≡ evalExprs nothing ρ es
+                     → tupVal fs (sem (lowerTup es) a) ≡ evalExprs nominal ρ es
     lowerTup-correct done         = refl
     lowerTup-correct (_ ≔ e ⨾ es) = cong₂ _∷_ (lowerOne-correct e) (lowerTup-correct es)
 
@@ -228,14 +231,14 @@ module _ (env : Env) where
     : ∀ fs Γ ws c {it st} (items : Exprs (inner fs (vars ws ++ Γ)) it)
         (step : Exprs (vars (st ++ it)) st) i j b s
     → tupVal st (sem (lowerTurn fs Γ ws c items step) (((i , j) , b) , s))
-      ≡ evalExprs nothing
+      ≡ evalExprs nominal
           (stepRow (tupVal st s)
-                   (evalExprs nothing (eachRow env c fs Γ (tupVal ws b) i j) items)) step
+                   (evalExprs nominal (eachRow env c fs Γ (tupVal ws b) i j) items)) step
   turn-correct fs Γ ws c {it} {st} items step i j b s =
     trans (lowerTup-correct (projStep st it) (noCollsV (st ++ it))
              (s , itemsV) (stepRow (tupVal st s) (tupVal it itemsV))
              (λ r → projStep-correct st it r s itemsV) step)
-          (cong (λ x → evalExprs nothing (stepRow (tupVal st s) x) step)
+          (cong (λ x → evalExprs nominal (stepRow (tupVal st s) x) step)
                 (lowerTup-correct load (noColls fs) ((i , j) , b) row′ load-correct items))
     where
       itemsV = sem (lowerItems fs Γ ws c items) ((i , j) , b)
@@ -264,7 +267,7 @@ module _ (env : Env) where
   loop-body-correct fs Γ ws c {st = st} items start step result i b =
     trans (lowerOne-correct proj (noCollsV st) final (asRow (tupVal st final))
              (λ r → proj-correct r final) result)
-          (cong (λ s → evalExpr nothing (asRow s) result)
+          (cong (λ s → evalExpr nominal (asRow s) result)
                 (fusion (algebra (sem (lowerStart start) (lift tt))
                                  (λ s j → sem (lowerTurn fs Γ ws c items step) (((i , j) , b) , s)))
                         _ (tupVal st)
@@ -317,7 +320,7 @@ module _ (env : Env) where
   coll-lookup st []       c         []         i = storesObjs st c i
   coll-lookup st (_ ∷ ws) (there c) (v ∷ vals) i = coll-lookup st ws c vals i
 
-  module _ {Γ} {event : ℕ → Event Γ} (st : Stores env event) (w : Width) (u : Universe) where
+  module _ {Γ} {event : ℕ → Event Γ} (st : Stores env event) (w : Width) (u : Point) where
 
     private
       binary : ∀ {a b c : Set} (f : a → b → c) {x x′ y y′}
@@ -372,7 +375,7 @@ module _ (env : Env) where
 
         object = λ j → eachRow env c fs Γ bvals n j
 
-        one-object : ∀ j → evalExprs nothing (object j) (resolves u items)
+        one-object : ∀ j → evalExprs nominal (object j) (resolves u items)
                            ≡ evalExprs u (innerRow (objectOf j) r₀) items
         one-object j =
           trans (resolves-correct u (object j) items)
@@ -380,12 +383,12 @@ module _ (env : Env) where
                       (sym (innerRow-bound fs (objectOf j) bvals (row (event n)) columns)))
 
         one-step : ∀ s j
-                 → evalExprs nothing
-                     (stepRow s (evalExprs nothing (object j) (resolves u items)))
+                 → evalExprs nominal
+                     (stepRow s (evalExprs nominal (object j) (resolves u items)))
                      (resolves u step)
                    ≡ next alg s (objectOf j)
         one-step s j =
-          trans (cong (λ x → evalExprs nothing (stepRow s x) (resolves u step)) (one-object j))
+          trans (cong (λ x → evalExprs nominal (stepRow s x) (resolves u step)) (one-object j))
                 (resolves-correct u
                    (stepRow s (evalExprs u (innerRow (objectOf j) r₀) items)) step)
     lowerScalar-correct ws index bound (col {num} r) at₀ l =
@@ -425,7 +428,7 @@ module _ (env : Env) where
     lowerScalar-correct ws index bound (ite {bool} c t f) at₀ l =
       trans (maskAt-masks w _ l)
         (if-cong (lowerScalar-correct ws index bound c at₀ l) (lowerScalar-correct ws index bound t at₀ l) (lowerScalar-correct ws index bound f at₀ l))
-    lowerScalar-correct ws index bound (varied v a b) at₀ l with active u v
+    lowerScalar-correct ws index bound (varied v s a b) at₀ l with active u v s
     ... | true  = lowerScalar-correct ws index bound b at₀ l
     ... | false = lowerScalar-correct ws index bound a at₀ l
 
@@ -683,7 +686,7 @@ module _ (env : Env) where
 ------------------------------------------------------------------------
 
   module _ {Γ : Schema} (w : Width) (p : Plan) (n : ℕ) (s : Scratch)
-           (needed : (s : Summary) → Site s → Universe → Bool) {I : Obj}
+           (needed : (s : Summary) → Site s → Point → Bool) {I : Obj}
            (a₀ : ⟦ I ⟧ₒ) (ln : ℕ) (ρ : Fin (lanes w) → Row Γ) where
 
     -- What the program emits for the lanes that the mask keeps, at the point
@@ -700,9 +703,9 @@ module _ (env : Env) where
   -- One `put`, wherever its expression is lowered correctly: a histogram that
   -- squares each fill, one that goes through the scratch, and a cutflow row.
   module Puts {Γ : Schema} (w : Width) (p : Plan) (n : ℕ)
-              (needed : (s : Summary) → Site s → Universe → Bool) {I : Obj}
+              (needed : (s : Summary) → Site s → Point → Bool) {I : Obj}
               (a₀ : ⟦ I ⟧ₒ) (t ln : ℕ) (ρ : Fin (lanes w) → Row Γ)
-              (lower : Universe → ∀ {τ} → Expr Γ τ → I ⇒ ValObj w τ)
+              (lower : Point → ∀ {τ} → Expr Γ τ → I ⇒ ValObj w τ)
               (lower-ok : ∀ u {τ} (e : Expr Γ τ) l
                         → lane w τ (sem (lower u e) a₀) l ≡ evalExpr u (ρ l) e) where
     Ls : List (Fin (lanes w))
@@ -1031,7 +1034,7 @@ module _ (env : Env) where
   -- What a scope needs for the lowering in it to be correct: a way to say that
   -- the point `a` of the domain holds the row `ρ l` for each lane `l`, under
   -- which expressions and loops are right, kept by extending the scope.
-  record Sound {w p n s} (needed : (s : Summary) → Site s → Universe → Bool)
+  record Sound {w p n s} (needed : (s : Summary) → Site s → Point → Bool)
                (S : Scope w p n s) (t ln : ℕ) : Set₁ where
     open Scope S
     field
@@ -1059,7 +1062,7 @@ module _ (env : Env) where
 
   -- The values computed for a binding are the evaluator's, lane by lane.
   lowerAll-ok
-    : ∀ {w Γ I vs} (lower : Universe → ∀ {τ} → Expr Γ τ → I ⇒ ValObj w τ)
+    : ∀ {w Γ I vs} (lower : Point → ∀ {τ} → Expr Γ τ → I ⇒ ValObj w τ)
         (a : ⟦ I ⟧ₒ) (ρ : Fin (lanes w) → Row Γ)
     → (∀ u {τ} (e : Expr Γ τ) l → lane w τ (sem (lower u e) a) l ≡ evalExpr u (ρ l) e)
     → ∀ u (es : Exprs Γ vs) l
@@ -1343,7 +1346,7 @@ module _ (env : Env) where
           (λ q → trans (proj-correct q b) (cong (λ z → lookupRow (asRow z) q) values))
           (λ x → h l x) r
         where
-          low : Universe → ∀ {τ} → Expr _ τ → _ ⇒ ValObj one τ
+          low : Point → ∀ {τ} → Expr _ τ → _ ⇒ ValObj one τ
           low u′ e = Lower.lowerOne (BodySc.load σ) (BodySc.flat σ) (resolve u′ e)
 
           b = sem (lowerAll low u es) a
@@ -1391,8 +1394,8 @@ module _ (env : Env) where
   -- That computes what the model takes `eachObj` to mean, as far as anything
   -- later can tell: the two states read the same at this stamp, and neither has
   -- a later one. (They differ in the totals with old stamps.)
-  module _ (w : Width) (p : Plan) (n : ℕ) (s : Scratch) (needed : (s : Summary) → Site s → Universe → Bool)
-           (u : Universe) (c : String) (fs : Fields) (Γ : Schema) (vs : Fields)
+  module _ (w : Width) (p : Plan) (n : ℕ) (s : Scratch) (needed : (s : Summary) → Site s → Point → Bool)
+           (u : Point) (c : String) (fs : Fields) (Γ : Schema) (vs : Fields)
            (body : Program (inner fs (vars vs ++ Γ))) (i t ln : ℕ)
            (m : ⟦ MaskObj w ⟧ₒ) (x : ⟦ NumObj w ⟧ₒ) (b : ⟦ TupObjAt w vs ⟧ₒ) where
 
@@ -1502,7 +1505,7 @@ module _ (env : Env) where
 
   module _ {Γ} {event : ℕ → Event Γ} (st : Stores env event)
            (w : Width) (p : Plan) (n : ℕ) (s : Scratch)
-           (needed : (s : Summary) → Site s → Universe → Bool) where
+           (needed : (s : Summary) → Site s → Point → Bool) where
 
     private
       rowAt′ : ℕ → Fin (lanes w) → Row Γ
@@ -1529,7 +1532,7 @@ module _ (env : Env) where
           Holds : ∀ {Δ I} → RootSc w Γ Δ I → ⟦ I ⟧ₒ → (Fin (lanes w) → Row Δ) → Set
           Holds σ a ρ′ =
             ∀ l → Reads (RootSc.ρ σ)
-                        (rootRow st w nothing (ws σ) (sem (bndᵣ σ) a) (sem (ixᵣ σ) a) l)
+                        (rootRow st w nominal (ws σ) (sem (bndᵣ σ) a) (sem (ixᵣ σ) a) l)
                         (ρ′ l)
 
           lower-ok

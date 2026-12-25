@@ -71,7 +71,7 @@ subst σ (andB x y)       = andB (subst σ x) (subst σ y)
 subst σ (orB x y)        = orB (subst σ x) (subst σ y)
 subst σ (notB x)         = notB (subst σ x)
 subst σ (ite c t f)      = ite (subst σ c) (subst σ t) (subst σ f)
-subst σ (varied v x y)   = varied v (subst σ x) (subst σ y)
+subst σ (varied p s x y) = varied p s (subst σ x) (subst σ y)
 subst {J = J} σ (fold c _ _ _ _) = ⊥-elim (noCollsV J c)
 
 substs σ done         = done

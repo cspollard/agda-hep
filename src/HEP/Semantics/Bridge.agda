@@ -6,7 +6,7 @@
 --
 --   * `where′`, `weigh′`, `arrow′`: the arrows of a cut, a weight and an arrow
 --     between schemas; `simStep` composes them along a plain step.
---   * `𝕄-sim`: in every universe, the rows of `𝕄 u k` are the row of `simStep k`,
+--   * `𝕄-sim`: at every point, the rows of `𝕄 u k` are the row of `simStep k`,
 --     with its weight, if the event passes. A failed event still has a weight in
 --     `Sim`, which `𝕂` does not keep.
 --
@@ -33,7 +33,7 @@ open import HEP.DSL.Analysis using (Expr)
 open import HEP.DSL.Arrow using (_⇒_)
 open import HEP.DSL.Step
 open import HEP.DSL.Generators
-open import HEP.DSL.Variations using (Universe)
+open import HEP.DSL.Point using (Point)
 open import HEP.Category.Effect using (Effect; Sim; module Steps)
 open import HEP.Semantics.Expr using (evalExpr; ⟦_⟧⇒)
 open import HEP.Semantics.Weighted
@@ -42,9 +42,9 @@ open import HEP.Semantics.Generators
 private variable
   Γ Δ : Schema
 
--- Variations and weights: `V = Universe`, `K = ℚ` under multiplication.
+-- Variations and weights: `V = Point`, `K = ℚ` under multiplication.
 SimE : Effect
-SimE = Sim Universe ℚ 1ℚ _*_ ℚP.*-identityˡ ℚP.*-identityʳ ℚP.*-assoc
+SimE = Sim Point ℚ 1ℚ _*_ ℚP.*-identityˡ ℚP.*-identityʳ ℚP.*-assoc
 
 open Steps SimE public using (P; η; ext; bind)
 

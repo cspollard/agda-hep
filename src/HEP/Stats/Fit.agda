@@ -30,7 +30,7 @@ open import HEP.Backend.FillsOnce using (fillsOnceAt)
 open import HEP.Category.Fold using (sumw)
 open import HEP.DSL.Analysis using (Analysis)
 open import HEP.DSL.Types
-open import HEP.DSL.Variations using (Universe)
+open import HEP.DSL.Point using (Point)
 open import HEP.Semantics.Meaning.Lands using (landing; fillWeight)
 open import HEP.Semantics.Specification using (binContent)
 import HEP.Stats.Estimate as Estimate
@@ -100,12 +100,12 @@ exact {κ = κ} {I} {ν} θ p f =
 ----------------------------------------------------------------------
 
 module _
-  -- Simulation: the analysis `a` fills `h`, and runs in the universe `u s` on
+  -- Simulation: the analysis `a` fills `h`, and runs at the point `u s` on
   -- events that stand for `μ s`. A run may differ in either or both.
-  (a : Analysis Γ) (h : String) (u : Fin m → Universe) (μ : Fin m → M (Row Γ))
+  (a : Analysis Γ) (h : String) (u : Fin m → Point) (μ : Fin m → M (Row Γ))
   (nn : ∀ s r → NonNegative (fillWeight (u s) a h r))
   -- Data: the analysis `d` fills `h′`, and nature is `ν`.
-  (d : Analysis Δ) (h′ : String) (v : Universe) (ν : Θ → M (Row Δ))
+  (d : Analysis Δ) (h′ : String) (v : Point) (ν : Θ → M (Row Δ))
   (fin : ∀ θ → Finite (mass (ν θ)))
   (n : ℕ)
   where
@@ -149,7 +149,7 @@ module _
 -- them, so this does not make `L̂` unbiased (finite simulation, after L1).
 interpolated-unbiased
   : ∀ (a : Analysis Γ) h → fillsOnceAt h a ≡ true
-  → ∀ (u : Fin (suc m) → Universe) (nn : ∀ s r → NonNegative (fillWeight (u s) a h r))
+  → ∀ (u : Fin (suc m) → Point) (nn : ∀ s r → NonNegative (fillWeight (u s) a h r))
   → ∀ (c : Fin (suc m) → ℚ) (nnᶜ : ∀ s → NonNegative (c s))
   → ∀ k {P μ} → mass P ≈ 1ᵂ → Represents k P μ → (b : Fin n)
   → let κ = λ s → yields (u s) a h n (corrected (u s) a h (nn s) μ) in

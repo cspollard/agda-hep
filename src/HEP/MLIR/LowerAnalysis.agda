@@ -15,7 +15,7 @@ module HEP.MLIR.LowerAnalysis where
 open import Data.Bool.Base using (Bool; true; not; if_then_else_)
 open import Data.Char.Base using (Char)
 open import Data.List.Base using (List; []; _∷_; concat; concatMap; foldr; length; upTo) renaming (map to mapˡ; _++_ to _++ˡ_)
-open import Data.Maybe.Base using (Maybe; just; nothing)
+open import Data.Maybe.Base using (Maybe)
 open import Data.Nat.Base using (ℕ; zero; suc)
 open import Data.Nat.Show using (show)
 open import Data.Product.Base using (_×_; _,_; proj₁; proj₂)
@@ -30,10 +30,10 @@ open import HEP.DSL.Analysis using (Expr; Exprs; Analysis)
 open import HEP.DSL.Rename using (Ren; []; _∷_; idʳ; ren; rename; innerʳ)
 open import HEP.DSL.Arrow using (wk)
 open import HEP.Core.Rename using (renameᵖ)
-open import HEP.DSL.Variations using (Universe; universes)
+open import HEP.DSL.Point using (Point; active; nominal)
+open import HEP.DSL.Variations using (universes)
 open import HEP.DSL.Dependence using (reaches; selects)
 open import HEP.DSL.Sites using (cutSites)
-open import HEP.Semantics.Expr using (active)
 open import HEP.Backend.FillsOnce using (fillsOnce; fillsOnceAt)
 open import HEP.Backend.Plan
 open import HEP.Core.Program using (Summary; moments; counts; Site; Program)
@@ -68,11 +68,11 @@ projAt {ws = _ ∷ _} here      = π₁
 projAt {ws = _ ∷ _} (there r) = projAt r ∘ π₂
 
 -- An expression over the input columns of `Γ` and the values `ws`, both read
--- from `I`. The universe is known at lowering time, so `varied` picks a side
+-- from `I`. The point is known at lowering time, so `varied` picks a side
 -- here and costs nothing at run time.
 lowerScalar : ∀ {Γ I τ} (w : Width) (ws : Fields)
             → I ⇒ IDX → I ⇒ TupObjAt w ws
-            → Universe → Expr (vars ws ++ˡ Γ) τ → I ⇒ ValObj w τ
+            → Point → Expr (vars ws ++ˡ Γ) τ → I ⇒ ValObj w τ
 lowerScalar {Γ} w ws index bound u = go
   where
     open Expr
@@ -89,19 +89,19 @@ lowerScalar {Γ} w ws index bound u = go
     go (orB a b)       = gen (orI w) ∘ ⟨ go a , go b ⟩
     go (notB a)        = gen (notI w) ∘ go a
     go (ite {τ} c t f) = select w τ (go c) (go t) (go f)
-    go (varied v a b)  = if active u v then go b else go a
+    go (varied v s a b) = if active u v s then go b else go a
     go (fold {fs} c items start step result) =
       gen (foldOver w (refName c) fs Γ ws (resolves u items) (resolves u start)
              (resolves u step) (resolve u result))
         ∘ ⟨ index , bound ⟩
 
 -- An expression over the input columns alone.
-lowerExpr : ∀ {Γ τ} (w : Width) → Universe → Expr Γ τ → IDX ⇒ ValObj w τ
+lowerExpr : ∀ {Γ τ} (w : Width) → Point → Expr Γ τ → IDX ⇒ ValObj w τ
 lowerExpr w = lowerScalar w [] id !
 
 -- A scalar expression as a function of the event index.
 emitExprMLIR : ∀ {Γ} → String → Expr Γ num → String
-emitExprMLIR name e = render (func name IDX F64 (lowerExpr one nothing e) ∷ [])
+emitExprMLIR name e = render (func name IDX F64 (lowerExpr one nominal e) ∷ [])
 
 ------------------------------------------------------------------------
 -- Programs: masked, branchless updates of the output tensors
@@ -142,14 +142,14 @@ extendRoot {w} vs σ = record
 rootSc : ∀ {w Γ₀} → RootSc w Γ₀ Γ₀ IDX
 rootSc = record { ws = [] ; ρ = idʳ ; index = id ; bound = ! }
 
-lowerIn-root : ∀ {Γ₀ Γ I} w → RootSc w Γ₀ Γ I → Universe
+lowerIn-root : ∀ {Γ₀ Γ I} w → RootSc w Γ₀ Γ I → Point
              → ∀ {τ} → Expr Γ τ → I ⇒ ValObj w τ
 lowerIn-root w σ u e = lowerScalar w (ws σ) (index σ) (bound σ) u (rename (ρ σ) e)
 
 -- `each` becomes one `eachObj`, which carries its body, renamed to the input
 -- columns and the values bound so far. The body reads those values too.
 loopRoot : ∀ {Γ₀ Γ I fs vs} (w : Width) (p : Plan) (n : ℕ) (s : Scratch)
-         → ((s : Summary) → Site s → Universe → Bool)
+         → ((s : Summary) → Site s → Point → Bool)
          → RootSc w Γ₀ Γ I → Ref Γ (objs fs) → Exprs Γ vs
          → Program (inner fs (vars vs ++ˡ Γ))
          → KernelCtx w I → KernelFn p n s I
@@ -163,7 +163,7 @@ loopRoot {Γ₀} {fs = fs} {vs} w p n s needed σ c es body ctx =
   where u = KernelCtx.kUniverse ctx
 
 rootScope : (Γ₀ : Schema) (w : Width) (p : Plan) (n : ℕ) (s : Scratch)
-          → ((s : Summary) → Site s → Universe → Bool) → Scope w p n s
+          → ((s : Summary) → Site s → Point → Bool) → Scope w p n s
 rootScope Γ₀ w p n s needed = record
   { Cols   = RootSc w Γ₀
   ; lower  = lowerIn-root w
@@ -173,7 +173,7 @@ rootScope Γ₀ w p n s needed = record
 
 -- A program as a term on the event (or chunk) index.
 lowerProgram : ∀ {Γ} (w : Width) (p : Plan) (n : ℕ) (s : Scratch)
-             → ((s : Summary) → Site s → Universe → Bool)
+             → ((s : Summary) → Site s → Point → Bool)
              → Program Γ → KernelCtx w IDX → KernelFn p n s IDX
 lowerProgram {Γ} w p n s needed = lowerIn needed (rootScope Γ w p n s needed) rootSc
 
@@ -185,13 +185,13 @@ lowerProgram {Γ} w p n s needed = lowerIn needed (rootScope Γ w p n s needed) 
 nCuts : ∀ {Γ} → Analysis Γ → ℕ
 nCuts a = length (cutSites "" a)
 
--- Which outputs have to be filled in a universe. Slots a variation does not
+-- Which outputs have to be filled at a point. Slots a point does not
 -- reach are copied from nominal afterwards (`emitFinalize`), as is the whole
--- cutflow of a variation no cut or weight depends on.
-neededBy : ∀ {Γ} → Analysis Γ → (s : Summary) → Site s → Universe → Bool
-neededBy a _       _          nothing  = true
-neededBy a moments (path , _) (just v) = reaches a v path
-neededBy a counts  _          (just v) = selects v a
+-- cutflow of a point no cut or weight depends on.
+neededBy : ∀ {Γ} → Analysis Γ → (s : Summary) → Site s → Point → Bool
+neededBy a _       _          []       = true
+neededBy a moments (path , _) π@(_ ∷ _) = reaches a π path
+neededBy a counts  _          π@(_ ∷ _) = selects π a
 
 -- The scratch of a kernel: totals per event for the histograms one event may
 -- fill twice (`HEP.Backend.FillsOnce.refilled`), and nothing if there are none.
@@ -199,14 +199,14 @@ scratchOf : ∀ {Γ} → Width → Analysis Γ → Scratch
 scratchOf w a =
   if fillsOnce a then none else perEvent (lanes w) (λ h → not (fillsOnceAt h a))
 
-rootCtx : (w : Width) → Universe → KernelCtx w IDX
+rootCtx : (w : Width) → Point → KernelCtx w IDX
 rootCtx w u = mkKCtx u (gen (constB w true) ∘ !) (gen (loadWeight w))
 
--- One update per universe, threading the outputs through them. CSE shares the
+-- One update per point, threading the outputs through them. CSE shares the
 -- column loads, cuts and weights that do not vary.
 lowerUniverses : ∀ {Γ} (w : Width) (p : Plan) (n : ℕ) (s : Scratch)
-               → ((s : Summary) → Site s → Universe → Bool)
-               → Program Γ → List Universe → KernelFn p n s IDX
+               → ((s : Summary) → Site s → Point → Bool)
+               → Program Γ → List Point → KernelFn p n s IDX
 lowerUniverses w p n s needed prog []       = π₂
 lowerUniverses w p n s needed prog (u ∷ us) =
   lowerUniverses w p n s needed prog us

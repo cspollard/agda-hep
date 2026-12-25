@@ -23,7 +23,7 @@ open import Categories.NaturalTransformation.Core using (NaturalTransformation; 
 
 open import HEP.Category.CMon
 open import HEP.DSL.Types using (Schema; Row)
-open import HEP.DSL.Variations using (Universe)
+open import HEP.DSL.Point using (Point)
 open import HEP.Semantics.Weighted
 open import HEP.DSL.Analysis using (module FreeAnalyses)
 open import HEP.Semantics.Generators using (𝕂; 𝕄; ∘-extend)
@@ -92,7 +92,7 @@ module Output (X : CommutativeMonoid 0ℓ 0ℓ) where
     ; F-resp-≈ = λ p o w r → X.reflexive (cong (add o w) (p r)) }
 
   -- The same, on syntactic steps.
-  outputs : Universe → Functor (Category.op 𝕊) CMon
+  outputs : Point → Functor (Category.op 𝕊) CMon
   outputs u = 𝕆 ∘F Functor.op (𝕄 u)
 
 module Post {X Y : CommutativeMonoid 0ℓ 0ℓ} (h : Category._⇒_ CMon X Y) where

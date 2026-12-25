@@ -24,7 +24,7 @@ open import HEP.DSL.Types
 open import HEP.DSL.Analysis using (Analysis; module FreeAnalyses; empty; _∥_)
 open import HEP.DSL.Dependence using (sameHist)
 open import HEP.DSL.Sites using (_≟ᵏ_)
-open import HEP.DSL.Variations using (Universe)
+open import HEP.DSL.Point using (Point)
 open import HEP.Semantics.Generators using (gen)
 open import HEP.Semantics.Output
   using (Record; filled; ticked; fillᵖ; tickᵖ; payloadˡ; place; binOf; at; fills; FillRecord)
@@ -89,7 +89,7 @@ Linear : (Record → ℚ) → Set
 Linear φ = ∀ v ρ → φ (scaleRecord v ρ) ≡ v * φ ρ
 
 -- What one event of weight 1 gives.
-integrand : (Record → ℚ) → Universe → Analysis Γ → Row Γ → ℚ
+integrand : (Record → ℚ) → Point → Analysis Γ → Row Γ → ℚ
 integrand φ u a r = total φ (meaning u a ([] , 1ℚ) r)
 
 private

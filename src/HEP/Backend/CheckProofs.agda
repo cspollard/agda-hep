@@ -180,7 +180,7 @@ once k c s (act g a) q ctx =
         map-inj₂ []       = []
         map-inj₂ (p ∷ ps) = inj₂ p ∷ map-inj₂ ps
 
--- For one event, under any variations.
+-- For one event, at any points.
 rescale-once : ∀ {Γ} k c (a : Analysis Γ) → reapplied [] a ≡ [] → ∀ vs e
              → Pointwise (Once (toℚ c)) (evalUnder vs (rescale k c a) e) (evalUnder vs a e)
 rescale-once k c a q vs e =

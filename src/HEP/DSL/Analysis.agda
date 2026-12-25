@@ -26,9 +26,10 @@ open import HEP.DSL.Generators
 open import HEP.DSL.Expr using (showExpr)
 open import HEP.DSL.Arrow using (_⇒_)
 open import HEP.DSL.Param public using (Param; param)
+open import HEP.DSL.Point public using (Point; nominal; up; down; _at_)
 open import HEP.DSL.Expr public
   using (Expr; Exprs; col; lit; litB; add; mul; ge; eqN; andB; orB; notB; ite;
-         varied; fold; done; _≔_⨾_; litN; #_; #*_)
+         varied; varied±; fold; done; _≔_⨾_; litN; #_; #*_)
 
 module FreeAnalyses = Free Gens Leaf
 open FreeAnalyses using (leaf; act)

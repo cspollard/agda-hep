@@ -1,7 +1,7 @@
 {-# OPTIONS --without-K --safe #-}
 
 -- The evaluator `HEP.Backend.Cutflow` gives the cutflow of the specification
--- (`HEP.Semantics.Specification`): in every universe, the entry at each site of
+-- (`HEP.Semantics.Specification`): at every point, the entry at each site of
 -- `cutSites` counts the ticks of `meaning` with that site's key, a channel path
 -- and a name. The sites come from the syntax, so a row that no event reaches is
 -- there and counts nothing.
@@ -51,7 +51,8 @@ open import HEP.Semantics.Constructs using (gen-path; payload-rows; tickNames)
 open import HEP.Semantics.Generators using (gen)
 open import HEP.Semantics.Output using (fillᵖ; tickᵖ; payloadˡ; place)
 open import HEP.Semantics.Weighted using (W; _·_)
-open import HEP.DSL.Variations using (Universe; universes; variations)
+open import HEP.DSL.Point using (Point)
+open import HEP.DSL.Variations using (universes; defaultPoints)
 open import HEP.Backend.Eval
 open import HEP.Backend.Cutflow
 open import HEP.DSL.Sites using (_≟ᵏ_)
@@ -157,7 +158,7 @@ private
 
 private
   -- Entries in the order of the keys, one for each.
-  table : Universe → (Key → Counts) → List Key → List CutEntry
+  table : Point → (Key → Counts) → List Key → List CutEntry
   table u f = map (λ K → entryOf u K (f K))
 
   table-cong : ∀ u {f g} ks → (∀ {K} → K ∈ ks → f K ≡ g K) → table u f ks ≡ table u g ks
@@ -336,8 +337,8 @@ cutflow-meaning (act g a) u p w r b distinct =
 ------------------------------------------------------------------------
 
 private
-  -- One table for each universe.
-  tables : (Universe → Key → Counts) → List Key → List Universe → List CutEntry
+  -- One table for each point.
+  tables : (Point → Key → Counts) → List Key → List Point → List CutEntry
   tables f ks = concatMap (λ u → table u (f u) ks)
 
   merge-tables : ∀ f g ks us
@@ -379,7 +380,7 @@ cutflow-stream
 cutflow-stream a distinct [] =
   LP.concatMap-cong
     (λ u → LP.map-cong (λ (p , n) → refl) (cutSites "" a))
-    (universes (variations a))
+    (universes (defaultPoints a))
 cutflow-stream {Γ = Γ} a distinct (e ∷ es) =
   trans (cong (λ t → foldl step t es) (one e))
     (trans (loop es (λ u K → count K (meaningEvent u a e)))
@@ -389,7 +390,7 @@ cutflow-stream {Γ = Γ} a distinct (e ∷ es) =
         us))
   where
     ks = cutSites "" a
-    us = universes (variations a)
+    us = universes (defaultPoints a)
 
     step : List CutEntry → Event Γ → List CutEntry
     step t e′ = zipWith mergeCutEntry t (evalCutflow a e′)
@@ -399,7 +400,7 @@ cutflow-stream {Γ = Γ} a distinct (e ∷ es) =
       LP.concatMap-cong
         (λ u → cutflow-meaning a u [] (weight e) (row e) true distinct) us
 
-    loop : ∀ es (acc : Universe → Key → Counts)
+    loop : ∀ es (acc : Point → Key → Counts)
          → foldl step (tables acc ks us) es
            ≡ tables (λ u K → acc u K ∙ count K (concatMap (meaningEvent u a) es)) ks us
     loop [] acc =

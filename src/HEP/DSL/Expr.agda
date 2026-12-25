@@ -7,6 +7,8 @@
 module HEP.DSL.Expr where
 
 open import Data.Bool.Base using (Bool; true; false; T)
+open import Data.Integer.Base using (ℤ)
+import Data.Integer.Show as ℤShow
 open import Data.List.Base using ([]; _∷_) renaming (_++_ to _++ˡ_)
 open import Data.Maybe.Base using (is-just)
 open import Data.Nat.Base using (ℕ)
@@ -14,6 +16,7 @@ open import Data.Product.Base using (_,_; proj₁; proj₂)
 open import Data.String.Base using (String; _++_)
 
 open import HEP.DSL.Param using (Param; paramName)
+open import HEP.DSL.Point using (up; down)
 open import HEP.DSL.Types
 
 -- The one expression language: typed, first-order, reading columns of `Γ`.
@@ -33,10 +36,10 @@ data Expr Γ where
   notB  : Expr Γ bool → Expr Γ bool
   -- Branchless conditional (lowers to MLIR `arith.select`).
   ite   : ∀ {τ} → Expr Γ bool → Expr Γ τ → Expr Γ τ → Expr Γ τ
-  -- Systematic variation: `varied p nominal shifted` is `shifted` while the
-  -- analysis is run with parameter `p` shifted, and `nominal` otherwise. It may
+  -- Systematic variation: `varied p s a b` is `b` while the analysis is run at
+  -- a point where parameter `p` is at setting `s ≠ 0`, and `a` otherwise. It may
   -- appear in cuts, weights and observables alike.
-  varied : ∀ {τ} → Param → Expr Γ τ → Expr Γ τ → Expr Γ τ
+  varied : ∀ {τ} → Param → ℤ → Expr Γ τ → Expr Γ τ → Expr Γ τ
   -- The fold over the objects of a collection, in order: an algebra of
   -- `X ↦ 1 + X × item` (`HEP.Core.Algebra`). Each object is mapped to a tuple
   -- of items, which read its fields and the event's scalars, so folds do not
@@ -55,6 +58,11 @@ data Exprs Γ where
   _≔_⨾_ : ∀ {τ fs} (n : String) → Expr Γ τ → Exprs Γ fs → Exprs Γ ((n , τ) ∷ fs)
 
 infixr 4 _≔_⨾_
+
+-- An up/down pair: `varied± p nom u d` is `u` with `p` at `up`, `d` with `p`
+-- at `down`, and `nom` otherwise.
+varied± : ∀ {Γ τ} → Param → Expr Γ τ → Expr Γ τ → Expr Γ τ → Expr Γ τ
+varied± p nom u d = varied p up (varied p down nom d) u
 
 litN : ∀ {Γ} → ℕ → Expr Γ num
 litN n = lit (natD n)
@@ -88,7 +96,7 @@ record ExprAlg (F : Schema → BTy → Set) (G : Schema → Fields → Set) : Se
     onOr     : ∀ {Γ} → F Γ bool → F Γ bool → F Γ bool
     onNot    : ∀ {Γ} → F Γ bool → F Γ bool
     onIte    : ∀ {Γ τ} → F Γ bool → F Γ τ → F Γ τ → F Γ τ
-    onVaried : ∀ {Γ τ} → Param → F Γ τ → F Γ τ → F Γ τ
+    onVaried : ∀ {Γ τ} → Param → ℤ → F Γ τ → F Γ τ → F Γ τ
     onFold   : ∀ {Γ fs it st τ} → Ref Γ (objs fs) → G (inner fs Γ) it → G [] st
              → G (vars (st ++ˡ it)) st → F (vars st) τ → F Γ τ
     onDone   : ∀ {Γ} → G Γ []
@@ -111,7 +119,7 @@ module _ {F G} (alg : ExprAlg F G) where
   foldExpr (orB a b)   = onOr (foldExpr a) (foldExpr b)
   foldExpr (notB a)    = onNot (foldExpr a)
   foldExpr (ite c t f) = onIte (foldExpr c) (foldExpr t) (foldExpr f)
-  foldExpr (varied v a b) = onVaried v (foldExpr a) (foldExpr b)
+  foldExpr (varied p s a b) = onVaried p s (foldExpr a) (foldExpr b)
   foldExpr (fold c items start step result) =
     onFold c (foldExprs items) (foldExprs start) (foldExprs step) (foldExpr result)
 
@@ -131,7 +139,8 @@ showExprAlg = record
   ; onOr   = λ a b → "(" ++ a ++ " || " ++ b ++ ")"
   ; onNot  = λ a → "!" ++ a
   ; onIte  = λ c t f → "(" ++ c ++ " ? " ++ t ++ " : " ++ f ++ ")"
-  ; onVaried = λ v a b → "vary[" ++ paramName v ++ "](" ++ a ++ " -> " ++ b ++ ")"
+  ; onVaried = λ p s a b →
+                 "vary[" ++ paramName p ++ " = " ++ ℤShow.show s ++ "](" ++ a ++ " -> " ++ b ++ ")"
   ; onFold = λ c items start step result →
                "fold(" ++ refName c ++ "; " ++ items ++ "; " ++ start ++ "; " ++ step
                  ++ "; " ++ result ++ ")"

@@ -1,10 +1,10 @@
 # Named parameters and points of parameter space
 
-**Stage 1 (names) is built** ([`HEP.DSL.Param`](../src/HEP/DSL/Param.agda)); stage 2 is next. The rest is a design: its main definitions, and the claims marked **[checked]**, were tried in Agda on a cut-down expression language.
+**Stages 1 (names) and 2 (points) are built** ([`HEP.DSL.Param`](../src/HEP/DSL/Param.agda), [`HEP.DSL.Point`](../src/HEP/DSL/Point.agda)); stage 3 is next. What is in stages 3 and 4 is a design. Its claims marked **[checked]** were tried in Agda on a cut-down expression language; those marked **[proved]** are theorems of the project.
 
-**The problem.** A systematic was a bare number (`varied 1 …`), so two authors who both picked `1` had made one systematic. A run still shifts at most one parameter (`Universe = Maybe Param`), although [`Model.md`](Model.md) §5 allows more. And which run stands for which `θ` is written by hand for each analysis.
+**The problem.** A systematic was a bare number (`varied 1 …`), so two authors who both picked `1` had made one systematic. A run shifted at most one parameter, although [`Model.md`](Model.md) §5 allows more; `compile` still does. And which run stands for which `θ` is written by hand for each analysis.
 
-**The proposal in one paragraph.** A parameter is a name. A point gives settings to finitely many parameters, and nominal is the empty point. `varied` says what a value becomes when a parameter is at a setting. A run takes a list of points, and that one list fixes the rows of the output and the `point : Fin m → Θ` of the likelihood.
+**In one paragraph.** A parameter is a name. A point gives settings to finitely many parameters, and nominal is the empty point. `varied` says what a value becomes when a parameter is at a setting. A run takes a list of points, and that one list fixes the rows of the output and the `point : Fin m → Θ` of the likelihood.
 
 ## Parameters
 
@@ -25,12 +25,12 @@ jer = param "jer"
 Point   = List (Param × ℤ)          -- what is not listed is at 0
 nominal = []
 
-points = nominal ∷ jes at up ∷ jes at down ∷ jes at up ++ jer at up ∷ []     -- up = +1, down = -1
+points = nominal ∷ jes at up ∷ jes at down ∷ (jes at up ++ jer at up) ∷ []   -- up = +1, down = -1
 ```
 
 A setting is an integer: ±1 and ±2 standard deviations, or the number of a replica or of a scale choice. 0 is always nominal.
 
-**Points are an input of the run.** Today the universes are read off the analysis. Shifts one at a time can be, and remain the default. Combinations cannot: there are exponentially many, and which are worth running is the analyst's choice.
+**Points are to be an input of the run** (stage 3). Today they are read off the analysis: nominal, and each shift it mentions alone (`defaultPoints`). That stays the default. Combinations cannot be read off: there are exponentially many, and which are worth running is the analyst's choice. The evaluators already take a list of points (`evalUnder`); `compile` does not.
 
 A parameter that needs its own sample, such as a mass, is not shifted by the analysis. The sample then has a point of its own, and a run is at both together. No parameter may be in both.
 
@@ -42,21 +42,21 @@ varied : Param → ℤ → Expr Γ τ → Expr Γ τ → Expr Γ τ
 pt′ = varied jes up (varied jes down (# "pt") (# "pt" * lit (dec 8 1))) (# "pt" * lit (dec 125 2))
 ```
 
-`varied p s a b` is `b` at a point where `p` is at `s ≠ 0`, and `a` otherwise. An up/down pair is two of them, and gets a short form.
+`varied p s a b` is `b` at a point where `p` is at `s ≠ 0`, and `a` otherwise. An up/down pair is two of them, with the short form `varied± p nom u d`.
 
-- **At nominal it is its first argument** **[checked]**, as now.
-- **Points that agree on every parameter an expression mentions give the same value** **[checked]**. This replaces "a variation that is not mentioned gives the nominal result", which is the case where one point is nominal. `uses` takes a point instead of a number, with the same proof **[checked]**.
+- **At nominal it is its first argument** **[proved]** (`evalExpr-nominal`).
+- **Points that agree on every parameter an expression mentions give the same value** **[proved]** (`evalExpr-agree`, and `gen-agree`, `payload-agree`, `meaning-agree`). Beside it, `uses π` says whether a value can differ from nominal at `π`: it looks only at the side of a `varied` that `π` can reach, so it is finer (`evalExpr-unused`).
 
-**Two parameters in one value are the delicate case**, new with points that shift both.
+**Two parameters in one value are the delicate case**, with points that shift both. Nothing refuses the second line below yet.
 
 ```agda
 (# "pt" * jesFactor) * jerFactor                     -- both apply
 varied jes up (varied jer up (# "pt") smeared) scaled  -- at both, `scaled`: jer is lost
 ```
 
-The second is right one shift at a time, and silently wrong at the combined point. We cannot guess what was meant, so `check` refuses it: at a point that is run, the shifted side chosen must mention every other shifted parameter that the side not chosen mentions. The test is on the syntax, and finds the second and not the first **[checked]**. To say that `jer` has no effect there, mention it: `varied jer up scaled scaled`.
+The second is right one shift at a time, and silently wrong at the combined point. We cannot guess what was meant, so `check` is to refuse it (stage 3): at a point that is run, the shifted side chosen must mention every other shifted parameter that the side not chosen mentions. The test is on the syntax, and finds the second and not the first **[checked]**. To say that `jer` has no effect there, mention it: `varied jer up scaled scaled`.
 
-`check` also refuses a point given twice, and a setting that no expression handles, if the analysis mentions the parameter (`jes at 3` would silently be nominal). A parameter that it does not mention is allowed, and changes nothing: several channels can then share one list of points, and their rows line up.
+`check` is also to refuse a point given twice, and a setting that no expression handles, if the analysis mentions the parameter (`jes at 3` would silently be nominal). A parameter that it does not mention is allowed, and changes nothing: several channels can then share one list of points, and their rows line up.
 
 ## Scale factors
 
@@ -84,7 +84,7 @@ point s p = value (run s) p / 1
 
 ## Kernels
 
-A row of the output becomes a point, with nominal still row 0. `varied` is decided when the kernel is generated, by `active`, and a row enters the text only as an index. So with the default points, in today's order, the kernels should be **byte-identical**: that is the test of stages 1 and 2. The names of cutflow rows do change, as they print the cut (`vary[1]` becomes `vary[jes = 1]`).
+A row of the output is a point, with nominal row 0. `varied` is decided when the kernel is generated, by `active`, and a row enters the text only as an index. So stages 1 and 2 left the kernels of `rt-test` **byte-identical**. The names of cutflow rows did change, as they print the cut (`vary[jes = 1]`).
 
 Each point costs a pass over the body, as each variation does now, and a row that cannot differ from nominal is still copied. A histogram that sees only one of two shifted parameters is computed twice. We accept that until it is measured.
 
@@ -106,7 +106,7 @@ lands-shifted : ∀ s r → landing (run s) analysis h 4 r
 Each leaves `make check` and `make rt-test` passing.
 
 1. **Names. Done.** `Param` and slot names replace the numbers; still one shift at a time.
-2. **Points.** `Universe` becomes `Point`, `varied` takes a setting, and `uses`, `selects`, `reaches` take a point. This is the large stage: 49 files name `Universe`. At least 16 of them only pass it on, and many others only fix it to nominal or to one shift. The proofs that change most are where it is taken apart: `active`, `Uses`, `Dependence`, `Constructs`, `Meaning.Nominal`, `Plan` and `PlanProofs`, `Resolve`, `MLIR.Kernel`.
+2. **Points. Done.** A variation is a `Point`, `varied` takes a setting, and `uses`, `selects`, `reaches` take a point. The default points are the only ones `compile` runs.
 3. **Points as input** of the evaluators and `compile`, with the three new checks. `rt-test` gains an analysis with two parameters on one `pt`, up and down, run at a combined point.
 4. **The likelihood.** `HEP.Stats.Fit` takes `points`, and `Counting` is rewritten with it.
 
@@ -117,7 +117,7 @@ Each leaves `make check` and `make rt-test` passing.
 
 ## Decisions
 
-| | Question | Recommendation |
+| | Question | Decided |
 |---|---|---|
 | 1 | Are parameters names in the core, or resolved to numbers? | names in the core |
 | 2 | Does an equal name always mean the same parameter? | yes, as in HistFactory |

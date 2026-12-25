@@ -1,7 +1,7 @@
 {-# OPTIONS --without-K --safe #-}
 
 -- The whole kernel: fill zeroed buffers over any range of iterations, then
--- finalize. Every histogram bin and cutflow row, in every universe, then holds
+-- finalize. Every histogram bin and cutflow row, at every point, then holds
 -- what the core says it should: a bin its `binState`, squares per event
 -- included, and a row its `cutState`. By `HEP.Semantics.Core` that is what the
 -- evaluator and cutflow give.
@@ -28,7 +28,6 @@ open import Data.List.Membership.Propositional.Properties using (∈-allFin)
 import Data.List.Relation.Unary.Unique.Propositional.Properties as UniqueP
 import Data.Fin.Properties as FinP
 import Data.Rational.Solver as ℚS
-open import Data.Maybe.Base using (just; nothing)
 open import Data.Nat.Base using (ℕ; zero; suc; _≡ᵇ_; _≤_; z≤n; s≤s)
 import Data.Nat.Properties as ℕP
 open import Data.Product.Base using (_×_; _,_; proj₁; proj₂)
@@ -45,8 +44,8 @@ open import Relation.Nullary.Decidable using (Dec; yes; no; does; dec-true; dec-
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
-open import HEP.DSL.Param using (Param)
-open import HEP.DSL.Variations using (Universe; universes)
+open import HEP.DSL.Point using (Point; nominal)
+open import HEP.DSL.Variations using (universes; defaultPoints)
 open import HEP.DSL.Dependence using (reaches; selects; sameHist)
 open import HEP.Backend.StaticProofs using (MemHist)
 open import HEP.Backend.FillsOnce using (fillsOnce; fillsOnceAt)
@@ -257,25 +256,25 @@ private
 
 -- What the emissions `es` of one event add to a cell of the outputs: what each
 -- fill adds, and, for a histogram summed per event, the square of the total.
-module _ {p : Plan} {n : ℕ} (needed : (s : Summary) → Site s → Universe → Bool)
-         (us : List Universe) where
+module _ {p : Plan} {n : ℕ} (needed : (s : Summary) → Site s → Point → Bool)
+         (us : List Point) where
 
   totalOf : Scratch → BinIx (nVarSlots p) (nHistSlots p) (nBinSlots p)
-          → (Universe → List Emission) → ℚ
+          → (Point → List Emission) → ℚ
   totalOf s b es = Sum.reduce (λ u → Sum.reduce (contribTotal {p} {n} s needed u b) (es u)) us
 
   squareOf : Cell p n → (BinIx (nVarSlots p) (nHistSlots p) (nBinSlots p) → ℚ) → ℚ
   squareOf (histCell (vh , (b , k))) y = atSquare k (y (vh , b) * y (vh , b))
   squareOf (cutCell _)               y = 0ℚ
 
-  gainedFrom : Scratch → Cell p n → (Universe → List Emission) → ℚ
+  gainedFrom : Scratch → Cell p n → (Point → List Emission) → ℚ
   gainedFrom s c es =
     Sum.reduce (λ u → Sum.reduce (contribOut s needed u c) (es u)) us
     + squareOf c (λ b → totalOf s b es)
 
   -- An iteration that adds to every part what the emissions of its lanes come
   -- to leaves each output with what every lane's event adds.
-  module _ (w : Width) (es : Universe → Fin (lanes w) → List Emission) where
+  module _ (w : Width) (es : Point → Fin (lanes w) → List Emission) where
     private
       Ls : List (Fin (lanes w))
       Ls = allFin (lanes w)
@@ -292,7 +291,7 @@ module _ {p : Plan} {n : ℕ} (needed : (s : Summary) → Site s → Universe �
         where
           s = perEvent (lanes w) f
 
-          part : Universe → Fin (lanes w) → ℚ
+          part : Point → Fin (lanes w) → ℚ
           part u l′ = adds {p} {n} s needed u (laneOf w 0 l′) (total (l , b)) (es u l′)
 
           mine : ∀ u → part u l ≡ Sum.reduce (contribTotal {p} {n} s needed u b) (es u l)
@@ -346,7 +345,7 @@ module _ {p : Plan} {n : ℕ} (needed : (s : Summary) → Site s → Universe �
                                           (λ l → squareOf c (λ b → totalOf s b (λ u → es u l)))
                                           Ls)))))
       where
-        fills : Universe → Fin (lanes w) → ℚ
+        fills : Point → Fin (lanes w) → ℚ
         fills u l = Sum.reduce (contribOut s needed u c) (es u l)
 
         squared
@@ -375,8 +374,8 @@ module _ {p : Plan} {n : ℕ} (needed : (s : Summary) → Site s → Universe �
                        (ℚP.+-identityˡ _))
 
 -- What an event adds does not depend on how many lanes the scratch has.
-module _ {p : Plan} {n : ℕ} (needed : (s : Summary) → Site s → Universe → Bool)
-         (us : List Universe) {L L′ : ℕ} {f : String → Bool} where
+module _ {p : Plan} {n : ℕ} (needed : (s : Summary) → Site s → Point → Bool)
+         (us : List Point) {L L′ : ℕ} {f : String → Bool} where
 
   lanes-irrelevant
     : ∀ (c : Cell p n) es
@@ -410,7 +409,7 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
     n : ℕ
     n = nCuts a
 
-    vs : List Param
+    vs : List Point
     vs = planVars p
 
     s : Scratch
@@ -428,8 +427,11 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
     State′ : Set
     State′ = ⟦ StateObj p n s ⟧ₒ
 
-    emits : Universe → Event Γ → List Emission
+    emits : Point → Event Γ → List Emission
     emits u e = run u (row e) (weight e) program
+
+    default≢nominal : ∀ {π} → π ∈ vs → nominal ≢ π
+    default≢nominal = All.lookup (nominal∉defaultPoints a)
 
   -- The events that iterations `is` work on.
   events : List ℕ → List (Event Γ)
@@ -463,7 +465,7 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
     at : ℕ → Fin (lanes w) → Event Γ
     at i l = event (eventAt w i l)
 
-    lanePart : Universe → Part p n s → ℕ → Fin (lanes w) → ℚ
+    lanePart : Point → Part p n s → ℕ → Fin (lanes w) → ℚ
     lanePart u c i l = adds s (neededBy a) u (laneOf w 0 l) c (emits u (at i l))
 
     masked-root : ∀ u i c l → added env st w p n s (neededBy a) program (rootCtx w u) i 0 c l
@@ -481,7 +483,7 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
         root-weight one {zero} = refl
         root-weight (batch B)  = refl
 
-    iteration : List Universe → Part p n s → ℕ → ℚ
+    iteration : List Point → Part p n s → ℕ → ℚ
     iteration us c i = Sum.reduce (λ u → Sum.reduce (lanePart u c i) Ls) us
 
     body-correct
@@ -574,15 +576,15 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
     cong-emissions h []       = refl
     cong-emissions h (q ∷ qs) = cong₂ _+_ (h _ q) (cong-emissions h qs)
 
-    -- Only the universe whose slot it is contributes to a cell.
-    only : ∀ {u} → u ∈ universes vs → (g : Universe → ℚ)
+    -- Only the point whose slot it is contributes to a cell.
+    only : ∀ {u} → u ∈ universes vs → (g : Point → ℚ)
          → (∀ u′ → u′ ∈ universes vs → findVarIdx u′ vs ≢ findVarIdx u vs → g u′ ≡ 0ℚ)
          → Sum.reduce g (universes vs) ≡ g u
     only u∈ g other =
-      Sum.reduce-only g (universes-unique (variations-unique a)) u∈
+      Sum.reduce-only g (universes-unique (nominal∉defaultPoints a) (defaultPoints-unique a)) u∈
         (λ u′ u′∈ d → other u′ u′∈ (λ e → d (slot-injective u′∈ u∈ e)))
 
-    nominal∈ : nothing ∈ universes vs
+    nominal∈ : nominal ∈ universes vs
     nominal∈ = Data.List.Relation.Unary.Any.here refl
       where import Data.List.Relation.Unary.Any
 
@@ -616,19 +618,19 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
         cell : Fin (nVarSlots p) → Cell p n
         cell v = histCell ((v , j) , (b , k))
 
-        bins : Universe → BinMoments ℚ
+        bins : Point → BinMoments ℚ
         bins u = binState path (toℕ b) (runEvents u program es)
 
         -- What one event adds up to in the bin.
-        bin : Universe → Event Γ → BinMoments ℚ
+        bin : Point → Event Γ → BinMoments ℚ
         bin u e = histState path (toℕ b) (emits u e)
 
-        need : Universe → Bool
+        need : Point → Bool
         need u = neededBy a moments (path , ax) u
 
         need-path : ∀ ax′ u → neededBy a moments (path , ax′) u ≡ need u
-        need-path ax′ nothing  = refl
-        need-path ax′ (just v) = refl
+        need-path ax′ []      = refl
+        need-path ax′ (_ ∷ _) = refl
 
         marked : Bool
         marked = marks s path
@@ -639,10 +641,10 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
                        (g-ε : ∀ m → g m (Reducer.ε momentsR) ≡ 0ℚ)
                        (g-+ : ∀ m x y → g m (Reducer._∙_ momentsR x y) ≡ g m x + g m y) where
 
-         reads : Universe → Fin (nVarSlots p) → Emission → ℚ
+         reads : Point → Fin (nVarSlots p) → Emission → ℚ
          reads u v = atBin {p} {n} s (neededBy a) u g ((v , j) , b)
 
-         -- One emission, at the cell of this histogram in universe `u`.
+         -- One emission, at the cell of this histogram at point `u`.
          one-emission
           : ∀ u v → toℕ v ≡ findVarIdx u vs → ∀ e → OnFill Planned e
           → reads u v e ≡ (if need u then g marked (pickHist path (toℕ b) e) else 0ℚ)
@@ -736,7 +738,7 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
             (trans (binState-checked a path (unmarked-once w a path q) u (toℕ b) (e ∷ []))
                    (cong (histState path (toℕ b)) (++-identityʳ (emits u e))))
 
-        -- What one event adds to the slot of universe `u`: its total, ended.
+        -- What one event adds to the slot of point `u`: its total, ended.
         one-event
           : ∀ u → u ∈ universes vs → ∀ v → toℕ v ≡ findVarIdx u vs → ∀ e
           → gained (cell v) e ≡ (if need u then momentAt k (endBin (bin u e)) else 0ℚ)
@@ -753,7 +755,7 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
             settling true  = ended marked k (bin u e) (λ q → once-same q u e)
             settling false = trans (ℚP.+-identityˡ _) (atSquare-0 k)
 
-        -- The loop's value in the slot of universe `u`.
+        -- The loop's value in the slot of point `u`.
         looped
           : ∀ u → u ∈ universes vs → ∀ v → toℕ v ≡ findVarIdx u vs
           → read o (cell v) ≡ (if need u then momentAt k (bins u) else 0ℚ)
@@ -775,7 +777,7 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
         -- Is the slot one that finalize fills?
         copied : ∀ u → u ∈ universes vs → need u ≡ false
                → (findVarIdx u vs , findHistIdx path (planHists p)) ∈ nominalCopies a
-        copied (just x) u∈ q = nominalCopies-complete a (∈-universes u∈) h∈ q
+        copied π@(_ ∷ _) u∈ q = nominalCopies-complete a (∈-universes (λ ()) u∈) h∈ q
 
         not-copied : ∀ u → u ∈ universes vs → need u ≡ true
                    → (findVarIdx u vs , findHistIdx path (planHists p)) ∈ nominalCopies a
@@ -784,15 +786,19 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
         ... | y , (q′ , ax′) , y∈ , h′∈ , miss , same
           with ,-injective same
         ... | at-v , at-h
-          with slot-injective {u = u} {u′ = just y} u∈ (just∈ y∈) at-v
+          with slot-injective {π = u} {π′ = y} u∈ (run∈ y∈) at-v
              | histIdx-injective {k = path} {j = q′} member
                  (Data.List.Relation.Unary.Any.map (cong proj₁) h′∈) at-h
           where
             import Data.List.Relation.Unary.Any
-            just∈ : ∀ {y} → y ∈ vs → just y ∈ universes vs
-            just∈ y∈ = Data.List.Relation.Unary.Any.there (∈-map⁺ just y∈)
-              where open import Data.List.Membership.Propositional.Properties using (∈-map⁺)
-        ... | refl | refl with trans (sym q) miss
+            run∈ : ∀ {y} → y ∈ vs → y ∈ universes vs
+            run∈ = Data.List.Relation.Unary.Any.there
+        ... | refl | refl
+          with trans (sym (needed u (default≢nominal y∈) q)) miss
+          where
+            needed : ∀ π → nominal ≢ π → need π ≡ true → reaches a π path ≡ true
+            needed []      ≢nominal _ = ⊥-elim (≢nominal refl)
+            needed (_ ∷ _) _        t = t
         ... | ()
 
       final-bin
@@ -816,12 +822,12 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
             trans (looped u u∈ v at-v)
                   (cong (λ x → if x then momentAt k (bins u) else 0ℚ) q)
           choose (yes _) false q =
-            trans (looped nothing nominal∈ zero refl)
+            trans (looped nominal nominal∈ zero refl)
                   (cong (momentAt k) (sym (unreached u q)))
             where
-              unreached : ∀ u′ → need u′ ≡ false → bins u′ ≡ bins nothing
-              unreached (just x) miss =
-                bin-unreached a x path miss (toℕ b) es
+              unreached : ∀ u′ → need u′ ≡ false → bins u′ ≡ bins nominal
+              unreached π@(_ ∷ _) miss =
+                bin-unreached a π path miss (toℕ b) es
 
     ------------------------------------------------------------------------
     -- Cutflow
@@ -832,15 +838,15 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
         cell : Fin (nVarSlots p) → Cell p n
         cell v = cutCell ((v , j) , f)
 
-        line : Universe → Counts
+        line : Point → Counts
         line u = cutState (toℕ j) (runStream u program es)
 
-        need : Universe → Bool
+        need : Point → Bool
         need u = neededBy a counts 0 u
 
         need-row : ∀ r u → neededBy a counts r u ≡ need u
-        need-row r nothing  = refl
-        need-row r (just v) = refl
+        need-row r []      = refl
+        need-row r (_ ∷ _) = refl
 
         one-emission
           : ∀ u v → toℕ v ≡ findVarIdx u vs → ∀ e
@@ -861,7 +867,7 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
             body true  true  = refl
             body true  false = sym (fieldAt-ε f)
 
-        emitted : Universe → Cell p n → List Emission → ℚ
+        emitted : Point → Cell p n → List Emission → ℚ
         emitted u c = Sum.reduce (contribOut s (neededBy a) u c)
 
         one-universe
@@ -915,19 +921,21 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
                         | ∧-false (neededBy a counts r u′) = refl
 
         copied : ∀ u → u ∈ universes vs → need u ≡ false → findVarIdx u vs ∈ cutCopies a
-        copied (just x) u∈ q = cutCopies-complete a (∈-universes u∈) q
+        copied π@(_ ∷ _) u∈ q = cutCopies-complete a (∈-universes (λ ()) u∈) q
 
         not-copied : ∀ u → u ∈ universes vs → need u ≡ true
                    → findVarIdx u vs ∈ cutCopies a → Data.Empty.⊥
         not-copied u u∈ q m with cutCopies-sound a m
-        ... | y , y∈ , miss , at-v with slot-injective {u = u} {u′ = just y} u∈ (just∈ y∈) at-v
+        ... | y , y∈ , miss , at-v with slot-injective {π = u} {π′ = y} u∈ (run∈ y∈) at-v
           where
-            just∈ : ∀ {y} → y ∈ vs → just y ∈ universes vs
-            just∈ y∈ = Data.List.Relation.Unary.Any.there (∈-map⁺ just y∈)
-              where
-                import Data.List.Relation.Unary.Any
-                open import Data.List.Membership.Propositional.Properties using (∈-map⁺)
-        ... | refl with trans (sym q) miss
+            run∈ : ∀ {y} → y ∈ vs → y ∈ universes vs
+            run∈ = Data.List.Relation.Unary.Any.there
+              where import Data.List.Relation.Unary.Any
+        ... | refl with trans (sym (needed u (default≢nominal y∈) q)) miss
+          where
+            needed : ∀ π → nominal ≢ π → need π ≡ true → selects π a ≡ true
+            needed []      ≢nominal _ = ⊥-elim (≢nominal refl)
+            needed (_ ∷ _) _        t = t
         ... | ()
 
       final-cut
@@ -947,11 +955,11 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
             trans (looped u u∈ v at-v)
                   (cong (λ x → if x then fieldAt f (line u) else 0ℚ) q)
           choose (yes _) false q =
-            trans (looped nothing nominal∈ zero refl)
+            trans (looped nominal nominal∈ zero refl)
                   (cong (fieldAt f) (sym (unselected u q)))
             where
-              unselected : ∀ u′ → need u′ ≡ false → line u′ ≡ line nothing
-              unselected (just x) miss = core-unselected a x miss (toℕ j) es
+              unselected : ∀ u′ → need u′ ≡ false → line u′ ≡ line nominal
+              unselected π@(_ ∷ _) miss = core-unselected a π miss (toℕ j) es
 
   --------------------------------------------------------------------------
   -- One loop over zeroed buffers

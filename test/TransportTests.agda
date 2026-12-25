@@ -10,7 +10,6 @@ open import Data.Bool.Base using (true; false)
 open import Data.List.Base using (List; []; _∷_)
 open import Data.List.Relation.Binary.Permutation.Propositional.Properties
   using (↭-length)
-open import Data.Maybe.Base using (just; nothing)
 open import Data.Nat.Base using (ℕ)
 open import Data.Product.Base using (_,_)
 open import Data.Rational.Base using (ℚ)
@@ -28,7 +27,7 @@ open import HEP.Backend.Eval
 open import HEP.Backend.Cutflow
 open import HEP.Examples.Toy
 open import HEP.Examples.Jets
-open import HEP.Semantics
+open import HEP.Semantics hiding (at)  -- `_at_` makes points
 open import HEP.Semantics.Core using (rows)
 open import HEP.Core.Reducer using (mkCounts)
 open import HEP.MLIR.Compile using (needScratch)
@@ -46,7 +45,7 @@ private
   -- columns are the input's.
   calib : Toy ⇒ Toy
   calib =
-       varied jes (# "pt" * litN 2) (# "pt" * litN 3)
+       varied jes up (# "pt" * litN 2) (# "pt" * litN 3)
     ∷ᵉ # "njets" ∷ᵉ # "pass_trig" ∷ᵉ # "is_barrel" ∷ᵉ []
 
   high : Analysis Toy
@@ -59,9 +58,9 @@ private
   some = toyEvent 1 30 2 true true ∷ toyEvent 1 20 3 true false ∷ []
 
   _ : evalStream calibrated some
-      ≡ mkFill "pt" nothing ptAxis (q 60) (q 1)
-      ∷ mkFill "pt" (just jes) ptAxis (q 90) (q 1)
-      ∷ mkFill "pt" (just jes) ptAxis (q 60) (q 1)
+      ≡ mkFill "pt" nominal ptAxis (q 60) (q 1)
+      ∷ mkFill "pt" (jes at up) ptAxis (q 90) (q 1)
+      ∷ mkFill "pt" (jes at up) ptAxis (q 60) (q 1)
       ∷ []
   _ = refl
 
@@ -112,8 +111,8 @@ private
     ∷ []
 
   _ : evalStream (via steps relative) events
-      ≡ mkFill "rel" nothing htAxis (q 60) (q 1)
-      ∷ mkFill "lead" nothing htAxis (q 90) (q 1)
+      ≡ mkFill "rel" nominal htAxis (q 60) (q 1)
+      ∷ mkFill "lead" nominal htAxis (q 90) (q 1)
       ∷ []
   _ = refl
 
@@ -142,7 +141,7 @@ private
   one = toyEvent 1 30 2 true true
 
   _ : evalStream (via (double ⨾ above) ptH) (one ∷ [])
-      ≡ mkFill "pt" nothing ptAxis (q 60) (q 1) ∷ []
+      ≡ mkFill "pt" nominal ptAxis (q 60) (q 1) ∷ []
   _ = refl
 
   _ : evalStream (via (above ⨾ double) ptH) (one ∷ [])
@@ -150,7 +149,7 @@ private
   _ = refl
 
 _ : ¬ (via (double ⨾ above) ptH ≋ via (above ⨾ double) ptH)
-_ = λ p → one-none (↭-length (at p (mkCtx (row one) "" (q 1) nothing)))
+_ = λ p → one-none (↭-length (_≋_.at p (mkCtx (row one) "" (q 1) nominal)))
   where
     one-none : ¬ (1 ≡ 0)
     one-none ()
@@ -163,7 +162,7 @@ private
   _ : evalStream (via (letˢ "pt2" (# "pt" + # "pt"))
                       (hist1D "x" ptAxis (# "pt2" + # "pt")))
                  (one ∷ [])
-      ≡ mkFill "x" nothing ptAxis (q 90) (q 1) ∷ []
+      ≡ mkFill "x" nominal ptAxis (q 90) (q 1) ∷ []
   _ = refl
 
 ------------------------------------------------------------------------

@@ -92,10 +92,10 @@ private
   -- As arguments, and beside `∥`.
   _ : _≡_ {A = Analysis Toy}
       ( guard (# "pass_trig" ∧ # "pt" ≥ litN 25) (hist1D "x" ptAxis (# "pt" + litN 1))
-      ∥ hist1D "y" ptAxis (varied jes (# "pt") (# "pt" * litN 2)))
+      ∥ hist1D "y" ptAxis (varied jes up (# "pt") (# "pt" * litN 2)))
       ( guard (andB (# "pass_trig") (ge (# "pt") (litN 25)))
               (hist1D "x" ptAxis (add (# "pt") (litN 1)))
-      ∥ hist1D "y" ptAxis (varied jes (# "pt") (mul (# "pt") (litN 2))))
+      ∥ hist1D "y" ptAxis (varied jes up (# "pt") (mul (# "pt") (litN 2))))
   _ = refl
 
   -- A printed cut names its cutflow row, so it must not move.
@@ -118,7 +118,7 @@ private
 
 private
   at1,2,3 : (∀ {Γ} → Expr Γ num → Expr Γ num → Expr Γ bool) → List Bool
-  at1,2,3 _~_ = map (λ n → evalExpr {[]} nothing [] (litN n ~ litN 2)) (1 ∷ 2 ∷ 3 ∷ [])
+  at1,2,3 _~_ = map (λ n → evalExpr {[]} nominal [] (litN n ~ litN 2)) (1 ∷ 2 ∷ 3 ∷ [])
 
   _ : at1,2,3 (λ a b → a < b) ≡ true ∷ false ∷ false ∷ []
   _ = refl

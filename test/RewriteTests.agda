@@ -73,11 +73,11 @@ _ = ≋-observe (proof (share verbose))
 
 -- A shared varied weight is merged like any other; a different shift is not.
 sys : Analysis Toy
-sys = withSF "id" (varied jes (litN 2) (litN 3)) ptH
-    ∥ withSF "id" (varied jes (litN 2) (litN 3)) nJetsH
-    ∥ withSF "id" (varied jes (litN 2) (litN 4)) ptH
+sys = withSF "id" (varied jes up (litN 2) (litN 3)) ptH
+    ∥ withSF "id" (varied jes up (litN 2) (litN 3)) nJetsH
+    ∥ withSF "id" (varied jes up (litN 2) (litN 4)) ptH
 
 _ : result (share sys)
-  ≡ ( withSF "id" (varied jes (litN 2) (litN 3)) (ptH ∥ nJetsH)
-    ∥ withSF "id" (varied jes (litN 2) (litN 4)) ptH )
+  ≡ ( withSF "id" (varied jes up (litN 2) (litN 3)) (ptH ∥ nJetsH)
+    ∥ withSF "id" (varied jes up (litN 2) (litN 4)) ptH )
 _ = refl

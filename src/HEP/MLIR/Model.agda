@@ -17,7 +17,6 @@ open import Data.Bool.Base using (Bool; true; false; _∧_; _∨_; not; if_then_
 open import Data.Fin.Base using (Fin; zero; suc; toℕ)
 open import Data.List.Base using (List; []; _∷_; foldl; allFin) renaming (_++_ to _++ˡ_)
 open import Data.Nat.Base using (ℕ; zero; suc; _≡ᵇ_; _≤_) renaming (_+_ to _+ℕ_; _*_ to _*ℕ_)
-open import Data.Maybe.Base using (nothing)
 open import Data.Product.Base using (_×_; _,_; proj₁; proj₂)
 open import Data.Rational.Base using (ℚ; 0ℚ; 1ℚ; _+_; _*_; _-_; _≤ᵇ_)
 import Data.Rational.Properties as ℚP
@@ -39,7 +38,7 @@ open import HEP.Category.Fold using (BinMoments; mkMoments; sumw; sumw2; sumwx)
 open import HEP.Core.Reducer
   using (Counts; nPass; nFail; wPass; wFail; module Reduce; sumℚ)
 open import HEP.Core.Program using (Summary; moments; counts; Site; Program; Emission; emission; run)
-open import HEP.DSL.Variations using (Universe)
+open import HEP.DSL.Point using (Point; nominal)
 open import HEP.Backend.Plan
 open import HEP.MLIR.Sig
 
@@ -235,10 +234,10 @@ foldAt : Env → String → ∀ fs Γ ws {it st τ}
        → Exprs (inner fs (vars ws ++ˡ Γ)) it → Exprs [] st → Exprs (vars (st ++ˡ it)) st
        → Expr (vars st) τ → ORow ws → ℕ → ⟦ τ ⟧ᵀ
 foldAt env c fs Γ ws items start step result b i =
-  evalExpr nothing
-    (asRow (cata (algebra (evalExprs nothing [] start)
-                          (λ s j → evalExprs nothing
-                                     (stepRow s (evalExprs nothing (eachRow env c fs Γ b i j) items))
+  evalExpr nominal
+    (asRow (cata (algebra (evalExprs nominal [] start)
+                          (λ s j → evalExprs nominal
+                                     (stepRow s (evalExprs nominal (eachRow env c fs Γ b i j) items))
                                      step))
                  (objectsOf env c i)))
     result
@@ -304,8 +303,8 @@ Past : ∀ {p n} s → ℕ → ⟦ StateObj p n s ⟧ₒ → Set
 Past none           t _              = ⊤
 Past (perEvent L f) t (o , (y , st)) = ∀ ix → st ix ≤ t
 
-module _ {p : Plan} {n : ℕ} (s : Scratch) (needed : (s : Summary) → Site s → Universe → Bool)
-         (u : Universe) where
+module _ {p : Plan} {n : ℕ} (s : Scratch) (needed : (s : Summary) → Site s → Point → Bool)
+         (u : Point) where
 
   -- `g` of an emission's state, if the emission is of the bin.
   atBin : (Bool → BinMoments ℚ → ℚ)
@@ -353,8 +352,8 @@ laneOf (batch B) ln l = toℕ l
 -- What an `eachObj` adds: what its body emits for every object of every lane
 -- whose event got this far.
 eachAdds : Env → ∀ w (p : Plan) (n : ℕ) (s : Scratch)
-         → ((s : Summary) → Site s → Universe → Bool)
-         → Universe → String → ∀ fs Γ vs → Program (inner fs (vars vs ++ˡ Γ))
+         → ((s : Summary) → Site s → Point → Bool)
+         → Point → String → ∀ fs Γ vs → Program (inner fs (vars vs ++ˡ Γ))
          → ℕ → ℕ → V (maskTy w) → V (numTy w) → ⟦ TupObjAt w vs ⟧ₒ → Part p n s → ℚ
 eachAdds env w p n s needed u c fs Γ vs body i ln m x b part =
   Sum.reduce

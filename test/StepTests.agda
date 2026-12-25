@@ -7,7 +7,6 @@ module StepTests where
 
 open import Data.Bool.Base using (true; false)
 open import Data.List.Base using (List; []; _∷_; length)
-open import Data.Maybe.Base using (nothing)
 open import Data.Nat.Base using (ℕ)
 open import Data.Rational.Base using (ℚ)
 open import Relation.Binary.PropositionalEquality using (_≡_; refl; cong)
@@ -40,11 +39,11 @@ private
   some = toyEvent 1 40 3 true true ∷ toyEvent 1 30 2 false true ∷ []
 
 _ : evalStream (applyᶜ preselection ptH) some
-    ≡ mkFill "pt" nothing ptAxis (q 40) (q 2) ∷ []
+    ≡ mkFill "pt" nominal ptAxis (q 40) (q 2) ∷ []
 _ = refl
 
 _ : evalStream (applyᶜ preselection nJetsH) some
-    ≡ mkFill "njets" nothing nJetsAxis (q 3) (q 2) ∷ []
+    ≡ mkFill "njets" nominal nJetsAxis (q 3) (q 2) ∷ []
 _ = refl
 
 -- One row, with the weight at the cut, so before the scale factor.
@@ -108,7 +107,7 @@ private
 
 _ : ¬ (once ≋ᶠ twice)
 _ = λ p → absurd (cong length
-              (rows-at p (mkCutCtx (row (toyEvent 1 40 3 true true)) "" (q 1) nothing true)))
+              (rows-at p (mkCutCtx (row (toyEvent 1 40 3 true true)) "" (q 1) nominal true)))
   where
     absurd : ¬ (1 ≡ 2)
     absurd ()

@@ -43,7 +43,7 @@ open import HEP.DSL.Types
   using (Decimal; mkDec; natD; showDec; toℚ; Axis; mkAxis; Schema; Fields; inner; vars;
          BTy; num; bool; val; _≟ˢ_; _≟ᶠˢ_; _≟ᵇᵗ_)
 open import HEP.DSL.Analysis using (Expr; Exprs)
-open import HEP.DSL.Variations using (Universe)
+open import HEP.DSL.Point using (Point)
 open import HEP.Backend.Plan using (Plan; nVarSlots; nHistSlots; nBinSlots)
 open import HEP.Core.Program using (Summary; Site; Program)
 open import HEP.DSL.Equality using (_≟ᴱ_; _≟ᴱˢ_; _≟ᵗ_)
@@ -220,9 +220,9 @@ data ΣHEP : Sig where
   -- both outputs. It gets the event (or chunk) index, the stamp and lane of the
   -- scratch and, per lane, whether
   -- the event reached this point, its weight there and the values computed
-  -- for the body. The body is lowered when it is printed, for one universe.
+  -- for the body. The body is lowered when it is printed, for one point.
   eachObj     : (w : Width) (p : Plan) (n : ℕ) (s : Scratch)
-                (needed : (s : Summary) → Site s → Universe → Bool) (u : Universe)
+                (needed : (s : Summary) → Site s → Point → Bool) (u : Point)
               → String → (fs : Fields) (Γ : Schema) (vs : Fields)
               → Program (inner fs (vars vs ++ˡ Γ))
               → ΣHEP (StateObj p n s
@@ -500,7 +500,7 @@ LoopPrinter = (w : Width) → String → (fs : Fields) (Γ : Schema) (ws : Field
 -- those of the scratch come as lists, which are empty if there is none.
 EachPrinter : Set
 EachPrinter = (w : Width) (p : Plan) (n : ℕ) (s : Scratch)
-              (needed : (s : Summary) → Site s → Universe → Bool) (u : Universe)
+              (needed : (s : Summary) → Site s → Point → Bool) (u : Point)
             → String → (fs : Fields) (Γ : Schema) (vs : Fields)
             → Program (inner fs (vars vs ++ˡ Γ))
             → (h cf : String) → List String → (i t lane mask wgt : String) → List String

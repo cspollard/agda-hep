@@ -38,7 +38,7 @@ jes = param "jes"
 -- `pt` with a systematic: `jes` scales it up by 25%, which also lets more events
 -- pass the cut.
 ptScaled : Expr Toy num
-ptScaled = varied jes (# "pt") (# "pt" * lit (dec 125 2))
+ptScaled = varied jes up (# "pt") (# "pt" * lit (dec 125 2))
 
 demoAnalysis : Analysis Toy
 demoAnalysis =

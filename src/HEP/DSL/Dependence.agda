@@ -2,23 +2,23 @@
 
 -- What a systematic variation can change, read off the syntax.
 --
--- A variation that no expression of an analysis depends on leaves every
--- well-behaved fold over it unchanged, and one that no cut or scale factor
--- depends on leaves unchanged every fold that ignores observables
+-- A point at which no expression of an analysis uses a variation leaves every
+-- well-behaved fold over it unchanged, and one at which no cut or scale factor
+-- does leaves unchanged every fold that ignores observables
 -- (`HEP.Semantics.Dependence`). Backends need not compute such copies again.
 --
--- An analysis does not depend on a variation that `variations` does not list
--- (`mentions-unlisted`), so the universes left out need not be run.
+-- At a point where no shift that `variations` lists is active, an analysis is
+-- nominal (`mentions-unlisted`), so points that shift nothing listed need not be
+-- run.
 --
--- A variation `v` reaches the histogram at path `h` if the part of the analysis
--- that fills `h` (`slice`) depends on `v`.
+-- A point reaches the histogram at path `h` if the part of the analysis that
+-- fills `h` (`slice`) depends on it.
 module HEP.DSL.Dependence where
 
 open import Data.Bool.Base using (Bool; false; _∨_; if_then_else_)
 open import Data.Bool.ListAction using (any)
 open import Data.Bool.Properties using (∨-commutativeMonoid)
 open import Data.List.Base using (List; []; _∷_; map; fromMaybe)
-open import Data.List.Membership.Propositional using (_∉_)
 open import Data.Product.Base using (_×_; _,_; proj₁; proj₂)
 open import Data.String.Base using (String)
 import Data.String.Properties as StrP
@@ -32,7 +32,7 @@ open import HEP.DSL.Generators
   using ( Leaf; belowᵍ; usesᵍ; histNameˡ; selectsˡ; observesˡ; varsˡ; varsᵍ
         ; usesᵍ-unlisted; selectsˡ-unlisted; observesˡ-unlisted)
 open import HEP.DSL.Uses public using (uses; usesAll)
-open import HEP.DSL.Param using (Param; unionᵖ-∈ˡ; unionᵖ-∈ʳ)
+open import HEP.DSL.Point using (Point; Idle; idleˡ; idleʳ)
 open import HEP.DSL.Variations using (variations)
 import HEP.DSL.PathFold
 
@@ -56,43 +56,43 @@ fills h p a = Filling.fold h a p
 fills-≈ᵗ : ∀ {Γ} {a b : Analysis Γ} → a ≈ᵗ b → ∀ h p → fills h p a ≡ fills h p b
 fills-≈ᵗ q h = Filling.fold-≈ᵗ h q
 
--- Does a cut or scale factor anywhere in `a` depend on `v`? These decide which
+-- Does a cut or scale factor anywhere in `a` depend on `π`? These decide which
 -- events are kept and with what weight. A cut may read a bound value, so those
 -- count as cuts.
-selects : ∀ {Γ} → Param → Analysis Γ → Bool
-selects v empty     = false
-selects v (a ∥ b)   = selects v a ∨ selects v b
-selects v (leaf l)  = selectsˡ v l
-selects v (act g a) = usesᵍ v g ∨ selects v a
+selects : ∀ {Γ} → Point → Analysis Γ → Bool
+selects π empty     = false
+selects π (a ∥ b)   = selects π a ∨ selects π b
+selects π (leaf l)  = selectsˡ π l
+selects π (act g a) = usesᵍ π g ∨ selects π a
 
--- Does an observable anywhere in `a` depend on `v`?
-observes : ∀ {Γ} → Param → Analysis Γ → Bool
-observes v empty     = false
-observes v (a ∥ b)   = observes v a ∨ observes v b
-observes v (leaf l)  = observesˡ v l
-observes v (act g a) = observes v a
+-- Does an observable anywhere in `a` depend on `π`?
+observes : ∀ {Γ} → Point → Analysis Γ → Bool
+observes π empty     = false
+observes π (a ∥ b)   = observes π a ∨ observes π b
+observes π (leaf l)  = observesˡ π l
+observes π (act g a) = observes π a
 
--- Does any expression of `a` depend on `v`?
-mentions : ∀ {Γ} → Param → Analysis Γ → Bool
-mentions v a = selects v a ∨ observes v a
+-- Does any expression of `a` depend on `π`?
+mentions : ∀ {Γ} → Point → Analysis Γ → Bool
+mentions π a = selects π a ∨ observes π a
 
 private
-  unlisted : ∀ {Γ} v (a : Analysis Γ) → v ∉ variations a
-           → selects v a ≡ false × observes v a ≡ false
-  unlisted v empty     _ = refl , refl
-  unlisted v (a ∥ b)   n =
-    let sa , oa = unlisted v a (n ∘ unionᵖ-∈ˡ (variations a) (variations b))
-        sb , ob = unlisted v b (n ∘ unionᵖ-∈ʳ (variations a) (variations b))
+  unlisted : ∀ {Γ} π (a : Analysis Γ) → Idle π (variations a)
+           → selects π a ≡ false × observes π a ≡ false
+  unlisted π empty     _ = refl , refl
+  unlisted π (a ∥ b)   n =
+    let sa , oa = unlisted π a (idleˡ (variations a) (variations b) n)
+        sb , ob = unlisted π b (idleʳ (variations a) (variations b) n)
     in cong₂ _∨_ sa sb , cong₂ _∨_ oa ob
-  unlisted v (leaf l)  n =
-    let n′ = n ∘ unionᵖ-∈ˡ (varsˡ l) []
-    in selectsˡ-unlisted v l n′ , observesˡ-unlisted v l n′
-  unlisted v (act g a) n =
-    let sa , oa = unlisted v a (n ∘ unionᵖ-∈ʳ (varsᵍ g) (variations a))
-    in cong₂ _∨_ (usesᵍ-unlisted v g (n ∘ unionᵖ-∈ˡ (varsᵍ g) (variations a))) sa , oa
+  unlisted π (leaf l)  n =
+    let n′ = idleˡ (varsˡ l) [] n
+    in selectsˡ-unlisted π l n′ , observesˡ-unlisted π l n′
+  unlisted π (act g a) n =
+    let sa , oa = unlisted π a (idleʳ (varsᵍ g) (variations a) n)
+    in cong₂ _∨_ (usesᵍ-unlisted π g (idleˡ (varsᵍ g) (variations a) n)) sa , oa
 
-mentions-unlisted : ∀ {Γ} v (a : Analysis Γ) → v ∉ variations a → mentions v a ≡ false
-mentions-unlisted v a n = cong₂ _∨_ (proj₁ (unlisted v a n)) (proj₂ (unlisted v a n))
+mentions-unlisted : ∀ {Γ} π (a : Analysis Γ) → Idle π (variations a) → mentions π a ≡ false
+mentions-unlisted π a n = cong₂ _∨_ (proj₁ (unlisted π a n)) (proj₂ (unlisted π a n))
 
 -- The part of `a` that fills the histogram `h`: the other fills are removed,
 -- with the steps that lead only to them.
@@ -103,6 +103,6 @@ slice h p (leaf l)  = if any (λ q → sameHist q h) (pathsˡ p l) then leaf l e
 slice h p (act g a) =
   if fills h (belowᵍ p g) a then act g (slice h (belowᵍ p g) a) else empty
 
--- Can variation `v` change histogram `h` of `a`?
-reaches : ∀ {Γ} → Analysis Γ → Param → String → Bool
-reaches a v h = mentions v (slice h "" a)
+-- Can the point `π` change histogram `h` of `a`?
+reaches : ∀ {Γ} → Analysis Γ → Point → String → Bool
+reaches a π h = mentions π (slice h "" a)

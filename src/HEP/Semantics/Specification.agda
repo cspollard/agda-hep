@@ -41,8 +41,8 @@ open import HEP.DSL.Types
 open import HEP.DSL.Analysis using (Analysis)
 open import HEP.DSL.Dependence using (sameHist)
 open import HEP.DSL.Sites using (cutSites; _≟ᵏ_)
-open import HEP.DSL.Param using (Param)
-open import HEP.DSL.Variations using (Universe; universes; variations)
+open import HEP.DSL.Point using (Point)
+open import HEP.DSL.Variations using (universes; defaultPoints)
 open import HEP.Semantics.Output
 open import HEP.Semantics.Output public using (at; fills)
 open import HEP.Semantics.Meaning
@@ -58,26 +58,26 @@ private
 -- The bag of one event
 ------------------------------------------------------------------------
 
-meaningEvent : Universe → Analysis Γ → Event Γ → List Record
+meaningEvent : Point → Analysis Γ → Event Γ → List Record
 meaningEvent u a e = meaning u a ([] , weight e) (row e)
 
 ------------------------------------------------------------------------
 -- Fills
 ------------------------------------------------------------------------
 
--- One event, once for each universe in `universes vs`.
-eventFillsUnder : List Param → Analysis Γ → Event Γ → List FillRecord
+-- One event, once for each point of `universes vs`.
+eventFillsUnder : List Point → Analysis Γ → Event Γ → List FillRecord
 eventFillsUnder vs a e =
   concatMap (λ u → concatMap (fills u) (meaningEvent u a e)) (universes vs)
 
 eventFills : Analysis Γ → Event Γ → List FillRecord
-eventFills a = eventFillsUnder (variations a) a
+eventFills a = eventFillsUnder (defaultPoints a) a
 
-streamFillsUnder : List Param → Analysis Γ → List (Event Γ) → List FillRecord
+streamFillsUnder : List Point → Analysis Γ → List (Event Γ) → List FillRecord
 streamFillsUnder vs a = concatMap (eventFillsUnder vs a)
 
 streamFills : Analysis Γ → List (Event Γ) → List FillRecord
-streamFills a = streamFillsUnder (variations a) a
+streamFills a = streamFillsUnder (defaultPoints a) a
 
 ------------------------------------------------------------------------
 -- Histogram bins
@@ -100,7 +100,7 @@ binTotal h b = reducing momentsR (recordBin h b)
 binOfBags : String → ℕ → List (List Record) → BinMoments ℚ
 binOfBags h b = Moments.reduce (λ m → endBin (⟦ binTotal h b ⟧ʰ m))
 
-binContent : Universe → Analysis Γ → String → ℕ → List (Event Γ) → BinMoments ℚ
+binContent : Point → Analysis Γ → String → ℕ → List (Event Γ) → BinMoments ℚ
 binContent u a h b es = binOfBags h b (map (meaningEvent u a) es)
 
 -- A program that computes many bins need not look at every record for each of
@@ -164,25 +164,25 @@ countAt K = reducing countsR (pick K)
 count : Key → List Record → Counts
 count K = ⟦ countAt K ⟧ʰ
 
-entryOf : Universe → Key → Counts → CutEntry
+entryOf : Point → Key → Counts → CutEntry
 entryOf u (path , name) (mkCounts pn fn pw fw) = mkCutEntry u path name pn fn pw fw
 
 -- One row, from the bags of the events.
 rowOfBags : Key → List (List Record) → Counts
 rowOfBags K = Cuts.reduce (count K)
 
-rowContent : Universe → Analysis Γ → Key → List (Event Γ) → Counts
+rowContent : Point → Analysis Γ → Key → List (Event Γ) → Counts
 rowContent u a K es = rowOfBags K (map (meaningEvent u a) es)
 
--- The rows of one universe, from the bags of the events.
-cutTableOfBags : Universe → List Key → List (List Record) → List CutEntry
+-- The rows of one point, from the bags of the events.
+cutTableOfBags : Point → List Key → List (List Record) → List CutEntry
 cutTableOfBags u ks bags = map (λ K → entryOf u K (rowOfBags K bags)) ks
 
-cutTable : Universe → Analysis Γ → List (Event Γ) → List CutEntry
+cutTable : Point → Analysis Γ → List (Event Γ) → List CutEntry
 cutTable u a es = cutTableOfBags u (cutSites "" a) (map (meaningEvent u a) es)
 
-streamCutflowUnder : List Param → Analysis Γ → List (Event Γ) → List CutEntry
+streamCutflowUnder : List Point → Analysis Γ → List (Event Γ) → List CutEntry
 streamCutflowUnder vs a es = concatMap (λ u → cutTable u a es) (universes vs)
 
 streamCutflow : Analysis Γ → List (Event Γ) → List CutEntry
-streamCutflow a = streamCutflowUnder (variations a) a
+streamCutflow a = streamCutflowUnder (defaultPoints a) a

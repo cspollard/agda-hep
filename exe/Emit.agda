@@ -38,7 +38,8 @@ open import HEP.DSL.Collection
 open import HEP.Backend.Plan
 open import HEP.Category.Fold using (sumw; sumw2; sumwx)
 open import HEP.DSL.Sites using (cutSites)
-open import HEP.DSL.Variations using (Universe; universes; variations)
+open import HEP.DSL.Point using (Point)
+open import HEP.DSL.Variations using (universes; defaultPoints)
 open import HEP.Semantics.Meaning using (Record)
 open import HEP.Semantics.Output using (CutEntry; passN; failN; passW; failW)
 open import HEP.Semantics.Specification
@@ -63,15 +64,15 @@ mes = param "mes"
 -- a weight, a boolean column and observables.
 edgeAnalysis : Analysis Toy
 edgeAnalysis =
-  withSF "trig" (varied wgt (lit (dec 95 2)) (lit (dec 105 2)))
-    (branch (orB (eqN (varied sel (# "njets") (add (# "njets") (litN 1))) (litN 2))
+  withSF "trig" (varied wgt up (lit (dec 95 2)) (lit (dec 105 2)))
+    (branch (orB (eqN (varied sel up (# "njets") (add (# "njets") (litN 1))) (litN 2))
                  (notB (# "pass_trig")))
       (channel "a" (hist1D "d" (mkAxis 5 (negD 25 1) (dec 25 1))
                       (add (mul (# "njets") (lit (dec 5 1))) (lit (negD 2 0)))))
       (channel "b"
-         (hist1D "x" ptAxis (ite (varied alt (# "is_barrel") (notB (# "is_barrel")))
+         (hist1D "x" ptAxis (ite (varied alt up (# "is_barrel") (notB (# "is_barrel")))
                                  (# "pt") (lit (dec 3050 1))))
-        ∥ channel "b" (hist1D "x" ptAxis (varied alt (# "pt") (mul (# "pt") (lit (dec 75 2)))))
+        ∥ channel "b" (hist1D "x" ptAxis (varied alt up (# "pt") (mul (# "pt") (lit (dec 75 2)))))
         ∥ channel "b" (when (ge ptScaled (litN 100)) (hist1D "x" ptAxis (# "pt")))))
 
 -- Variations that each reach only some histograms, so most slots are copied
@@ -79,8 +80,8 @@ edgeAnalysis =
 splitAnalysis : Analysis Toy
 splitAnalysis =
     channel "a" (hist1D "pt" ptAxis ptScaled)
-  ∥ channel "b" (withSF "id" (varied wgt (litN 2) (litN 3)) ptH)
-  ∥ channel "c" (when (varied sel (# "pass_trig") (# "is_barrel")) nJetsH)
+  ∥ channel "b" (withSF "id" (varied wgt up (litN 2) (litN 3)) ptH)
+  ∥ channel "c" (when (varied sel up (# "pass_trig") (# "is_barrel")) nJetsH)
   ∥ channel "c" nJetsH
 
 -- No cuts at all, so the cutflow tensor has no rows.
@@ -93,7 +94,7 @@ flatAnalysis = hist1D "pt" ptAxis ptScaled
 twiceAnalysis : Analysis Toy
 twiceAnalysis =
     channel "alike" (ptH ∥ ptH)
-  ∥ channel "thrice" (ptH ∥ withSF "id" (varied wgt (litN 2) (litN 3)) ptH
+  ∥ channel "thrice" (ptH ∥ withSF "id" (varied wgt up (litN 2) (litN 3)) ptH
                           ∥ hist1D "pt" ptAxis ptScaled)
   ∥ channel "cancel" (nJetsH ∥ withSF "trig" (lit (negD 1 0)) nJetsH)
   ∥ channel "once" ptH
@@ -103,8 +104,8 @@ twiceAnalysis =
 coarseAnalysis : Analysis Jets
 coarseAnalysis =
   channel "all"
-    (  forEach "jets" (hist1D "pt" coarse (varied jes (# "pt") (mul (# "pt") (lit (dec 125 2)))))
-     ∥ forEach "jets" (when (# "btag") (withSF "id" (varied wgt (lit (dec 5 1)) (negated 1))
+    (  forEach "jets" (hist1D "pt" coarse (varied jes up (# "pt") (mul (# "pt") (lit (dec 125 2)))))
+     ∥ forEach "jets" (when (# "btag") (withSF "id" (varied wgt up (lit (dec 5 1)) (negated 1))
                         (hist1D "pt" coarse (# "pt"))))
      ∥ when (# "pass_trig") (hist1D "pt" coarse (# "met")))
   ∥ channel "once" (hist1D "met" coarse (# "met"))
@@ -123,7 +124,7 @@ coarseAnalysis =
 -- hides the input's `pt`, which nothing here may read.
 calibration : Toy ⇒ Toy
 calibration =
-     varied jes (mul (# "pt") (lit (dec 5 1))) (mul (# "pt") (lit (dec 15 1)))
+     varied jes up (mul (# "pt") (lit (dec 5 1))) (mul (# "pt") (lit (dec 15 1)))
   ∷ᵉ # "njets" ∷ᵉ # "pass_trig" ∷ᵉ # "is_barrel" ∷ᵉ []
 
 calibratedAnalysis : Analysis Toy
@@ -144,8 +145,8 @@ Relative = "rel" ∶ num ∷ WithHt
 
 addHt : Jets ⇒ WithHt
 addHt =
-     varied mes (add (# "met") (litN 25)) (mul (# "met") (litN 2))
-  ∷ᵉ sumOver "jets" (varied jes (# "pt") (mul (# "pt") (lit (dec 125 2))))
+     varied mes up (add (# "met") (litN 25)) (mul (# "met") (litN 2))
+  ∷ᵉ sumOver "jets" (varied jes up (# "pt") (mul (# "pt") (lit (dec 125 2))))
   ∷ᵉ ge (sumOver "jets" (# "pt")) (add (# "met") (litN 100))
   ∷ᵉ #* "jets" ∷ᶜ # "pass_trig" ∷ᵉ []
 
@@ -206,12 +207,12 @@ goodJets : Coll Jets (("pt" , num) ∷ ("sf" , num) ∷ ("btag" , bool) ∷ [])
 goodJets =
   select "jets" (ge calibrated (litN 40))
     (  "pt"   ≔ calibrated
-     ⨾ "sf"   ≔ ite (# "btag") (varied wgt (lit (dec 5 1)) (lit (dec 25 2))) (litN 2)
+     ⨾ "sf"   ≔ ite (# "btag") (varied wgt up (lit (dec 5 1)) (lit (dec 25 2))) (litN 2)
      ⨾ "btag" ≔ # "btag"
      ⨾ done)
   where
     calibrated : Expr (inner JetFields Jets) num
-    calibrated = varied jes (# "pt") (mul (# "pt") (lit (dec 125 2)))
+    calibrated = varied jes up (# "pt") (mul (# "pt") (lit (dec 125 2)))
 
 goodB : Coll Jets (("pt" , num) ∷ [])
 goodB = refine goodJets (# "btag") ("pt" ≔ # "pt" ⨾ done)
@@ -244,7 +245,7 @@ goodAnalysis =
   -- The jets that fail have a factor too, so over the source.
   ∥ channel "ineff"
       (via (weighAll "ineff" (from "jets")
-             (ite (ge (varied jes (# "pt") (mul (# "pt") (lit (dec 125 2)))) (litN 40))
+             (ite (ge (varied jes up (# "pt") (mul (# "pt") (lit (dec 125 2)))) (litN 40))
                   (ite (# "btag") (lit (dec 5 1)) (litN 2))
                   (lit (dec 5 1))))
         (hist1D "met" metAxis (# "met")))
@@ -323,7 +324,7 @@ private
 ------------------------------------------------------------------------
 
 -- These are `HEP.Semantics.Specification`, not the evaluators or the core. The
--- bag of each event is computed once for each universe and shared by the bins,
+-- bag of each event is computed once for each point and shared by the bins,
 -- and by the rows: hence `binOfBinned`, proved equal to the `binOfBags` that
 -- `binContent` is, and `cutTableOfBags`, which is how `cutTable` is defined.
 
@@ -348,23 +349,23 @@ private
                             in sumw y ∷ sumw2 y ∷ sumwx y ∷ [])
                      (upTo (nBinSlots p))
 
-      universe : Universe → Cells
+      universe : Point → Cells
       universe u =
         let bags = map (meaningEvent u a) es
         in concatMap (λ j → histogram bags (head (drop j (map proj₁ (planHists p)))))
                      (upTo (nHistSlots p))
 
   -- The specification's cutflow, laid out `[vars][cuts][4]`: the rows of each
-  -- universe in turn, nominal first, which is the kernel's order.
+  -- point in turn, nominal first, which is the kernel's order.
   cutCells : List CutEntry → Cells
   cutCells = concatMap λ c →
     fromℕℚ (passN c) ∷ fromℕℚ (failN c) ∷ passW c ∷ failW c ∷ []
 
-  -- `streamCutflow a es`, with each universe's bags computed once.
+  -- `streamCutflow a es`, with each point's bags computed once.
   cutReference : ∀ {Γ} → Analysis Γ → List (Event Γ) → Cells
   cutReference a es =
     cutCells (concatMap (λ u → cutTableOfBags u (cutSites "" a) (map (meaningEvent u a) es))
-                        (universes (variations a)))
+                        (universes (defaultPoints a)))
 
 ------------------------------------------------------------------------
 -- C output

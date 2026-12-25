@@ -22,7 +22,6 @@ module HEP.DSL.Generators where
 
 open import Data.Bool.Base using (Bool; false; true; if_then_else_)
 open import Data.List.Base using (List; []; _∷_; [_]; foldl) renaming (_++_ to _++ˡ_)
-open import Data.List.Membership.Propositional using (_∉_)
 open import Data.Maybe.Base using (Maybe; just; nothing)
 open import Data.Nat.Show using (show)
 open import Data.Quiver using (Quiver)
@@ -37,7 +36,7 @@ open import HEP.DSL.Types
 open import HEP.DSL.Expr
   using (Expr; Exprs; done; _≔_⨾_; lit; mul; showExpr; showExprAlg; foldExprs)
 open import HEP.DSL.Arrow
-open import HEP.DSL.Param using (Param)
+open import HEP.DSL.Point using (Point; Shift; Idle)
 open import HEP.DSL.Renaming
 open import HEP.DSL.Uses
 
@@ -89,17 +88,17 @@ pathᵍ (bindᵍ _)    = []
 belowᵍ : String → Gen Γ Δ → String
 belowᵍ p g = foldl joinPath p (pathᵍ g)
 
--- Can the rows it gives, or their weights, differ from nominal under `v`?
-usesᵍ : Param → Gen Γ Δ → Bool
-usesᵍ v (withinᵍ _)  = false
-usesᵍ v (keepᵍ c)    = uses v c
-usesᵍ v (weighᵍ _ w) = uses v w
-usesᵍ v (arrᵍ f)     = usesAll v (valuesOf f)
-usesᵍ v (eachᵍ _ es) = usesAll v es
-usesᵍ v (bindᵍ es)   = usesAll v es
+-- Can the rows it gives, or their weights, differ from nominal at `π`?
+usesᵍ : Point → Gen Γ Δ → Bool
+usesᵍ π (withinᵍ _)  = false
+usesᵍ π (keepᵍ c)    = uses π c
+usesᵍ π (weighᵍ _ w) = uses π w
+usesᵍ π (arrᵍ f)     = usesAll π (valuesOf f)
+usesᵍ π (eachᵍ _ es) = usesAll π es
+usesᵍ π (bindᵍ es)   = usesAll π es
 
 -- The variations its expressions name.
-varsᵍ : Gen Γ Δ → List Param
+varsᵍ : Gen Γ Δ → List Shift
 varsᵍ (withinᵍ _)  = []
 varsᵍ (keepᵍ c)    = exprVars c
 varsᵍ (weighᵍ _ w) = exprVars w
@@ -107,14 +106,14 @@ varsᵍ (arrᵍ f)     = exprsVars (valuesOf f)
 varsᵍ (eachᵍ _ es) = exprsVars es
 varsᵍ (bindᵍ es)   = exprsVars es
 
--- A variation it does not name, it does not use.
-usesᵍ-unlisted : ∀ v (g : Gen Γ Δ) → v ∉ varsᵍ g → usesᵍ v g ≡ false
-usesᵍ-unlisted v (withinᵍ _)  _ = refl
-usesᵍ-unlisted v (keepᵍ c)      = uses-unlisted v c
-usesᵍ-unlisted v (weighᵍ _ w)   = uses-unlisted v w
-usesᵍ-unlisted v (arrᵍ f)       = usesAll-unlisted v (valuesOf f)
-usesᵍ-unlisted v (eachᵍ _ es)   = usesAll-unlisted v es
-usesᵍ-unlisted v (bindᵍ es)     = usesAll-unlisted v es
+-- A shift it does not name, it does not use.
+usesᵍ-unlisted : ∀ π (g : Gen Γ Δ) → Idle π (varsᵍ g) → usesᵍ π g ≡ false
+usesᵍ-unlisted π (withinᵍ _)  _ = refl
+usesᵍ-unlisted π (keepᵍ c)      = uses-unlisted π c
+usesᵍ-unlisted π (weighᵍ _ w)   = uses-unlisted π w
+usesᵍ-unlisted π (arrᵍ f)       = usesAll-unlisted π (valuesOf f)
+usesᵍ-unlisted π (eachᵍ _ es)   = usesAll-unlisted π es
+usesᵍ-unlisted π (bindᵍ es)     = usesAll-unlisted π es
 
 -- The scale-factor slots its weight takes.
 slotsᵍ : Gen Γ Δ → List String
@@ -272,27 +271,27 @@ rowNamesˡ : Leaf Γ → List String
 rowNamesˡ (histᵍ _ _ _) = []
 rowNamesˡ (tallyᵍ n _)  = [ n ]
 
--- Can what it counts, or how often, differ from nominal under `v`?
-selectsˡ : Param → Leaf Γ → Bool
-selectsˡ v (histᵍ _ _ _) = false
-selectsˡ v (tallyᵍ _ c)  = uses v c
+-- Can what it counts, or how often, differ from nominal at `π`?
+selectsˡ : Point → Leaf Γ → Bool
+selectsˡ π (histᵍ _ _ _) = false
+selectsˡ π (tallyᵍ _ c)  = uses π c
 
 -- Can a value it observes?
-observesˡ : Param → Leaf Γ → Bool
-observesˡ v (histᵍ _ _ e) = uses v e
-observesˡ v (tallyᵍ _ _)  = false
+observesˡ : Point → Leaf Γ → Bool
+observesˡ π (histᵍ _ _ e) = uses π e
+observesˡ π (tallyᵍ _ _)  = false
 
-varsˡ : Leaf Γ → List Param
+varsˡ : Leaf Γ → List Shift
 varsˡ (histᵍ _ _ e) = exprVars e
 varsˡ (tallyᵍ _ c)  = exprVars c
 
-selectsˡ-unlisted : ∀ v (l : Leaf Γ) → v ∉ varsˡ l → selectsˡ v l ≡ false
-selectsˡ-unlisted v (histᵍ _ _ _) _ = refl
-selectsˡ-unlisted v (tallyᵍ _ c)    = uses-unlisted v c
+selectsˡ-unlisted : ∀ π (l : Leaf Γ) → Idle π (varsˡ l) → selectsˡ π l ≡ false
+selectsˡ-unlisted π (histᵍ _ _ _) _ = refl
+selectsˡ-unlisted π (tallyᵍ _ c)    = uses-unlisted π c
 
-observesˡ-unlisted : ∀ v (l : Leaf Γ) → v ∉ varsˡ l → observesˡ v l ≡ false
-observesˡ-unlisted v (histᵍ _ _ e)  = uses-unlisted v e
-observesˡ-unlisted v (tallyᵍ _ _) _ = refl
+observesˡ-unlisted : ∀ π (l : Leaf Γ) → Idle π (varsˡ l) → observesˡ π l ≡ false
+observesˡ-unlisted π (histᵍ _ _ e)  = uses-unlisted π e
+observesˡ-unlisted π (tallyᵍ _ _) _ = refl
 
 -- Its line, at an indentation.
 showˡ : String → Leaf Γ → String

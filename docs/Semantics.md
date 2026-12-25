@@ -4,11 +4,11 @@ What each construct means, which laws hold, and where they are proved. The desig
 
 ## One meaning
 
-`meaning u a` ([`HEP.Semantics.Meaning`](../src/HEP/Semantics/Meaning.agda)) is the bag of records of one event in the variation `u`. A record is a fill (channel path, histogram name, axis, value, weight) or a tick of a cutflow row (path, name, passed or not, weight). It is a natural transformation out of the free presheaf of commutative monoids on the leaves, so it commutes with every step (`transport`). Every output is an image of it:
+`meaning u a` ([`HEP.Semantics.Meaning`](../src/HEP/Semantics/Meaning.agda)) is the bag of records of one event at the point `u` of parameter space. A record is a fill (channel path, histogram name, axis, value, weight) or a tick of a cutflow row (path, name, passed or not, weight). It is a natural transformation out of the free presheaf of commutative monoids on the leaves, so it commutes with every step (`transport`). Every output is an image of it:
 
 | Output | Definition | Name |
 |---|---|---|
-| Fills of an event, of a stream | the fill records, nominal and then each variation the analysis mentions | `eventFills`, `streamFills` |
+| Fills of an event, of a stream | the fill records, nominal and then each shift the analysis mentions, alone | `eventFills`, `streamFills` |
 | A histogram bin | reduce each event's bag to the bin, square the event's total for `Σw²`, add over events | `binContent` |
 | The cutflow | the rows the analysis declares (`cutSites`, in order), each counting the ticks with its key | `streamCutflow` |
 
@@ -54,9 +54,9 @@ An `Analysis` is a term of the free presheaf; the names below are notation for i
 | `each c es a` | evaluate `es` on the event, then `a` for each object of `c`, reading the object, those values and the event's scalars |
 | `bind es a` | compute `es` once and run `a` with those columns in front |
 | `along f a` | run `a` on the row that the arrow `f` computes |
-| `varied p x y` (an expression) | `y` when the parameter `p` is shifted, `x` otherwise; anywhere, including inside a `fold` |
+| `varied p s x y` (an expression) | `y` at a point where the parameter `p` is at the setting `s ≠ 0`, `x` otherwise; anywhere, including inside a `fold`. `varied± p x u d` is the up/down pair |
 
-A variation is the shift of a parameter, which is its name ([`HEP.DSL.Param`](../src/HEP/DSL/Param.agda)): equal names are the same parameter. It is run alone: there is no universe with two shifted, and an up/down pair is two names. A scale-factor slot has a name of its own, and is not a parameter.
+A parameter is its name ([`HEP.DSL.Param`](../src/HEP/DSL/Param.agda)): equal names are the same parameter. A point ([`HEP.DSL.Point`](../src/HEP/DSL/Point.agda)) gives integer settings to finitely many parameters, what it does not list is at 0, and nominal is the empty point. An up/down pair is two settings, `±1`, of one parameter. A scale-factor slot has a name of its own, and is not a parameter.
 
 ## Laws
 
@@ -73,7 +73,7 @@ A variation is the shift of a parameter, which is its name ([`HEP.DSL.Param`](..
 | Bindings and loops | `bind-empty`, `bind-∥`, `each-bind`, `each-empty`, `each-∥` |
 | Variations | `when-varied-same`, `withSF-varied-same`, `evalExpr-nominal` |
 
-The laws of steps (`via`) are tabled in [`Categories.md`](Categories.md#laws). `a ≈ᵗ b` is equality by the laws every meaning has (`∥` is a commutative monoid, every generator keeps `empty` and `∥`); it gives the same outputs up to the order of cutflow rows ([`HEP.Semantics.Meaning.Equal`](../src/HEP/Semantics/Meaning/Equal.agda)). The variations mentioned are not preserved (`guard c empty` is `empty`), so they are a parameter.
+The laws of steps (`via`) are tabled in [`Categories.md`](Categories.md#laws). `a ≈ᵗ b` is equality by the laws every meaning has (`∥` is a commutative monoid, every generator keeps `empty` and `∥`); it gives the same outputs up to the order of cutflow rows ([`HEP.Semantics.Meaning.Equal`](../src/HEP/Semantics/Meaning/Equal.agda)). The variations mentioned are not preserved (`guard c empty` is `empty`), so the points to run are a parameter.
 
 **Rewrites** ([`HEP.Transform.Rewrite`](../src/HEP/Transform/Rewrite.agda)) return a result, a proof of `≋` and a trace: `fuseCuts`, `share`, and `optimise` (both). Expressions are compared syntactically. `deadBranchElim` (`HEP.Transform.Optimize`) has its own exact proof.
 
@@ -105,15 +105,18 @@ The laws are in [`HEP.Semantics.Collection`](../src/HEP/Semantics/Collection.agd
 
 ## Variations
 
-An event is evaluated nominally and once for each variation the analysis mentions (`HEP.DSL.Variations.variations`). An analysis reads an event only through its generators and leaves, so what a variation can change is read off the syntax (`selects`, `observes`, `mentions` in [`HEP.DSL.Dependence`](../src/HEP/DSL/Dependence.agda)):
+The meaning, the specification and the evaluators are defined at any point. By default an event is evaluated nominally and at one point for each shift the analysis mentions (`HEP.DSL.Variations.defaultPoints`): no point that shifts two parameters is run unless the list of points is given to `evalUnder` or `eventFillsUnder`, and kernels run the default ones only. An analysis reads an event only through its generators and leaves, so what a point can change is read off the syntax (`selects`, `observes`, `mentions` in [`HEP.DSL.Dependence`](../src/HEP/DSL/Dependence.agda)):
 
 | Theorem of `meaning` (`HEP.Semantics.Meaning.Nominal`) | If | Then |
 |---|---|---|
-| `meaning-unmentioned` | `mentions v a` is false | `v` is nominal |
-| `meaning-unselected` | `selects v a` is false | nominal up to the values observed |
-| `meaning-unlisted` | `v` not in `variations a` | nominal: no universe is missed |
+| `meaning-agree` | `π` and `π′` agree on every parameter in `variations a` | the same at `π` and `π′` |
+| `meaning-unmentioned` | `mentions π a` is false | nominal |
+| `meaning-unselected` | `selects π a` is false | nominal up to the values observed |
+| `meaning-unlisted` | no shift in `variations a` is active at `π` | nominal: no shift is missed |
 
 Bins and rows follow (`binContent-unreached`, `rowContent-unselected`, `binContent-unlisted`, `rowContent-unlisted`). For the evaluators, `HEP.Semantics.Dependence` has `eval-unmentioned`, `unreached-is-nominal` (per histogram, with `reaches`) and `cutflow-unselected`. The tests are sufficient, not necessary. Kernels use `reaches` to skip work ([`backends.md`](backends.md)).
+
+**A shift can hide another** at a point that shifts both: in `varied jes up (varied jer up pt smeared) scaled`, `jer` has no effect where `jes` is shifted. Nothing refuses this yet ([`Parameters.md`](Parameters.md), stage 3).
 
 ## The core
 

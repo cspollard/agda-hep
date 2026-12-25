@@ -92,7 +92,7 @@ module Substituting where
     sub (orB a b)        = orB (sub a) (sub b)
     sub (notB a)         = notB (sub a)
     sub (ite c t f)      = ite (sub c) (sub t) (sub f)
-    sub (varied v a b)   = varied v (sub a) (sub b)
+    sub (varied p s a b) = varied p s (sub a) (sub b)
     sub (fold c _ _ _ _) = ⊥-elim (flat c)
     subs done            = done
     subs (n ≔ e ⨾ es)    = n ≔ sub e ⨾ subs es

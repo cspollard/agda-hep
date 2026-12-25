@@ -17,7 +17,7 @@ open import Syntax.Ty using (Obj) renaming (_×_ to _×ₒ_)
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis using (Expr; Exprs; done; _≔_⨾_)
 open import Data.List.Base using () renaming (_++_ to _++ˡ_)
-open import HEP.DSL.Variations using (Universe)
+open import HEP.DSL.Point using (Point)
 open import HEP.Backend.Plan
 open import HEP.Core.Program
   using (Summary; moments; counts; Site; Program; skip; _&_; onlyIf; scale; put; forObjects; define)
@@ -27,7 +27,7 @@ open import Syntax.Free ΣHEP using (_⇒_; _∘_; gen; !; π₁; π₂; ⟨_,_�
 record KernelCtx (w : Width) (I : Obj) : Set where
   constructor mkKCtx
   field
-    kUniverse : Universe
+    kUniverse : Point
     kMask     : I ⇒ MaskObj w
     kWeight   : I ⇒ NumObj w
 
@@ -120,8 +120,8 @@ putCut w p n s k passes ctx =
   , π₂ ∘ π₂ ⟩
 
 -- A tuple of values, computed where the program is bound.
-lowerAll : ∀ {w Γ I vs} → (Universe → ∀ {τ} → Expr Γ τ → I ⇒ ValObj w τ)
-         → Universe → Exprs Γ vs → I ⇒ TupObjAt w vs
+lowerAll : ∀ {w Γ I vs} → (Point → ∀ {τ} → Expr Γ τ → I ⇒ ValObj w τ)
+         → Point → Exprs Γ vs → I ⇒ TupObjAt w vs
 lowerAll lower u done         = !
 lowerAll lower u (_ ≔ e ⨾ es) = ⟨ lower u e , lowerAll lower u es ⟩
 
@@ -134,17 +134,17 @@ weaken ctx = mkKCtx (kUniverse ctx) (kMask ctx ∘ π₁) (kWeight ctx ∘ π₁
 record Scope (w : Width) (p : Plan) (n : ℕ) (s : Scratch) : Set₁ where
   field
     Cols   : Schema → Obj → Set
-    lower  : ∀ {Γ I} → Cols Γ I → Universe → ∀ {τ} → Expr Γ τ → I ⇒ ValObj w τ
+    lower  : ∀ {Γ I} → Cols Γ I → Point → ∀ {τ} → Expr Γ τ → I ⇒ ValObj w τ
     loop   : ∀ {Γ I fs vs} → Cols Γ I → Ref Γ (objs fs) → Exprs Γ vs
            → Program (inner fs (vars vs ++ˡ Γ))
            → KernelCtx w I → KernelFn p n s I
     extend : ∀ {Γ I} vs → Cols Γ I → Cols (vars vs ++ˡ Γ) (I ×ₒ TupObjAt w vs)
 
--- `needed s site`: must this output be filled in the current universe?
+-- `needed s site`: must this output be filled at the current point?
 -- Each summary has its own accumulation primitive; everything else about a
 -- program is masks, weights, bindings and loops.
 module _ {w : Width} {p : Plan} {n : ℕ} {s : Scratch}
-         (needed : (s : Summary) → Site s → Universe → Bool) (S : Scope w p n s) where
+         (needed : (s : Summary) → Site s → Point → Bool) (S : Scope w p n s) where
   open Scope S
 
   lowerIn : ∀ {Γ I} → Cols Γ I → Program Γ → KernelCtx w I → KernelFn p n s I

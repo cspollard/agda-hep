@@ -79,7 +79,7 @@ Start with the first three. Details are in the comments of the modules they poin
 | [`Categories.md`](docs/Categories.md) | the design of the language, and how to add to it |
 | [`Semantics.md`](docs/Semantics.md) | what each construct means, and which laws are proved |
 | [`Collections.md`](docs/Collections.md) | collections as values |
-| [`Parameters.md`](docs/Parameters.md) | named parameters (built) and points of parameter space (the design) |
+| [`Parameters.md`](docs/Parameters.md) | named parameters and points of parameter space (built), and points as an input of the run (the design) |
 | [`backends.md`](docs/backends.md) | from an analysis to a kernel: what is proved, what is tested |
 | [`roadmap.md`](docs/roadmap.md) | what is next, and what is open |
 | [`qbs-requests.md`](docs/qbs-requests.md) | what [`qbs`](https://github.com/cspollard/qbs) gives the theory, and what could move there |

@@ -18,7 +18,7 @@ open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.DSL.Generators using (renameˡ; renameᵍ; genʳ; underᵍ)
 open import HEP.DSL.Rename
-open import HEP.DSL.Variations using (Universe)
+open import HEP.DSL.Point using (Point)
 open import HEP.Semantics.Reads
 open import HEP.Semantics.Constructs using (payload-rename; gen-rename; Renames)
 open import HEP.Semantics.Generators using (gen)

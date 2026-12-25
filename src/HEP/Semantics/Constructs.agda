@@ -31,7 +31,6 @@ open import Data.List.Relation.Binary.Pointwise using (Pointwise; []; _∷_)
 import Data.List.Relation.Binary.Pointwise as PW
 open import Data.List.Relation.Unary.All as All using (All; []; _∷_)
 import Data.List.Relation.Unary.All.Properties as AllP
-open import Data.Maybe.Base using (just; nothing)
 open import Data.Nat.Base using (ℕ; suc; _≤_; z≤n; s≤s)
 import Data.Nat.Properties as ℕP
 open import Data.List.Relation.Unary.Any using (here)
@@ -55,7 +54,7 @@ open import HEP.DSL.Analysis using (Expr; Exprs; mul; lit)
 open import HEP.DSL.Arrow using (_⇒_; valuesOf; columnsOf)
 open import HEP.DSL.Generators
 open import HEP.DSL.Renaming
-open import HEP.DSL.Variations using (Universe)
+open import HEP.DSL.Point using (Point; nominal; Agree)
 open import HEP.Semantics.Expr
 open import HEP.Semantics.Unused
 open import HEP.Semantics.Reads
@@ -85,29 +84,42 @@ gen-path u (bindᵍ es)   r = refl ∷ []
 -- Variations
 ------------------------------------------------------------------------
 
-gen-unused : ∀ v (g : Gen Γ Δ) r → usesᵍ v g ≡ false
-           → gen (just v) g r ≡ gen nothing g r
-gen-unused v (withinᵍ s)  r q = refl
-gen-unused v (keepᵍ c)    r q =
-  cong (λ b → if b then [ ([] , 1ℚ) , r ] else []) (evalExpr-unused v r c q)
-gen-unused v (weighᵍ _ w) r q = cong (λ x → [ ([] , x) , r ]) (evalExpr-unused v r w q)
-gen-unused v (arrᵍ f)     r q = cong (λ x → [ ([] , 1ℚ) , x ]) (arr-unused v r f q)
-gen-unused v (eachᵍ {fs} c es) r q =
+gen-unused : ∀ π (g : Gen Γ Δ) r → usesᵍ π g ≡ false
+           → gen π g r ≡ gen nominal g r
+gen-unused π (withinᵍ s)  r q = refl
+gen-unused π (keepᵍ c)    r q =
+  cong (λ b → if b then [ ([] , 1ℚ) , r ] else []) (evalExpr-unused π r c q)
+gen-unused π (weighᵍ _ w) r q = cong (λ x → [ ([] , x) , r ]) (evalExpr-unused π r w q)
+gen-unused π (arrᵍ f)     r q = cong (λ x → [ ([] , 1ℚ) , x ]) (arr-unused π r f q)
+gen-unused π (eachᵍ {fs} c es) r q =
   cong (λ x → map (λ o → ([] , 1ℚ) , innerRow {fs} o (bindRow x r)) (lookupRow r c))
-       (evalExprs-unused v r es q)
-gen-unused v (bindᵍ es)   r q =
-  cong (λ x → [ ([] , 1ℚ) , bindRow x r ]) (evalExprs-unused v r es q)
+       (evalExprs-unused π r es q)
+gen-unused π (bindᵍ es)   r q =
+  cong (λ x → [ ([] , 1ℚ) , bindRow x r ]) (evalExprs-unused π r es q)
+
+-- Points that agree on every parameter it mentions give the same rows.
+gen-agree : ∀ π π′ (g : Gen Γ Δ) r → Agree π π′ (varsᵍ g) → gen π g r ≡ gen π′ g r
+gen-agree π π′ (withinᵍ s)  r q = refl
+gen-agree π π′ (keepᵍ c)    r q =
+  cong (λ b → if b then [ ([] , 1ℚ) , r ] else []) (evalExpr-agree π π′ r c q)
+gen-agree π π′ (weighᵍ _ w) r q = cong (λ x → [ ([] , x) , r ]) (evalExpr-agree π π′ r w q)
+gen-agree π π′ (arrᵍ f)     r q = cong (λ x → [ ([] , 1ℚ) , x ]) (arr-agree π π′ r f q)
+gen-agree π π′ (eachᵍ {fs} c es) r q =
+  cong (λ x → map (λ o → ([] , 1ℚ) , innerRow {fs} o (bindRow x r)) (lookupRow r c))
+       (evalExprs-agree π π′ r es q)
+gen-agree π π′ (bindᵍ es)   r q =
+  cong (λ x → [ ([] , 1ℚ) , bindRow x r ]) (evalExprs-agree π π′ r es q)
 
 ------------------------------------------------------------------------
 -- How many rows
 ------------------------------------------------------------------------
 
 -- Do all the cuts hold?
-holds : Universe → Row Γ → List (Expr Γ bool) → Bool
+holds : Point → Row Γ → List (Expr Γ bool) → Bool
 holds u r []       = true
 holds u r (c ∷ cs) = evalExpr u r c ∧ holds u r cs
 
-GivesKind : Universe → Row Γ → Kind Γ Δ → List (W × Row Δ) → Set
+GivesKind : Point → Row Γ → Kind Γ Δ → List (W × Row Δ) → Set
 GivesKind u r (filters cs) m = (m ≡ []) ⊎ (holds u r cs ≡ true × Σ W (λ w → m ≡ [ w , r ]))
 GivesKind u r maps         m = length m ≤ 1
 GivesKind u r repeats      m = ⊤
@@ -240,21 +252,26 @@ payload-rows : ∀ u (l : Leaf Γ) r → tickNames (payloadˡ u l r) ≡ rowName
 payload-rows u (histᵍ n x e) r = refl
 payload-rows u (tallyᵍ n c)  r = refl
 
-payload-unused : ∀ v (l : Leaf Γ) r → selectsˡ v l ≡ false → observesˡ v l ≡ false
-               → payloadˡ (just v) l r ≡ payloadˡ nothing l r
-payload-unused v (histᵍ n x e) r _ q = cong (λ y → [ fillᵖ n x y ]) (evalExpr-unused v r e q)
-payload-unused v (tallyᵍ n c)  r q _ = cong (λ b → [ tickᵖ n b ]) (evalExpr-unused v r c q)
+payload-unused : ∀ π (l : Leaf Γ) r → selectsˡ π l ≡ false → observesˡ π l ≡ false
+               → payloadˡ π l r ≡ payloadˡ nominal l r
+payload-unused π (histᵍ n x e) r _ q = cong (λ y → [ fillᵖ n x y ]) (evalExpr-unused π r e q)
+payload-unused π (tallyᵍ n c)  r q _ = cong (λ b → [ tickᵖ n b ]) (evalExpr-unused π r c q)
+
+payload-agree : ∀ π π′ (l : Leaf Γ) r → Agree π π′ (varsˡ l)
+              → payloadˡ π l r ≡ payloadˡ π′ l r
+payload-agree π π′ (histᵍ n x e) r q = cong (λ y → [ fillᵖ n x y ]) (evalExpr-agree π π′ r e q)
+payload-agree π π′ (tallyᵍ n c)  r q = cong (λ b → [ tickᵖ n b ]) (evalExpr-agree π π′ r c q)
 
 -- A payload without the value it observed.
 unobserved : Payload → Payload
 unobserved (fillᵖ n x _) = fillᵖ n x 0ℚ
 unobserved (tickᵖ n q)   = tickᵖ n q
 
-payload-blind : ∀ v (l : Leaf Γ) r → selectsˡ v l ≡ false
-              → map unobserved (payloadˡ (just v) l r)
-                ≡ map unobserved (payloadˡ nothing l r)
-payload-blind v (histᵍ n x e) r _ = refl
-payload-blind v (tallyᵍ n c)  r q = cong (λ b → [ tickᵖ n b ]) (evalExpr-unused v r c q)
+payload-blind : ∀ π (l : Leaf Γ) r → selectsˡ π l ≡ false
+              → map unobserved (payloadˡ π l r)
+                ≡ map unobserved (payloadˡ nominal l r)
+payload-blind π (histᵍ n x e) r _ = refl
+payload-blind π (tallyᵍ n c)  r q = cong (λ b → [ tickᵖ n b ]) (evalExpr-unused π r c q)
 
 payload-rename : ∀ u (ρ : Ren Γ Δ) r r′ → Reads ρ r r′ → (l : Leaf Δ)
                → payloadˡ u (renameˡ ρ l) r ≡ payloadˡ u l r′

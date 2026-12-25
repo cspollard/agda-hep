@@ -37,17 +37,17 @@ countAxis = axis 8 0 8
 -- `jes` scales every jet's `pt` up by 25%, which moves sums, the cut on
 -- them, and the number of jets above `met`.
 ht nJets nTags hardHt : Expr Jets num
-ht     = sumOver "jets" (varied jes (# "pt") (# "pt" * lit (dec 125 2)))
+ht     = sumOver "jets" (varied jes up (# "pt") (# "pt" * lit (dec 125 2)))
 nJets  = countOf "jets"
 nTags  = sumOver "jets" (ite (# "btag") (litN 1) (litN 0))
 hardHt = sumOver "jets"
-           (ite (varied jes (# "pt") (# "pt" * lit (dec 125 2)) ≥ # "met")
+           (ite (varied jes up (# "pt") (# "pt" * lit (dec 125 2)) ≥ # "met")
                 (# "pt") (litN 0))
 
 private
   -- `pt` of one jet, shifted by `jes`.
   ptUp : Expr (inner JetFields Jets) num
-  ptUp = varied jes (# "pt") (# "pt" * lit (dec 125 2))
+  ptUp = varied jes up (# "pt") (# "pt" * lit (dec 125 2))
 
 -- Folds that are not sums. `secondLargest` is written out: the state is the
 -- two largest values seen, and the result is one of them.
@@ -111,8 +111,8 @@ jetAnalysis =
       (when (# "pass_trig")
         (withSF "btag" (litN 1 + nTags)
           (forEach "jets"
-            ( hist1D "pt" htAxis (varied jes (# "pt") (# "pt" * lit (dec 125 2)))
-            ∥ when (varied jes (# "pt") (# "pt" * lit (dec 125 2)) ≥ # "met")
+            ( hist1D "pt" htAxis (varied jes up (# "pt") (# "pt" * lit (dec 125 2)))
+            ∥ when (varied jes up (# "pt") (# "pt" * lit (dec 125 2)) ≥ # "met")
                 (withSF "jet-btag" (ite (# "btag") (litN 2) (litN 1))
                   (hist1D "hard" htAxis (# "pt")))))))
   -- Event values inside the loop: `ht` is computed once per event, moves with

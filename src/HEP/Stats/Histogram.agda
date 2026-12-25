@@ -30,7 +30,7 @@ open import HEP.Backend.FillsOnce using (fillsOnceAt)
 open import HEP.Category.Fold using (sumw)
 open import HEP.DSL.Analysis using (Analysis)
 open import HEP.DSL.Types
-open import HEP.DSL.Variations using (Universe)
+open import HEP.DSL.Point using (Point)
 open import HEP.Semantics.Meaning.Integrand using (total; integrand; binΣw; binContent-sum)
 open import HEP.Semantics.Meaning.Lands
 open import HEP.Semantics.Specification using (binContent)
@@ -103,7 +103,7 @@ data-counts {Γ = Γ} a h once u unweighted {n} b rs =
             (count-maybe b (landing u a h n r) (mapMaybe (landing u a h n) rs))
 
 -- The yields that a model of data predicts for the histogram.
-yields : Universe → Analysis Γ → String → ∀ n → M (Row Γ) → M (Fin n)
+yields : Point → Analysis Γ → String → ∀ n → M (Row Γ) → M (Fin n)
 yields u a h n μ = selected (landing u a h n) μ
 
 -- The likelihood of those counts, when what is recorded is Poisson.
@@ -188,15 +188,15 @@ estimates {Γ = Γ} a h once u nn n b k {μ = μ} p rep fin =
         (∫-cong μ (λ r → N.sym
           (weighed b (landing u a h n r) (fillWeight u a h r) {{nn r}} {{f-nn r}}))))
 
--- The analysis of simulation `a`, in universe `u`, describes what the analysis
+-- The analysis of simulation `a`, at point `u`, describes what the analysis
 -- of data `d` sees of `ν`. This is the physics: that the simulation, its scale
 -- factors and its variations are right for this histogram.
 Describes : ∀ u (a : Analysis Γ) h → (∀ r → NonNegative (fillWeight u a h r)) → M (Row Γ)
-          → Universe → Analysis Δ → String → M (Row Δ) → ℕ → Set ℓ
+          → Point → Analysis Δ → String → M (Row Δ) → ℕ → Set ℓ
 Describes u a h nn μ v d h′ ν n =
   yields u a h n (corrected u a h nn μ) ≈ᴹ yields v d h′ n ν
 
--- One way to prove it. If the analysis has no scale factors, and in universe `u`
+-- One way to prove it. If the analysis has no scale factors, and at point `u`
 -- an event lands where the changed event `c r` lands on data, then simulation
 -- describes nature with that change made to every event.
 describes-changed

@@ -42,26 +42,26 @@ private
   once = refl
 
   -- No scale factors: whichever arm is taken, the fill has weight 1.
-  unweighted : ∀ r → fillWeight nothing a "pt" r ≡ 1ℚ
+  unweighted : ∀ r → fillWeight nominal a "pt" r ≡ 1ℚ
   unweighted r@(_ ∷ _ ∷ _ ∷ br ∷ []) =
-    trans (cong weigh (trans (meaning-keep nothing cut _ w r)
+    trans (cong weigh (trans (meaning-keep nominal cut _ w r)
              (cong (when′ cut)
-               (trans (meaning-∥ nothing _ _ w r)
-                 (cong₂ _++_ (meaning-leaf nothing _ w r)
-                   (trans (meaning-∥ nothing _ _ w r)
-                     (cong₂ _++_ (arm (# "is_barrel") (meaning-leaf nothing _ w r))
-                                 (arm (notB (# "is_barrel")) (meaning-leaf nothing _ w r)))))))))
-          (cases (evalExpr nothing r cut) br _ _ _)
+               (trans (meaning-∥ nominal _ _ w r)
+                 (cong₂ _++_ (meaning-leaf nominal _ w r)
+                   (trans (meaning-∥ nominal _ _ w r)
+                     (cong₂ _++_ (arm (# "is_barrel") (meaning-leaf nominal _ w r))
+                                 (arm (notB (# "is_barrel")) (meaning-leaf nominal _ w r)))))))))
+          (cases (evalExpr nominal r cut) br _ _ _)
     where
       w = [] , 1ℚ
       when′ : Expr Toy bool → List Record → List Record
-      when′ c ρs = if evalExpr nothing r c then ρs else []
+      when′ c ρs = if evalExpr nominal r c then ρs else []
       weigh : List Record → ℚ
       weigh ρs = maybe′ FillRecord.fillWgt 1ℚ
-                   (head (fillsAt "pt" (concatMap (fills nothing) ρs)))
-      arm : ∀ c {b ρs} → meaning nothing b w r ≡ ρs
-          → meaning nothing (guard c b) w r ≡ when′ c ρs
-      arm c q = trans (meaning-keep nothing c _ w r) (cong (when′ c) q)
+                   (head (fillsAt "pt" (concatMap (fills nominal) ρs)))
+      arm : ∀ c {b ρs} → meaning nominal b w r ≡ ρs
+          → meaning nominal (guard c b) w r ≡ when′ c ρs
+      arm c q = trans (meaning-keep nominal c _ w r) (cong (when′ c) q)
       fill : ℚ → Record
       fill v = filled [] "pt" ptAxis v 1ℚ
       -- The cutflow tick of the branch, then the fill of one arm.
@@ -81,13 +81,13 @@ private
   opaque
     unfolding meaning
 
-    _ : landing nothing a "pt" 30 (at35 true) ≡ just (suc (suc (suc zero)))
+    _ : landing nominal a "pt" 30 (at35 true) ≡ just (suc (suc (suc zero)))
     _ = refl
 
-    _ : landing nothing a "pt" 30 (at35 false) ≡ just (suc (suc (suc (suc zero))))
+    _ : landing nominal a "pt" 30 (at35 false) ≡ just (suc (suc (suc (suc zero))))
     _ = refl
 
-    _ : integrand (binΣw "pt" 4) nothing a (at35 false) ≡ 1ℚ
+    _ : integrand (binΣw "pt" 4) nominal a (at35 false) ≡ 1ℚ
     _ = refl
 
 -- On data, every bin of this histogram is a count.
@@ -96,6 +96,6 @@ module _ {ℓ} (𝕄 : Measures ℓ) (ℙ : Processes 𝕄) where
   open Poisson 𝕄 ℙ using (count)
 
   _ : ∀ (b : Fin 30) rs
-    → sumw (binContent nothing a "pt" (toℕ b) (map (mkEvent 1ℚ) rs))
-      ≡ fromℕℚ (count b (mapMaybe (landing nothing a "pt" 30) rs))
-  _ = data-counts a "pt" once nothing unweighted
+    → sumw (binContent nominal a "pt" (toℕ b) (map (mkEvent 1ℚ) rs))
+      ≡ fromℕℚ (count b (mapMaybe (landing nominal a "pt" 30) rs))
+  _ = data-counts a "pt" once nominal unweighted

@@ -25,8 +25,8 @@ open import HEP.DSL.Analysis using (Expr; Exprs; Analysis)
 open import HEP.DSL.Arrow using (_⇒_; readArr)
 open import HEP.Core.Algebra using (algebra; cata)
 open import HEP.DSL.Algebra using (ExprAlg; foldExpr; foldExprs; AnalysisAlg; foldAnalysis)
-open import HEP.DSL.Param using (Param)
-open import HEP.DSL.Variations using (Universe; universes; variations)
+open import HEP.DSL.Point using (Point)
+open import HEP.DSL.Variations using (universes; defaultPoints)
 
 open import HEP.Semantics.Generators using (gen)
 open import HEP.Semantics.Weighted using (W)
@@ -42,7 +42,7 @@ record EvalCtx (Γ : Schema) : Set where
     ctxRow    : Row Γ
     ctxPath   : String
     ctxWeight : ℚ
-    ctxVar    : Universe
+    ctxVar    : Point
 
 open EvalCtx public
 
@@ -71,21 +71,21 @@ evalAlg = record
                 concatMap (λ y → body (rowCtx ctx y)) (gen (ctxVar ctx) g (ctxRow ctx))
   }
 
--- Evaluate over a single event, once per universe in `universes vs`. Every
--- histogram is filled in every universe, tagged with it: a cut or weight that
+-- Evaluate over a single event, once per point of `universes vs`. Every
+-- histogram is filled at every point, tagged with it: a cut or weight that
 -- depends on a variation moves events in that variation's copy.
-evalUnder : ∀ {Γ} → List Param → Analysis Γ → Event Γ → List FillRecord
+evalUnder : ∀ {Γ} → List Point → Analysis Γ → Event Γ → List FillRecord
 evalUnder vs a e =
   concatMap (λ u → foldAnalysis evalAlg a (mkCtx (row e) "" (weight e) u))
             (universes vs)
 
--- Evaluate over a single event, under the variations the analysis mentions.
+-- Evaluate over a single event, at the default points.
 evalEvent : ∀ {Γ} → Analysis Γ → Event Γ → List FillRecord
-evalEvent a = evalUnder (variations a) a
+evalEvent a = evalUnder (defaultPoints a) a
 
 -- Evaluate over a stream of events.
-evalStreamUnder : ∀ {Γ} → List Param → Analysis Γ → List (Event Γ) → List FillRecord
+evalStreamUnder : ∀ {Γ} → List Point → Analysis Γ → List (Event Γ) → List FillRecord
 evalStreamUnder vs a = concatMap (evalUnder vs a)
 
 evalStream : ∀ {Γ} → Analysis Γ → List (Event Γ) → List FillRecord
-evalStream a = evalStreamUnder (variations a) a
+evalStream a = evalStreamUnder (defaultPoints a) a

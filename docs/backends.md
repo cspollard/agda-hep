@@ -9,7 +9,7 @@ An `Analysis` ([`DSL/Analysis`](../src/HEP/DSL/Analysis.agda)) is checked, evalu
 | Static report and tensor layout | [`Backend/Static`](../src/HEP/Backend/Static.agda) (`analyze`), [`Backend/Plan`](../src/HEP/Backend/Plan.agda) | runs no events |
 | Checks | [`Backend/Check`](../src/HEP/Backend/Check.agda) | `check` lists every reason to refuse |
 | Entry point | [`MLIR/Compile`](../src/HEP/MLIR/Compile.agda) (`compile`) | MLIR text, or the list of problems |
-| Evaluators, exact `ℚ` | [`Backend/Eval`](../src/HEP/Backend/Eval.agda), [`Backend/Cutflow`](../src/HEP/Backend/Cutflow.agda) | cutflows count passes and fails, per variation |
+| Evaluators, exact `ℚ` | [`Backend/Eval`](../src/HEP/Backend/Eval.agda), [`Backend/Cutflow`](../src/HEP/Backend/Cutflow.agda) | cutflows count passes and fails, per point |
 | Reducer core | [`Core/Elaborate`](../src/HEP/Core/Elaborate.agda), [`Core/Program`](../src/HEP/Core/Program.agda), [`Core/Reducer`](../src/HEP/Core/Reducer.agda) | guarded, weighted emissions; histograms and cutflow rows are two reducers |
 | Lowering | [`MLIR/LowerAnalysis`](../src/HEP/MLIR/LowerAnalysis.agda), [`Sig`](../src/HEP/MLIR/Sig.agda), [`Body`](../src/HEP/MLIR/Body.agda), [`Update`](../src/HEP/MLIR/Update.agda) | a term over the operations `ΣHEP` of `agda-mlir`, printed after CSE |
 

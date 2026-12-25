@@ -23,6 +23,7 @@ open import Relation.Nullary.Decidable.Core using (yes; no)
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.DSL.Algebra using (foldAnalysis)
+open import HEP.DSL.Point using (active)
 open import HEP.DSL.Variations using (universes)
 open import HEP.Backend.Eval
 open import HEP.DSL.Generators
@@ -131,7 +132,7 @@ simp (add a b)   = mkAdd (simp a) (simp b)
 simp (mul a b)   = mkMul (simp a) (simp b)
 simp (andB a b)  = mkAnd (simp a) (simp b)
 simp (notB a)    = mkNot (simp a)
-simp (varied v a b) = varied v (simp a) (simp b)
+simp (varied p s a b) = varied p s (simp a) (simp b)
 simp e           = e
 
 simp-sound : ∀ (e : Expr Γ τ) u r → evalExpr u r (simp e) ≡ evalExpr u r e
@@ -146,8 +147,8 @@ simp-sound (andB a b) u r =
         (cong₂ _∧_ (simp-sound a u r) (simp-sound b u r))
 simp-sound (notB a) u r =
   trans (mkNot-sound (simp a) u r) (cong not (simp-sound a u r))
-simp-sound (varied v a b) u r =
-  cong₂ (λ x y → if active u v then y else x) (simp-sound a u r) (simp-sound b u r)
+simp-sound (varied p s a b) u r =
+  cong₂ (λ x y → if active u p s then y else x) (simp-sound a u r) (simp-sound b u r)
 simp-sound (col _)     _ _ = refl
 simp-sound (fold _ _ _ _ _) _ _ = refl
 simp-sound (lit _)     _ _ = refl

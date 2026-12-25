@@ -6,7 +6,7 @@ Code: [`DSL/Collection`](../src/HEP/DSL/Collection.agda). Laws: [`Semantics/Coll
 
 ## Stage 1: what there is
 
-A `Coll Γ gs` is one input collection, one cut and a tuple of computed fields `gs`. It is a pure map: it has no weights and records nothing. In a universe it is the list `elems`, so a variation in the cut changes which objects there are, and one in a field changes their values.
+A `Coll Γ gs` is one input collection, one cut and a tuple of computed fields `gs`. It is a pure map: it has no weights and records nothing. At a point it is the list `elems`, so a variation in the cut changes which objects there are, and one in a field changes their values.
 
 ```agda
 goodJets = select "jets" (pt′ ≥ litN 40)             -- pt′: the calibrated pt, with its shift
@@ -31,7 +31,7 @@ A cut that depends on the event, such as `pt > HT / 4`, binds `HT` first (`letˢ
 ## Decisions that still bind
 
 - **Folds and loops over a value are derived** from `fold`, `each`, `guard` and `bind`, so the core, the lowering and their proofs do not change.
-- **Nothing is materialised**, because a mask on a loop over the input needs no list per event and universe. Each loop redoes the cut; CSE shares work only within a loop.
+- **Nothing is materialised**, because a mask on a loop over the input needs no list per event and point. Each loop redoes the cut; CSE shares work only within a loop.
 - **A fold guards its step, not its items**, because giving failed objects zero items is wrong for `count` and `leading`.
 - **Weights of objects are plain fields**, so the analyst says where they multiply. `withSF` inside the loop gives each object its own factor; `weighAll` puts the joint product on the event.
 - **`weighAll` over a selection leaves out the failed objects.** For an inefficiency factor, take the product over the source: `weighAll s (from "jets") (ite keep sf ineff)`.

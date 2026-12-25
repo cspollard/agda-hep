@@ -14,7 +14,7 @@ open import HEP.DSL.Analysis
 open import HEP.DSL.Generators
 open import HEP.DSL.Arrow using (_⇒_)
 open import HEP.DSL.Step
-open import HEP.DSL.Variations using (Universe)
+open import HEP.DSL.Point using (Point)
 open import HEP.Backend.Eval using (⟦_⟧⇒)
 open import HEP.Semantics using (⟦_⟧; eval-arr)
 open import HEP.Backend.Eval using (mkCtx)

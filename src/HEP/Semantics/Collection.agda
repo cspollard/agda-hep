@@ -3,7 +3,7 @@
 -- What the collections of `HEP.DSL.Collection` mean, and their laws
 -- (`docs/Collections.md`). `elems` is the list a value is on a row, in a
 -- universe, so a variation in the cut changes which objects there are, and one
--- in a field their values. Each law holds in every universe.
+-- in a field their values. Each law holds at every point.
 --
 --   * `select-id`: keeping every object with its own fields is the collection.
 --   * `select-fuse`: a selection of a selection is one pass (law 6 of
@@ -31,11 +31,11 @@ open import HEP.DSL.Analysis
 open import HEP.DSL.Fold as F using (Fold)
 open import HEP.DSL.Rename using (Ren; ren; renameᵃ; innerʳ; toScalar)
 import HEP.DSL.Rename as R
-open import HEP.DSL.Variations using (Universe)
+open import HEP.DSL.Point using (Point; active)
 open import HEP.DSL.Collection
 open Substituting
 open import HEP.Core.Algebra using (next)
-open import HEP.Semantics.Expr using (evalExpr; evalExprs; active)
+open import HEP.Semantics.Expr using (evalExpr; evalExprs)
 import HEP.Semantics.Fold as SF
 open import HEP.Semantics.Reads
 open import HEP.Semantics.Meaning
@@ -51,7 +51,7 @@ private variable
 -- Meaning
 ------------------------------------------------------------------------
 
-elems : Universe → Row Γ → Coll Γ gs → List (ORow gs)
+elems : Point → Row Γ → Coll Γ gs → List (ORow gs)
 elems u r (whole c)                = lookupRow r c
 elems u r (selectRef c keep fields) =
   map (λ o → evalExprs u (innerRow o r) fields)
@@ -63,7 +63,7 @@ elems u r (selectRef c keep fields) =
 
 private
   module _ (flat : ∀ {hs} → Ref Δ (objs hs) → ⊥) (σ : ∀ {τ} → Ref Δ (val τ) → Expr Γ τ)
-           (u : Universe) (r : Row Γ) (r′ : Row Δ)
+           (u : Point) (r : Row Γ) (r′ : Row Δ)
            (ok : ∀ {τ} (x : Ref Δ (val τ)) → evalExpr u r (σ x) ≡ lookupRow r′ x) where
     sub-eval  : (e : Expr Δ τ) → evalExpr u r (sub flat σ e) ≡ evalExpr u r′ e
     subs-eval : (es : Exprs Δ I) → evalExprs u r (subs flat σ es) ≡ evalExprs u r′ es
@@ -79,7 +79,7 @@ private
     sub-eval (orB a b)   = cong₂ _∨_ (sub-eval a) (sub-eval b)
     sub-eval (notB a)    = cong not (sub-eval a)
     sub-eval (ite c t f) rewrite sub-eval c | sub-eval t | sub-eval f = refl
-    sub-eval (varied v a b) with active u v
+    sub-eval (varied v s a b) with active u v s
     ... | true  = sub-eval b
     ... | false = sub-eval a
     sub-eval (fold c _ _ _ _) with () ← flat c

@@ -47,7 +47,7 @@ open import Relation.Nullary.Decidable.Core using (T?; Dec; yes; no; does)
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.DSL.Arrow using (_⇒_)
-open import HEP.DSL.Variations using (Universe)
+open import HEP.DSL.Point using (Point; nominal)
 open import HEP.DSL.Dependence using (reaches; sameHist; fills; pathsˡ)
 open import HEP.DSL.Generators
   using (Gen; Kind; filters; maps; repeats; kindᵍ; pathᵍ; belowᵍ)
@@ -197,11 +197,11 @@ private
   event-wise h b u u (elaborate a) (elaborate a′) (≋-core eq u h b)
 
 bin-unreached
-  : ∀ (a : Analysis Γ) v h → reaches a v h ≡ false → ∀ b es
-  → binState h b (runEvents (just v) (elaborate a) es)
-    ≡ binState h b (runEvents nothing (elaborate a) es)
-bin-unreached a v h q b =
-  event-wise h b (just v) nothing (elaborate a) (elaborate a) (core-unreached a v h q b)
+  : ∀ (a : Analysis Γ) π h → reaches a π h ≡ false → ∀ b es
+  → binState h b (runEvents π (elaborate a) es)
+    ≡ binState h b (runEvents nominal (elaborate a) es)
+bin-unreached a π h q b =
+  event-wise h b π nominal (elaborate a) (elaborate a) (core-unreached a π h q b)
 
 ------------------------------------------------------------------------
 -- `Σy²` is the sum of the squares of the yields
@@ -231,7 +231,7 @@ binState-sumw2 a u h b (e ∷ es) =
 
 private
   -- The leaves whose cuts an event passes.
-  passing : Universe → Row Γ → List (List (Expr Γ bool)) → ℕ
+  passing : Point → Row Γ → List (List (Expr Γ bool)) → ℕ
   passing u r []         = 0
   passing u r (cs ∷ css) = (if holds u r cs then 1 else 0) + passing u r css
 
@@ -462,7 +462,7 @@ private
   not-true : ∀ x → not x ≡ true → x ≡ false
   not-true false _ = refl
 
--- If the check passes for `h`, then in every universe, each event fills `h` at
+-- If the check passes for `h`, then at every point, each event fills `h` at
 -- most once, in any bin.
 fillsOnceAt-once
   : ∀ h (a : Analysis Γ) → fillsOnceAt h a ≡ true → ∀ u (e : Event Γ)

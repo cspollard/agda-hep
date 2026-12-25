@@ -71,7 +71,7 @@ open import HEP.DSL.Generators
 open import HEP.DSL.Step
 open import HEP.DSL.Surface using (runPipeline; applyCondSFAs)
 open import HEP.DSL.Arrow using (_⇒_)
-open import HEP.DSL.Variations using (Universe)
+open import HEP.DSL.Point using (Point)
 open import HEP.Backend.Eval
 open import HEP.Backend.Cutflow
 open import HEP.Category.Bag using (M; _>>=_; concatMap-++-↭; concatMap-cong-↭)
@@ -106,7 +106,7 @@ private
     trans (LP.map-++ _ (stamp (p , v) (f x)) (extend f m))
           (cong₂ _++_ (trans (sym (LP.map-∘ (f x))) (LP.map-∘ (f x))) (strip-extend f m))
 
-stepM : Step Γ Δ → Universe → Row Γ → M (Row Δ)
+stepM : Step Γ Δ → Point → Row Γ → M (Row Δ)
 stepM k u r = strip (Functor.₁ (𝕄 u) k r)
 
 step-⨾ : (k : Step Γ Δ) (l : Step Δ Θ) → ∀ u r
@@ -171,33 +171,33 @@ via-fuse k = ≋-sym (via-∥ k)
 
 -- What one plain generator does to a row: whether it keeps it, what it does to
 -- a weight, and what comes after reads.
-gate : {g : Gen Γ Δ} → Plainly g → Universe → Row Γ → Bool
+gate : {g : Gen Γ Δ} → Plainly g → Point → Row Γ → Bool
 gate (isKeep c)    u r = evalExpr u r c
 gate (isWeigh _ _) u r = true
 gate (isArr _)     u r = true
 
-scaled : {g : Gen Γ Δ} → Plainly g → Universe → Row Γ → ℚ → ℚ
+scaled : {g : Gen Γ Δ} → Plainly g → Point → Row Γ → ℚ → ℚ
 scaled (isKeep _)    u r x = x
 scaled (isWeigh _ w) u r x = evalExpr u r w * x
 scaled (isArr _)     u r x = x
 
-moved : {g : Gen Γ Δ} → Plainly g → Universe → Row Γ → Row Δ
+moved : {g : Gen Γ Δ} → Plainly g → Point → Row Γ → Row Δ
 moved (isKeep _)    u r = r
 moved (isWeigh _ _) u r = r
 moved (isArr f)     u r = ⟦ f ⟧⇒ u r
 
-passes : (k : Step Γ Δ) .{_ : Plain k} → Universe → Row Γ → Bool
+passes : (k : Step Γ Δ) .{_ : Plain k} → Point → Row Γ → Bool
 passes idˢ         u r = true
 passes (g ◅ k) {p} u r =
   gate (plainly g (proj₁ p)) u r ∧ passes k {proj₂ p} u (moved (plainly g (proj₁ p)) u r)
 
-factor : (k : Step Γ Δ) .{_ : Plain k} → Universe → Row Γ → ℚ
+factor : (k : Step Γ Δ) .{_ : Plain k} → Point → Row Γ → ℚ
 factor idˢ         u r = 1ℚ
 factor (g ◅ k) {p} u r =
   scaled (plainly g (proj₁ p)) u r (factor k {proj₂ p} u (moved (plainly g (proj₁ p)) u r))
 
 -- The row that what comes after reads.
-after : (k : Step Γ Δ) .{_ : Plain k} → Universe → Row Γ → Row Δ
+after : (k : Step Γ Δ) .{_ : Plain k} → Point → Row Γ → Row Δ
 after idˢ         u r = r
 after (g ◅ k) {p} u r = after k {proj₂ p} u (moved (plainly g (proj₁ p)) u r)
 
@@ -612,7 +612,7 @@ weigh-weighᶠ s s′ t v w =
 ------------------------------------------------------------------------
 
 -- What a pipeline records by itself.
-recordedᶜ : Universe → Pipeline Γ Δ → W → Row Γ → List Record
+recordedᶜ : Point → Pipeline Γ Δ → W → Row Γ → List Record
 recordedᶜ u k = meaning u (applyᶜ k empty)
 
 private
