@@ -13,6 +13,7 @@ open import HEP.DSL.Analysis using (Analysis)
 open import HEP.Backend.Check
 open import HEP.Backend.FillsOnce using (refilled)
 open import HEP.MLIR.LowerAnalysis using (emitKernel; emitFinalize)
+open import HEP.MLIR.Truncated using (emitTruncated)
 
 kernelNameProblems : String → List Problem
 kernelNameProblems name = if validKernelName name then [] else badKernelName name ∷ []
@@ -27,8 +28,11 @@ problems name a = kernelNameProblems name ++ check a
 needScratch : ∀ {Γ} → Analysis Γ → List String
 needScratch = refilled
 
--- `compile name a` is the kernel `@name` and `@name_finalize`.
+-- `compile name a` is the kernel `@name`, `@name_finalize` and, if the schema has
+-- collections, `@name_truncated`, which counts the events with more objects than
+-- they may have (`HEP.MLIR.Truncated`).
 compile : ∀ {Γ} → String → Analysis Γ → List Problem ⊎ String
-compile name a with problems name a
-... | []       = inj₂ (emitKernel name a ++ˢ emitFinalize (name ++ˢ "_finalize") a)
+compile {Γ} name a with problems name a
+... | []       = inj₂ (emitKernel name a ++ˢ emitFinalize (name ++ˢ "_finalize") a
+                         ++ˢ emitTruncated (name ++ˢ "_truncated") Γ)
 ... | p ∷ ps   = inj₁ (p ∷ ps)

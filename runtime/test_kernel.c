@@ -1,7 +1,8 @@
 /* Differential test: run the compiled kernels on the events in `expected.h`
  * and compare every histogram cell with `binState` (`HEP.Core.Program`), whose
  * squares are of each event's total, and every cutflow cell with
- * `HEP.Backend.Cutflow`. Some events have more objects than the schemas allow.
+ * `HEP.Backend.Cutflow`. Some events have more objects than the schemas allow; the
+ * counts of them are compared with `HEP.Semantics.Truncation`.
  * This is testing on finitely many events, not a proof. */
 #include <math.h>
 #include <stdio.h>
@@ -182,6 +183,62 @@ static int check(const analysis *a) {
   return fails;
 }
 
+/* The count of truncated events, in one call and in parts, and that the columns
+ * have events with fewer objects than the maximum, exactly it, and more. */
+static int check_truncated(const char *name, const int64_t *got,
+                           const int64_t *want, const char *const *names,
+                           const int64_t *maxima,
+                           const int64_t *const *offsets) {
+  int fails = 0;
+  for (int k = 0; names[k]; ++k) {
+    int64_t none = 0, fewer = 0, exact = 0, more = 0;
+    for (int64_t i = 0; i < N_EVENTS; ++i) {
+      int64_t n = offsets[k][i + 1] - offsets[k][i];
+      none += n == 0, fewer += n < maxima[k], exact += n == maxima[k],
+          more += n > maxima[k];
+    }
+    int ok = got[k] == want[k] && got[k] == more && none && fewer && exact && more;
+    printf("%s %s truncated %s: %lld (%lld with none, %lld with fewer than %lld, "
+           "%lld with as many)\n",
+           ok ? "ok  " : "FAIL", name, names[k], (long long)got[k],
+           (long long)none, (long long)fewer, (long long)maxima[k],
+           (long long)exact);
+    fails += !ok;
+  }
+  return fails;
+}
+
+void _mlir_ciface_jets_truncated(hep_col_i64 *, int64_t, int64_t, hep_col_i64 *);
+void _mlir_ciface_jets3_truncated(hep_col_i64 *, int64_t, int64_t, hep_col_i64 *);
+void _mlir_ciface_good7_truncated(hep_col_i64 *, int64_t, int64_t, hep_col_i64 *);
+void _mlir_ciface_both_truncated(hep_col_i64 *, hep_col_i64 *, int64_t, int64_t,
+                                 hep_col_i64 *);
+
+static int truncated(void) {
+  hep_col_i64 jets = hep_i64(jet_offsets, N_EVENTS + 1),
+              muons = hep_i64(muon_offsets, N_EVENTS + 1);
+  const int64_t *offsets[] = {jet_offsets, muon_offsets};
+  int fails = 0;
+#define COUNT(name, K, ...)                                                   \
+  {                                                                           \
+    int64_t n[K] = {0};                                                       \
+    hep_col_i64 counts = hep_i64(n, K);                                       \
+    _mlir_ciface_##name##_truncated(__VA_ARGS__, 0, 1, &counts);              \
+    _mlir_ciface_##name##_truncated(__VA_ARGS__, 1, 1, &counts);              \
+    _mlir_ciface_##name##_truncated(__VA_ARGS__, 1, N_EVENTS, &counts);       \
+    fails += check_truncated(#name, n, name##_truncations, name##_collections, \
+                             name##_maxima, offsets);                         \
+    if (hep_report_truncated(stdout, name##_collections, name##_maxima, n,    \
+                             N_EVENTS) != K)                                  \
+      ++fails;                                                                \
+  }
+  COUNT(jets, 1, &jets)
+  COUNT(jets3, 1, &jets)
+  COUNT(good7, 1, &jets)
+  COUNT(both, 2, &jets, &muons)
+  return fails;
+}
+
 /* The same analysis and columns with two maxima must give different results, or
  * the comparisons above would not see a kernel that ignores the maximum. */
 static int maximum_matters(const char *name, const double *a, const double *b,
@@ -211,6 +268,7 @@ int main(void) {
   int fails = 0;
   for (size_t k = 0; k < sizeof all / sizeof *all; ++k)
     fails += check(&all[k]);
+  fails += truncated();
 #define MATTERS(few, many) \
   fails += maximum_matters(#few, few##_expected, many##_expected, \
                            sizeof few##_expected / sizeof *few##_expected);

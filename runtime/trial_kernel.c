@@ -121,6 +121,36 @@ static int check(const trial *t) {
   return fails;
 }
 
+/* The count of truncated events, beside two of the kernels. */
+void _mlir_ciface_trial_jets3_truncated(hep_col_i64 *, int64_t, int64_t, hep_col_i64 *);
+void _mlir_ciface_trial_both_truncated(hep_col_i64 *, hep_col_i64 *, int64_t, int64_t,
+                                       hep_col_i64 *);
+
+static int counted(const char *name, const int64_t *got, const int64_t *want,
+                   const char *const *names) {
+  int bad = 0;
+  for (int k = 0; names[k]; ++k) {
+    int ok = got[k] == want[k] && want[k] != 0;
+    printf("%s %s truncated %s: %lld\n", ok ? "ok  " : "FAIL", name, names[k],
+           (long long)got[k]);
+    bad += !ok;
+  }
+  return bad;
+}
+
+static int truncated(void) {
+  int64_t a[1] = {0}, b[2] = {0};
+  hep_col_i64 jets = hep_i64(ev.offsets, ev.n + 1),
+              muons = hep_i64(ev.muon_offsets, ev.n + 1),
+              as = hep_i64(a, 1), bs = hep_i64(b, 2);
+  _mlir_ciface_trial_jets3_truncated(&jets, 0, 400, &as);
+  _mlir_ciface_trial_jets3_truncated(&jets, 400, ev.n, &as);
+  _mlir_ciface_trial_both_truncated(&jets, &muons, 0, 400, &bs);
+  _mlir_ciface_trial_both_truncated(&jets, &muons, 400, ev.n, &bs);
+  return counted("jets3", a, jets3_truncations, jets3_collections) +
+         counted("both", b, both_truncations, both_collections);
+}
+
 #include "trial_time.h"
 
 int main(int argc, char **argv) {
@@ -131,7 +161,7 @@ int main(int argc, char **argv) {
   ev.met = jet_met, ev.jet_pt = jet_pt, ev.jet_weight = jet_weight;
   ev.offsets = jet_offsets, ev.btag = jet_btag, ev.jet_trig = jet_pass_trig;
   ev.muons = N_MUONS, ev.muon_offsets = muon_offsets, ev.muon_pt = muon_pt;
-  int fails = 0;
+  int fails = truncated();
   for (size_t k = 0; k < sizeof trials / sizeof *trials; ++k) fails += check(&trials[k]);
   return fails != 0;
 }

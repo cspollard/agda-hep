@@ -30,6 +30,7 @@ open import HEP.Examples.Toy
 open import HEP.Examples.Jets
 open import HEP.MLIR.LowerAnalysis using (emitFinalize; nCuts)
 open import HEP.MLIR.Trial.Emit
+open import HEP.MLIR.Truncated using (emitTruncated)
 open import HEP.MLIR.Trial.Lower using (module Layout; module Kernel; module Sizes)
 open import HEP.Semantics.Specification using (observed)
 open import HEP.Semantics.Written using (size)
@@ -162,6 +163,7 @@ code : Trial → String
 code t =
   emitTrial ("trial_" ++ name t) (analysis t)
     ++ emitFinalize ("trial_" ++ name t ++ "_finalize") (analysis t)
+    ++ emitTruncated ("trial_" ++ name t ++ "_truncated") (Γ t)
 
 table : Trial → String
 table t =

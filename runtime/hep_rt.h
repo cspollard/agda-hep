@@ -16,6 +16,18 @@
  * `HEP.Backend.Cutflow.cutSites`. The two buffers must not overlap.
  * It runs over the events `begin` to `end`, without the last.
  *
+ * An event may own any number of objects. The kernel reads the first ones, up to
+ * the maximum that the schema gives the collection. How many events have more is
+ * counted by
+ *   void _mlir_ciface_<name>_truncated(hep_col_i64 *offsets_1, ...,
+ *                                      int64_t begin, int64_t end,
+ *                                      hep_col_i64 *counts);
+ * which takes the offsets of each collection and adds to one count for each, all
+ * in schema order. It is there if the schema has a collection, and is the same
+ * for all analyses on a schema, so one call for each range of events is enough.
+ * `emitCollections` (`HEP.MLIR.Truncated`) gives the names and the maxima as C
+ * arrays, for `hep_report_truncated`.
+ *
  * After filling and merging, call the analysis's finalize function
  *   void _mlir_ciface_<finalize>(hep_hist *hist, hep_cutflow *cutflow);
  * which copies the nominal slot into the variation slots the kernel skips. */
@@ -23,6 +35,7 @@
 #define HEP_RT_H
 
 #include <stdint.h>
+#include <stdio.h>
 
 typedef struct {
   double *allocated, *aligned;
@@ -76,6 +89,21 @@ static inline hep_cutflow hep_cutflow_of(double *data, int64_t vars,
                                          int64_t cuts) {
   hep_cutflow c = {data, data, 0, {vars, cuts, 4}, {cuts * 4, 4, 1}};
   return c;
+}
+
+/* One line for each collection of which events were truncated. `names` ends with a
+ * null pointer. Returns the number of lines. */
+static inline int hep_report_truncated(FILE *to, const char *const *names,
+                                       const int64_t *maxima,
+                                       const int64_t *counts, int64_t events) {
+  int lines = 0;
+  for (int k = 0; names[k]; ++k)
+    if (counts[k] != 0) {
+      fprintf(to, "%lld of %lld events have more than %lld %s; the rest of them were not read\n",
+              (long long)counts[k], (long long)events, (long long)maxima[k], names[k]);
+      ++lines;
+    }
+  return lines;
 }
 
 #endif /* HEP_RT_H */

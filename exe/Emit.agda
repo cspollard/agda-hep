@@ -9,7 +9,7 @@
 -- events and compares. So the expected values are never copied by hand.
 --
 -- The input has events with more objects than the schemas allow. The specification
--- is given for them truncated.
+-- is given for them truncated, with the number of such events.
 module Emit where
 
 open import IO hiding (when)
@@ -52,6 +52,8 @@ open import HEP.Examples.Jets
 open import HEP.MLIR.LowerAnalysis using (nCuts; emitCutNames)
 open import HEP.Backend.Check using (Problem; showProblem)
 open import HEP.MLIR.Compile using (compile)
+open import HEP.MLIR.Truncated using (emitCollections)
+open import HEP.Semantics.Truncation using (collections; truncatedOf)
 
 -- The parameters shifted here, beside `jes`: of a weight, of a selection, of
 -- something else, and the scale of `met`.
@@ -505,6 +507,12 @@ results name NAME a input =
   ++ cutArray name a es
   where es = map truncate input
 
+-- The number of events truncated, for each collection of the schema.
+truncations : ∀ {Γ} → String → List (RawEvent Γ) → String
+truncations {Γ} name input =
+  cArray "int64_t" (name ++ "_truncations") (map (λ c → show (truncatedOf c input)) (collections Γ))
+    ++ emitCollections name Γ
+
 muonData : String
 muonData =
   let mss = map (λ e → lookupRaw (rowʳ e) (there (there here))) bothEvents
@@ -513,6 +521,7 @@ muonData =
   ++ cArray "double" "muon_pt" (map (λ { (pt ∷ []) → cNum pt }) ms)
   ++ "#define N_MUONS " ++ show (length ms) ++ "\n"
   ++ results "both" "BOTH" bothAnalysis bothEvents
+  ++ truncations "both" bothEvents
 
 jetData : String
 jetData =
@@ -532,11 +541,14 @@ jetData =
   ++ results "bound" "BOUND" boundAnalysis es
   ++ results "moved" "MOVED" movedAnalysis es
   ++ results "good" "GOOD" goodAnalysis es
+  ++ truncations "jets" es
   ++ results "jets3" "JETS3" (upTo3 jetAnalysis) es3
   ++ results "coarse3" "COARSE3" (upTo3 coarseAnalysis) es3
   ++ results "bound3" "BOUND3" (upTo3 boundAnalysis) es3
   ++ results "good3" "GOOD3" (upTo3 goodAnalysis) es3
+  ++ truncations "jets3" es3
   ++ results "good7" "GOOD7" (upTo7 goodAnalysis) es7
+  ++ truncations "good7" es7
   where
     es3 = jetEvents′ {3} nEvents 511
     es7 = jetEvents′ {7} nEvents 511

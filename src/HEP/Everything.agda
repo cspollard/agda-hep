@@ -74,6 +74,7 @@ import HEP.MLIR.Trial.Lower
 import HEP.MLIR.Trial.Model
 import HEP.MLIR.Trial.Sig
 import HEP.MLIR.Trial.Statement
+import HEP.MLIR.Truncated
 import HEP.MLIR.Update
 import HEP.Physics.IRCSafety
 import HEP.Physics.Kinematics
@@ -117,6 +118,7 @@ import HEP.Semantics.Run
 import HEP.Semantics.Specification
 import HEP.Semantics.Step
 import HEP.Semantics.Transport
+import HEP.Semantics.Truncation
 import HEP.Semantics.Unused
 import HEP.Semantics.Weighted
 import HEP.Semantics.Written

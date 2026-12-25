@@ -21,6 +21,10 @@
 --   * the content of a written output (`observed`): the run over the values kept
 --     under its name, whether or not kernels can compute it.
 --
+-- An event is one with at most as many objects in a collection as the schema
+-- says: an input is truncated to such events before (`HEP.DSL.Types.truncate`).
+-- How many events it changed is a run too (`HEP.Semantics.Truncation`).
+--
 -- The direct evaluators (`HEP.Backend.Eval`, `HEP.Backend.Cutflow`), the core
 -- and the kernels are proved to give these
 -- (`HEP.Semantics.Meaning.{Eval,Cutflow,Core}`, `HEP.MLIR.KernelSpec`). Nothing
