@@ -21,7 +21,8 @@ open import HEP.DSL.Analysis
 open import HEP.Category.Bag using (concatMap⁺)
 open import HEP.Semantics.Generators using (gen)
 open import HEP.Semantics.Output using (fillᵖ; tickᵖ; payloadˡ; place)
-open import HEP.DSL.Variations using (Universe; universes; variations)
+open import HEP.DSL.Point using (Point)
+open import HEP.DSL.Variations using (universes; defaultPoints)
 open import HEP.Backend.Eval
 open import HEP.Semantics using (⟦_⟧; _≋_; mk≋)
 open import HEP.Semantics.Meaning
@@ -92,4 +93,4 @@ embeds-streamUnder : (a : Analysis Γ) → ∀ vs es
 embeds-streamUnder a vs es = LP.concatMap-cong (embeds-event a vs) es
 
 embeds-stream : (a : Analysis Γ) → ∀ es → evalStream a es ≡ streamFills a es
-embeds-stream a = embeds-streamUnder a (variations a)
+embeds-stream a = embeds-streamUnder a (defaultPoints a)

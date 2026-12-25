@@ -35,7 +35,8 @@ open import Relation.Binary.PropositionalEquality
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.DSL.Rename
-open import HEP.DSL.Variations using (Universe; universes; variations)
+open import HEP.DSL.Point using (Point)
+open import HEP.DSL.Variations using (universes; defaultPoints)
 open import HEP.DSL.Sites using (cutSites-rename)
 open import HEP.Semantics.Reads public
 open import HEP.DSL.Generators
@@ -97,8 +98,8 @@ rename-evalStreamUnder ρ a vs (e ∷ es) =
 rename-evalStream : (ρ : Ren Γ Δ) (a : Analysis Δ) → ∀ es
                   → evalStream (renameᵃ ρ a) es ≡ evalStream a (map (readEvent ρ) es)
 rename-evalStream ρ a es =
-  trans (cong (λ vs → evalStreamUnder vs (renameᵃ ρ a) es) (variations-rename ρ a))
-        (rename-evalStreamUnder ρ a (variations a) es)
+  trans (cong (λ vs → evalStreamUnder vs (renameᵃ ρ a) es) (defaultPoints-rename ρ a))
+        (rename-evalStreamUnder ρ a (defaultPoints a) es)
 
 ------------------------------------------------------------------------
 -- Histogram bins
@@ -163,8 +164,8 @@ rename-cutflowUnder ρ a vs e =
 rename-evalCutflow : (ρ : Ren Γ Δ) (a : Analysis Δ) → ∀ e
                    → evalCutflow (renameᵃ ρ a) e ≡ evalCutflow a (readEvent ρ e)
 rename-evalCutflow ρ a e =
-  trans (cong (λ vs → cutflowUnder vs (renameᵃ ρ a) e) (variations-rename ρ a))
-        (rename-cutflowUnder ρ a (variations a) e)
+  trans (cong (λ vs → cutflowUnder vs (renameᵃ ρ a) e) (defaultPoints-rename ρ a))
+        (rename-cutflowUnder ρ a (defaultPoints a) e)
 
 rename-cutflowStream : (ρ : Ren Γ Δ) (a : Analysis Δ) → ∀ es
                      → cutflowStream (renameᵃ ρ a) es
@@ -172,7 +173,7 @@ rename-cutflowStream : (ρ : Ren Γ Δ) (a : Analysis Δ) → ∀ es
 rename-cutflowStream ρ a []       =
   cong₂ (λ vs ks → concatMap (λ u → map (λ (p , n) → mkCutEntry u p n 0 0 0ℚ 0ℚ) ks)
                              (universes vs))
-        (variations-rename ρ a) (cutSites-rename ρ a "")
+        (defaultPoints-rename ρ a) (cutSites-rename ρ a "")
 rename-cutflowStream {Γ = Γ} ρ a (e ∷ es) = later es _ _ (rename-evalCutflow ρ a e)
   where
     later : ∀ es t t′ → t ≡ t′

@@ -26,7 +26,7 @@ open import HEP.DSL.Types
 open import Data.List.Base using () renaming (_++_ to _++ˡ_)
 open import HEP.DSL.Analysis using (Expr; Exprs)
 open import HEP.DSL.Dependence using (sameHist)
-open import HEP.DSL.Variations using (Universe)
+open import HEP.DSL.Point using (Point)
 open import HEP.Semantics.Expr using (evalExpr; evalExprs)
 open import HEP.Semantics.Output using (binOf)
 open import HEP.Category.Fold using (BinMoments; mkMoments)
@@ -92,7 +92,7 @@ private
     Γ : Schema
 
 -- One event under one variation, carrying the weight down the tree.
-run : Universe → Row Γ → ℚ → Program Γ → List Emission
+run : Point → Row Γ → ℚ → Program Γ → List Emission
 run u r w skip        = []
 run u r w (a & b)     = run u r w a ++ run u r w b
 run u r w (onlyIf c a) = if evalExpr u r c then run u r w a else []
@@ -104,7 +104,7 @@ run u r w (forObjects {fs} c es a) =
   concatMap (λ o → run u (innerRow {fs} o (bindRow (evalExprs u r es) r)) w a) (lookupRow r c)
 run u r w (define es a) = run u (bindRow (evalExprs u r es) r) w a
 
-runStream : Universe → Program Γ → List (Event Γ) → List Emission
+runStream : Point → Program Γ → List (Event Γ) → List Emission
 runStream u p = concatMap (λ e → run u (row e) (weight e) p)
 
 -- The histogram sites a program can fill, read off the syntax.
@@ -183,7 +183,7 @@ histState h b = Moments.reduce (pickHist h b)
 ------------------------------------------------------------------------
 
 -- The emissions of each event apart. `runStream` is their concatenation.
-runEvents : Universe → Program Γ → List (Event Γ) → List (List Emission)
+runEvents : Point → Program Γ → List (Event Γ) → List (List Emission)
 runEvents u p = map (λ e → run u (row e) (weight e) p)
 
 -- THE meaning of a histogram bin: add up what one event puts in it, end the

@@ -21,7 +21,7 @@ open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.MLIR.Sig
 open import HEP.MLIR.Update
-open import HEP.DSL.Variations using (Universe)
+open import HEP.DSL.Point using (Point)
 open import HEP.Backend.Plan using (Plan; nVarSlots; nHistSlots; nBinSlots)
 open import HEP.Core.Program using (Summary; Site; Program)
 open import HEP.Core.Resolve using (resolve)
@@ -64,7 +64,7 @@ module Lower {A : Obj} {Δ : Schema}
   lowerOne (orB a b)       = gen (orI one) ∘ ⟨ lowerOne a , lowerOne b ⟩
   lowerOne (notB a)        = gen (notI one) ∘ lowerOne a
   lowerOne (ite {τ} c t f) = select one τ (lowerOne c) (lowerOne t) (lowerOne f)
-  lowerOne (varied v a b)  = lowerOne a                 -- already resolved
+  lowerOne (varied v s a b) = lowerOne a                 -- already resolved
   lowerOne (fold c _ _ _ _) = ⊥-elim (flat c)
 
   lowerTup : ∀ {fs} → Exprs Δ fs → A ⇒ TupObj fs
@@ -137,7 +137,7 @@ lowerTurn fs Γ ws coll {it} {st} items step =
 -- The body of an `each`
 ------------------------------------------------------------------------
 
--- The update for object `j` of event `i`, in universe `u`: the indices, the
+-- The update for object `j` of event `i`, at point `u`: the indices, the
 -- mask and weight the event arrived with, and the outputs.
 BodyDom : Fields → Obj
 BodyDom vs = ((IDX ×ₒ IDX) ×ₒ (MaskObj one ×ₒ NumObj one)) ×ₒ TupObj vs
@@ -193,8 +193,8 @@ bodyScope p n s = record
 rootBody : ∀ fs Γ vs (coll : String) → BodySc (inner fs (vars vs ++ˡ Γ)) (BodyDom vs)
 rootBody fs Γ vs coll = record { load = eachLoad fs Γ vs coll ; flat = noColls fs }
 
-lowerBody : (p : Plan) (n : ℕ) (s : Scratch) → ((s : Summary) → Site s → Universe → Bool)
-          → Universe → (coll : String) → ∀ fs Γ vs
+lowerBody : (p : Plan) (n : ℕ) (s : Scratch) → ((s : Summary) → Site s → Point → Bool)
+          → Point → (coll : String) → ∀ fs Γ vs
           → Program (inner fs (vars vs ++ˡ Γ)) → KernelFn p n s (BodyDom vs)
 lowerBody p n s needed u coll fs Γ vs body =
   lowerIn needed (bodyScope p n s) (rootBody fs Γ vs coll)
@@ -359,8 +359,8 @@ private
   -- One `scf.for` over the objects of the event at `i`, threading the outputs
   -- from `h`, `cf` to `hr`, `cr` and the scratch from `scr` to `scr′`. `t` and
   -- `ln` are its stamp and lane. `vals` names the body's event values.
-  eachLane : (p : Plan) (n : ℕ) (s : Scratch) → ((s : Summary) → Site s → Universe → Bool)
-           → Universe → (coll : String) → ∀ fs Γ vs
+  eachLane : (p : Plan) (n : ℕ) (s : Scratch) → ((s : Summary) → Site s → Point → Bool)
+           → Point → (coll : String) → ∀ fs Γ vs
            → Program (inner fs (vars vs ++ˡ Γ))
            → (r h cf : String) → List String → (i t ln mask wgt : String) → List String
            → (hr cr : String) → List String → List String

@@ -21,8 +21,8 @@ open import Relation.Nullary.Decidable.Core using (does)
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.DSL.Fold as F using (Fold)
-open import HEP.DSL.Variations using (Universe)
-open import HEP.Semantics.Expr using (evalExpr; evalExprs; active)
+open import HEP.DSL.Point using (Point; active)
+open import HEP.Semantics.Expr using (evalExpr; evalExprs)
 open import HEP.Core.Algebra
 open import HEP.Core.Reducer using (sumℚ; module Reduce)
 
@@ -48,19 +48,19 @@ private
 -- Meaning
 ------------------------------------------------------------------------
 
-denote : Universe → (f : Fold I τ) → Algebra (ORow I) (ORow (State f))
+denote : Point → (f : Fold I τ) → Algebra (ORow I) (ORow (State f))
 denote u f = algebra (evalExprs u [] (start f))
                      (λ s x → evalExprs u (stepRow s x) (step f))
 
 -- A function of the values in a tuple.
-apply : Universe → Expr (vars I) τ → ORow I → ⟦ τ ⟧ᵀ
+apply : Point → Expr (vars I) τ → ORow I → ⟦ τ ⟧ᵀ
 apply u e x = evalExpr u (asRow x) e
 
-run : Universe → Fold I τ → List (ORow I) → ⟦ τ ⟧ᵀ
+run : Point → Fold I τ → List (ORow I) → ⟦ τ ⟧ᵀ
 run u f xs = apply u (result f) (cata (denote u f) xs)
 
 -- The expression a backend sees runs the fold over the items of the objects.
-run-over : ∀ {Γ fs} (u : Universe) (r : Row Γ) (c : Ref Γ (objs fs))
+run-over : ∀ {Γ fs} (u : Point) (r : Row Γ) (c : Ref Γ (objs fs))
              (items : Exprs (inner fs Γ) I) (f : Fold I τ)
          → evalExpr u r (F.overRef c items f)
            ≡ run u f (map (λ o → evalExprs u (innerRow o r) items) (lookupRow r c))
@@ -124,8 +124,8 @@ eval-subst u ρ σ (notB x)   = cong not (eval-subst u ρ σ x)
 eval-subst u ρ σ (ite c t f) =
   cong₃ (λ x y z → if x then y else z)
         (eval-subst u ρ σ c) (eval-subst u ρ σ t) (eval-subst u ρ σ f)
-eval-subst u ρ σ (varied v x y) =
-  cong₂ (λ p q → if active u v then q else p) (eval-subst u ρ σ x) (eval-subst u ρ σ y)
+eval-subst u ρ σ (varied v t x y) =
+  cong₂ (λ p q → if active u v t then q else p) (eval-subst u ρ σ x) (eval-subst u ρ σ y)
 eval-subst {J = J} u ρ σ (fold c _ _ _ _) = ⊥-elim (noCollsV J c)
 
 eval-substs : ∀ u (ρ : Row Δ) (σ : Exprs Δ J) (es : Exprs (vars J) a)

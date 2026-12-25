@@ -20,7 +20,6 @@ open import Data.List.Relation.Binary.Permutation.Propositional.Properties
   using () renaming (map⁺ to ↭-map⁺)
 open import Data.List.Relation.Unary.All using (All; []; _∷_)
 open import Data.List.Relation.Unary.All.Properties using (++⁺)
-open import Data.Maybe.Base using (just; nothing)
 open import Data.Nat.Base using (ℕ; zero; suc; _+_; _≡ᵇ_)
 open import Data.Product.Base using (_×_; _,_; proj₁; proj₂)
 import Data.Nat.Properties as ℕP
@@ -34,7 +33,7 @@ open import Relation.Nullary.Decidable.Core using (T?)
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.DSL.Algebra using (foldAnalysis)
-open import HEP.DSL.Variations using (Universe)
+open import HEP.DSL.Point using (Point; nominal)
 open import HEP.DSL.Dependence using (reaches; selects; sameHist)
 import HEP.DSL.Dependence as Dep
 open import HEP.Category.Fold using (BinMoments)
@@ -395,10 +394,10 @@ only-fills h b = Moments.reduce-filter (pickHist h b) isFill none
 
 -- A variation that does not reach a histogram leaves every bin of it nominal.
 core-unreached
-  : ∀ (a : Analysis Γ) v h → reaches a v h ≡ false → ∀ b es
-  → histState h b (runStream (just v) (elaborate a) es)
-    ≡ histState h b (runStream nothing (elaborate a) es)
-core-unreached a v h q b es =
+  : ∀ (a : Analysis Γ) π h → reaches a π h ≡ false → ∀ b es
+  → histState h b (runStream π (elaborate a) es)
+    ≡ histState h b (runStream nominal (elaborate a) es)
+core-unreached a π h q b es =
   trans (Moments.reduce-concatMap (pickHist h b) _ es)
     (trans (Moments.reduce-cong one es)
            (sym (Moments.reduce-concatMap (pickHist h b) _ es)))
@@ -406,7 +405,7 @@ core-unreached a v h q b es =
     pick : FillRecord → BinMoments ℚ
     pick f = pickHist h b (fillEmission f)
 
-    -- Fills of other histograms add nothing.
+    -- Fills of other histograms add nominal.
     atHist : ∀ fs → Moments.reduce pick fs ≡ Moments.reduce pick (fillsAt h fs)
     atHist = Moments.reduce-filter pick (λ f → sameHist (histPath f) h) elsewhere
       where
@@ -416,7 +415,7 @@ core-unreached a v h q b es =
                       then Reducer.act momentsR (fillWgt f) (entry moments (value f))
                       else Reducer.ε momentsR) miss
 
-    fillsOf : Universe → Event _ → List FillRecord
+    fillsOf : Point → Event _ → List FillRecord
     fillsOf u e = ⟦ a ⟧ (mkCtx (row e) "" (weight e) u)
 
     fills : ∀ u e → histState h b (run u (row e) (weight e) (elaborate a))
@@ -427,30 +426,30 @@ core-unreached a v h q b es =
           (trans (Moments.reduce-map (pickHist h b) fillEmission (fillsOf u e))
                  (atHist (fillsOf u e))))
 
-    one : ∀ e → histState h b (run (just v) (row e) (weight e) (elaborate a))
-              ≡ histState h b (run nothing (row e) (weight e) (elaborate a))
+    one : ∀ e → histState h b (run π (row e) (weight e) (elaborate a))
+              ≡ histState h b (run nominal (row e) (weight e) (elaborate a))
     one e =
-      trans (fills (just v) e)
-        (trans (cong (Moments.reduce pick) (unreached-is-nominal a v h q e))
-          (trans (Moments.reduce-map pick (retag (just v)) (fillsAt h (fillsOf nothing e)))
-                 (sym (fills nothing e))))
+      trans (fills π e)
+        (trans (cong (Moments.reduce pick) (unreached-is-nominal a π h q e))
+          (trans (Moments.reduce-map pick (retag π) (fillsAt h (fillsOf nominal e)))
+                 (sym (fills nominal e))))
 
 -- A variation no cut or weight depends on leaves every cutflow row nominal.
 core-unselected
-  : ∀ (a : Analysis Γ) v → selects v a ≡ false → ∀ k es
-  → cutState k (runStream (just v) (elaborate a) es)
-    ≡ cutState k (runStream nothing (elaborate a) es)
-core-unselected a v q k es =
-  trans (core-cutflow a (just v) k es)
-    (trans (Cuts.reduce-cong one es) (sym (core-cutflow a nothing k es)))
+  : ∀ (a : Analysis Γ) π → selects π a ≡ false → ∀ k es
+  → cutState k (runStream π (elaborate a) es)
+    ≡ cutState k (runStream nominal (elaborate a) es)
+core-unselected a π q k es =
+  trans (core-cutflow a π k es)
+    (trans (Cuts.reduce-cong one es) (sym (core-cutflow a nominal k es)))
   where
     one : ∀ (e : Event _)
         → rowAt 0 (rows (foldAnalysis cutflowAlg a
-                           (mkCutCtx (row e) "" (weight e) (just v) true))) k
+                           (mkCutCtx (row e) "" (weight e) π true))) k
           ≡ rowAt 0 (rows (foldAnalysis cutflowAlg a
-                             (mkCutCtx (row e) "" (weight e) nothing true))) k
+                             (mkCutCtx (row e) "" (weight e) nominal true))) k
     one e =
       cong (λ l → rowAt 0 l k)
-        (trans (cong rows (cutflow-unselected a v (row e) "" (weight e) true q))
+        (trans (cong rows (cutflow-unselected a π (row e) "" (weight e) true q))
                (sym (map-∘ (foldAnalysis cutflowAlg a
-                              (mkCutCtx (row e) "" (weight e) nothing true)))))
+                              (mkCutCtx (row e) "" (weight e) nominal true)))))

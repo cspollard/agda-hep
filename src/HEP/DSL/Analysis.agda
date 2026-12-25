@@ -17,7 +17,6 @@ module HEP.DSL.Analysis where
 open import Data.Bool.Base using (T)
 open import Data.List.Base using ([]) renaming (_++_ to _++ˡ_)
 open import Data.Maybe.Base using (is-just)
-open import Data.Nat.Base using (ℕ)
 open import Data.Product.Base using (_,_; proj₁; proj₂)
 open import Data.String.Base using (String)
 
@@ -26,9 +25,11 @@ open import HEP.DSL.Types
 open import HEP.DSL.Generators
 open import HEP.DSL.Expr using (showExpr)
 open import HEP.DSL.Arrow using (_⇒_)
+open import HEP.DSL.Param public using (Param; param)
+open import HEP.DSL.Point public using (Point; nominal; up; down; _at_)
 open import HEP.DSL.Expr public
   using (Expr; Exprs; col; lit; litB; add; mul; ge; eqN; andB; orB; notB; ite;
-         varied; fold; done; _≔_⨾_; litN; #_; #*_)
+         varied; varied±; fold; done; _≔_⨾_; litN; #_; #*_)
 
 module FreeAnalyses = Free Gens Leaf
 open FreeAnalyses using (leaf; act)
@@ -43,7 +44,7 @@ pattern guard c a = act (keepᵍ c) a
 -- identified by its channel path and name, so `HEP.Backend.Check` refuses a name
 -- repeated in a channel. No rewrite or renaming touches the name.
 pattern tally n c = leaf (tallyᵍ n c)
--- A named scale-factor slot (slot id and weight expression).
+-- A scale factor: the name of its slot, and the weight.
 pattern withSF k w a = act (weighᵍ k w) a
 -- A 1D histogram fill: name, axis, observable.
 pattern hist1D n x e = leaf (histᵍ n x e)
@@ -97,12 +98,12 @@ channelWithCutAs : ∀ {Γ} → String → String → Expr Γ bool → Analysis 
 channelWithCutAs label name pred body = channel label (whenAs name pred body)
 
 -- Convenience combinator for conditional scale factors (e.g. barrel vs. endcap).
-condSFAs : ∀ {Γ} → String → Expr Γ bool → ℕ → Expr Γ num → Expr Γ num
+condSFAs : ∀ {Γ} → String → Expr Γ bool → String → Expr Γ num → Expr Γ num
          → Analysis Γ → Analysis Γ
-condSFAs name cond slotId thenW elseW body =
+condSFAs name cond slot thenW elseW body =
   branchAs name cond
-    (withSF slotId thenW body)
-    (withSF slotId elseW body)
+    (withSF slot thenW body)
+    (withSF slot elseW body)
 
-condSF : ∀ {Γ} → Expr Γ bool → ℕ → Expr Γ num → Expr Γ num → Analysis Γ → Analysis Γ
+condSF : ∀ {Γ} → Expr Γ bool → String → Expr Γ num → Expr Γ num → Analysis Γ → Analysis Γ
 condSF cond = condSFAs (showExpr cond) cond

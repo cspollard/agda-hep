@@ -1,27 +1,28 @@
 {-# OPTIONS --without-K --safe #-}
 
 -- Which systematic variations an expression depends on, read off the syntax, two
--- ways: whether the value can differ under one variation (`uses`), and the list
--- of those named (`exprVars`). The list is complete: a variation that is not in
--- it is not used (`uses-unlisted`).
+-- ways: whether the value can differ from nominal at a point (`uses`), and the
+-- list of shifts it names (`exprVars`). The list is complete: at a point where
+-- no listed shift is active, the value is not used (`uses-unlisted`).
 module HEP.DSL.Uses where
 
-open import Data.Bool.Base using (Bool; true; false; _∨_; if_then_else_; T)
-open import Data.Bool.ListAction using (any)
-open import Data.Empty using (⊥-elim)
-open import Data.List.Base using (List; []; _∷_; foldr)
-open import Data.List.Membership.Propositional using (_∈_; _∉_)
-open import Data.List.Relation.Unary.Any as Any using (here; there)
-open import Data.List.Relation.Unary.Any.Properties using (any⁻)
-open import Data.Nat.Base using (ℕ; _≡ᵇ_)
-open import Data.Nat.Properties using (≡ᵇ⇒≡)
-open import Data.Unit.Base using (tt)
+open import Data.Bool.Base using (Bool; false; _∨_)
+open import Data.Integer.Base using (ℤ; 0ℤ)
+import Data.Integer.Properties as ℤP
+open import Data.List.Base using (List; []; _∷_)
+open import Data.List.Membership.Propositional using (_∈_)
+open import Data.List.Relation.Unary.Any using (here)
+open import Data.Product.Base using (_,_)
 open import Function.Base using (_∘_)
 open import Relation.Binary.PropositionalEquality
-  using (_≡_; refl; sym; subst; cong; cong₂)
+  using (_≡_; refl; cong; cong₂)
+open import Relation.Nullary.Decidable.Core using (Dec; yes; no)
 
 open import HEP.DSL.Types
 open import HEP.DSL.Expr
+open import HEP.DSL.Param using (Param)
+open import HEP.DSL.Point
+  using (Shift; Point; active; shiftOf; shiftOf-∈; unionˢ; Idle; off; idleˡ; idleʳ)
 open import HEP.DSL.Renaming
 
 private variable
@@ -29,57 +30,52 @@ private variable
   τ   : BTy
   fs  : Fields
 
--- Can the value of `e` differ from nominal when `v` is active? The shifted
--- side of a `varied` for another variation is never evaluated, so it does not
--- count.
-uses    : ∀ {Γ τ} → ℕ → Expr Γ τ → Bool
-usesAll : ∀ {Γ fs} → ℕ → Exprs Γ fs → Bool
-uses v (col _)        = false
-uses v (lit _)        = false
-uses v (litB _)       = false
-uses v (add a b)      = uses v a ∨ uses v b
-uses v (mul a b)      = uses v a ∨ uses v b
-uses v (ge a b)       = uses v a ∨ uses v b
-uses v (eqN a b)      = uses v a ∨ uses v b
-uses v (andB a b)     = uses v a ∨ uses v b
-uses v (orB a b)      = uses v a ∨ uses v b
-uses v (notB a)       = uses v a
-uses v (ite c t f)    = uses v c ∨ uses v t ∨ uses v f
-uses v (varied u a b) = (v ≡ᵇ u) ∨ uses v a
-uses v (fold _ items start step result) =
-  usesAll v items ∨ usesAll v start ∨ usesAll v step ∨ uses v result
+-- Can the value of `e` differ from nominal at `π`? The shifted side of a
+-- `varied` that is not active at `π` is never evaluated, so it does not count.
+uses    : ∀ {Γ τ} → Point → Expr Γ τ → Bool
+usesAll : ∀ {Γ fs} → Point → Exprs Γ fs → Bool
+uses π (col _)          = false
+uses π (lit _)          = false
+uses π (litB _)         = false
+uses π (add a b)        = uses π a ∨ uses π b
+uses π (mul a b)        = uses π a ∨ uses π b
+uses π (ge a b)         = uses π a ∨ uses π b
+uses π (eqN a b)        = uses π a ∨ uses π b
+uses π (andB a b)       = uses π a ∨ uses π b
+uses π (orB a b)        = uses π a ∨ uses π b
+uses π (notB a)         = uses π a
+uses π (ite c t f)      = uses π c ∨ uses π t ∨ uses π f
+uses π (varied p s a b) = active π p s ∨ uses π a
+uses π (fold _ items start step result) =
+  usesAll π items ∨ usesAll π start ∨ usesAll π step ∨ uses π result
 
-usesAll v done         = false
-usesAll v (n ≔ e ⨾ es) = uses v e ∨ usesAll v es
+usesAll π done         = false
+usesAll π (n ≔ e ⨾ es) = uses π e ∨ usesAll π es
 
--- Union without repeats.
-unionℕ : List ℕ → List ℕ → List ℕ
-unionℕ xs ys = foldr (λ k zs → if any (k ≡ᵇ_) zs then zs else k ∷ zs) ys xs
-
-exprVarsAlg : ExprAlg (λ _ _ → List ℕ) (λ _ _ → List ℕ)
+exprVarsAlg : ExprAlg (λ _ _ → List Shift) (λ _ _ → List Shift)
 exprVarsAlg = record
   { onCol    = λ _ → []
   ; onLit    = λ _ → []
   ; onLitB   = λ _ → []
-  ; onAdd    = unionℕ
-  ; onMul    = unionℕ
-  ; onGe     = unionℕ
-  ; onEqN    = unionℕ
-  ; onAnd    = unionℕ
-  ; onOr     = unionℕ
+  ; onAdd    = unionˢ
+  ; onMul    = unionˢ
+  ; onGe     = unionˢ
+  ; onEqN    = unionˢ
+  ; onAnd    = unionˢ
+  ; onOr     = unionˢ
   ; onNot    = λ a → a
-  ; onIte    = λ c t f → unionℕ c (unionℕ t f)
-  ; onVaried = λ v a b → unionℕ (v ∷ []) (unionℕ a b)
+  ; onIte    = λ c t f → unionˢ c (unionˢ t f)
+  ; onVaried = λ p s a b → unionˢ (shiftOf p s) (unionˢ a b)
   ; onFold   = λ _ items start step result →
-                 unionℕ items (unionℕ start (unionℕ step result))
+                 unionˢ items (unionˢ start (unionˢ step result))
   ; onDone   = []
-  ; onBind   = λ _ → unionℕ
+  ; onBind   = λ _ → unionˢ
   }
 
-exprVars : ∀ {Γ τ} → Expr Γ τ → List ℕ
+exprVars : ∀ {Γ τ} → Expr Γ τ → List Shift
 exprVars = foldExpr exprVarsAlg
 
-exprsVars : ∀ {Γ fs} → Exprs Γ fs → List ℕ
+exprsVars : ∀ {Γ fs} → Exprs Γ fs → List Shift
 exprsVars = foldExprs exprVarsAlg
 
 exprVars-rename  : (ρ : Ren Γ Δ) (e : Expr Δ τ) → exprVars (rename ρ e) ≡ exprVars e
@@ -89,94 +85,82 @@ exprVars-rename ρ (col x)        = refl
 exprVars-rename ρ (lit d)        = refl
 exprVars-rename ρ (litB b)       = refl
 exprVars-rename ρ (add a b)      =
-  cong₂ unionℕ (exprVars-rename ρ a) (exprVars-rename ρ b)
+  cong₂ unionˢ (exprVars-rename ρ a) (exprVars-rename ρ b)
 exprVars-rename ρ (mul a b)      =
-  cong₂ unionℕ (exprVars-rename ρ a) (exprVars-rename ρ b)
+  cong₂ unionˢ (exprVars-rename ρ a) (exprVars-rename ρ b)
 exprVars-rename ρ (ge a b)       =
-  cong₂ unionℕ (exprVars-rename ρ a) (exprVars-rename ρ b)
+  cong₂ unionˢ (exprVars-rename ρ a) (exprVars-rename ρ b)
 exprVars-rename ρ (eqN a b)      =
-  cong₂ unionℕ (exprVars-rename ρ a) (exprVars-rename ρ b)
+  cong₂ unionˢ (exprVars-rename ρ a) (exprVars-rename ρ b)
 exprVars-rename ρ (andB a b)     =
-  cong₂ unionℕ (exprVars-rename ρ a) (exprVars-rename ρ b)
+  cong₂ unionˢ (exprVars-rename ρ a) (exprVars-rename ρ b)
 exprVars-rename ρ (orB a b)      =
-  cong₂ unionℕ (exprVars-rename ρ a) (exprVars-rename ρ b)
+  cong₂ unionˢ (exprVars-rename ρ a) (exprVars-rename ρ b)
 exprVars-rename ρ (notB a)       = exprVars-rename ρ a
 exprVars-rename ρ (ite c t f)    =
-  cong₂ unionℕ (exprVars-rename ρ c)
-        (cong₂ unionℕ (exprVars-rename ρ t) (exprVars-rename ρ f))
-exprVars-rename ρ (varied v a b) =
-  cong (unionℕ (v ∷ []))
-       (cong₂ unionℕ (exprVars-rename ρ a) (exprVars-rename ρ b))
+  cong₂ unionˢ (exprVars-rename ρ c)
+        (cong₂ unionˢ (exprVars-rename ρ t) (exprVars-rename ρ f))
+exprVars-rename ρ (varied p s a b) =
+  cong (unionˢ (shiftOf p s))
+       (cong₂ unionˢ (exprVars-rename ρ a) (exprVars-rename ρ b))
 exprVars-rename ρ (fold {fs} c items start step result) =
-  cong (λ i → unionℕ i (unionℕ (exprsVars start)
-                         (unionℕ (exprsVars step) (exprVars result))))
+  cong (λ i → unionˢ i (unionˢ (exprsVars start)
+                         (unionˢ (exprsVars step) (exprVars result))))
        (exprsVars-rename (innerʳ fs ρ) items)
 exprsVars-rename ρ done         = refl
 exprsVars-rename ρ (n ≔ e ⨾ es) =
-  cong₂ unionℕ (exprVars-rename ρ e) (exprsVars-rename ρ es)
+  cong₂ unionˢ (exprVars-rename ρ e) (exprsVars-rename ρ es)
 
 ------------------------------------------------------------------------
--- A variation that is not listed is not used
+-- A shift that is not listed is not used
 ------------------------------------------------------------------------
-
--- A union keeps the members of both sides.
-unionℕ-∈ˡ : ∀ {v} xs ys → v ∈ xs → v ∈ unionℕ xs ys
-unionℕ-∈ˡ (k ∷ xs) ys (here refl) with any (k ≡ᵇ_) (unionℕ xs ys) in eq
-... | true  = Any.map (≡ᵇ⇒≡ k _) (any⁻ (k ≡ᵇ_) _ (subst T (sym eq) tt))
-... | false = here refl
-unionℕ-∈ˡ (k ∷ xs) ys (there p) with any (k ≡ᵇ_) (unionℕ xs ys)
-... | true  = unionℕ-∈ˡ xs ys p
-... | false = there (unionℕ-∈ˡ xs ys p)
-
-unionℕ-∈ʳ : ∀ {v} xs ys → v ∈ ys → v ∈ unionℕ xs ys
-unionℕ-∈ʳ []       ys p = p
-unionℕ-∈ʳ (k ∷ xs) ys p with any (k ≡ᵇ_) (unionℕ xs ys)
-... | true  = unionℕ-∈ʳ xs ys p
-... | false = there (unionℕ-∈ʳ xs ys p)
 
 private
-  -- Two tests, each false if `v` is not in its list, against the union.
-  ∨-unlisted : ∀ {v b c} xs ys → (v ∉ xs → b ≡ false) → (v ∉ ys → c ≡ false)
-             → v ∉ unionℕ xs ys → b ∨ c ≡ false
-  ∨-unlisted xs ys f g n = cong₂ _∨_ (f (n ∘ unionℕ-∈ˡ xs ys)) (g (n ∘ unionℕ-∈ʳ xs ys))
+  -- Two tests, each false if no shift in its list is active, against the union.
+  ∨-unlisted : ∀ {π b c} xs ys → (Idle π xs → b ≡ false) → (Idle π ys → c ≡ false)
+             → Idle π (unionˢ xs ys) → b ∨ c ≡ false
+  ∨-unlisted xs ys f g n = cong₂ _∨_ (f (idleˡ xs ys n)) (g (idleʳ xs ys n))
 
-  ≡ᵇ-unlisted : ∀ v u → v ∉ u ∷ [] → (v ≡ᵇ u) ≡ false
-  ≡ᵇ-unlisted v u n with v ≡ᵇ u in eq
-  ... | false = refl
-  ... | true  = ⊥-elim (n (here (≡ᵇ⇒≡ v u (subst T (sym eq) tt))))
+  -- A shift that is not listed is at setting 0, which is never active.
+  shift-unlisted : ∀ π p s → Idle π (shiftOf p s) → active π p s ≡ false
+  shift-unlisted π p s n = by (s ℤP.≟ 0ℤ)
+    where
+      by : Dec (s ≡ 0ℤ) → active π p s ≡ false
+      by (yes refl) = refl
+      by (no s≢0)   = off n (shiftOf-∈ p s≢0)
 
-uses-unlisted    : ∀ v (e : Expr Γ τ) → v ∉ exprVars e → uses v e ≡ false
-usesAll-unlisted : ∀ v (es : Exprs Γ fs) → v ∉ exprsVars es → usesAll v es ≡ false
-uses-unlisted v (col _)   _ = refl
-uses-unlisted v (lit _)   _ = refl
-uses-unlisted v (litB _)  _ = refl
-uses-unlisted v (add a b) =
-  ∨-unlisted (exprVars a) (exprVars b) (uses-unlisted v a) (uses-unlisted v b)
-uses-unlisted v (mul a b) =
-  ∨-unlisted (exprVars a) (exprVars b) (uses-unlisted v a) (uses-unlisted v b)
-uses-unlisted v (ge a b)  =
-  ∨-unlisted (exprVars a) (exprVars b) (uses-unlisted v a) (uses-unlisted v b)
-uses-unlisted v (eqN a b) =
-  ∨-unlisted (exprVars a) (exprVars b) (uses-unlisted v a) (uses-unlisted v b)
-uses-unlisted v (andB a b) =
-  ∨-unlisted (exprVars a) (exprVars b) (uses-unlisted v a) (uses-unlisted v b)
-uses-unlisted v (orB a b) =
-  ∨-unlisted (exprVars a) (exprVars b) (uses-unlisted v a) (uses-unlisted v b)
-uses-unlisted v (notB a)  = uses-unlisted v a
-uses-unlisted v (ite c t f) =
-  ∨-unlisted (exprVars c) (unionℕ (exprVars t) (exprVars f)) (uses-unlisted v c)
-    (∨-unlisted (exprVars t) (exprVars f) (uses-unlisted v t) (uses-unlisted v f))
-uses-unlisted v (varied u a b) =
-  ∨-unlisted (u ∷ []) (unionℕ (exprVars a) (exprVars b)) (≡ᵇ-unlisted v u)
-    (λ n → uses-unlisted v a (n ∘ unionℕ-∈ˡ (exprVars a) (exprVars b)))
-uses-unlisted v (fold _ items start step result) =
+uses-unlisted    : ∀ π (e : Expr Γ τ) → Idle π (exprVars e) → uses π e ≡ false
+usesAll-unlisted : ∀ π (es : Exprs Γ fs) → Idle π (exprsVars es) → usesAll π es ≡ false
+uses-unlisted π (col _)   _ = refl
+uses-unlisted π (lit _)   _ = refl
+uses-unlisted π (litB _)  _ = refl
+uses-unlisted π (add a b) =
+  ∨-unlisted (exprVars a) (exprVars b) (uses-unlisted π a) (uses-unlisted π b)
+uses-unlisted π (mul a b) =
+  ∨-unlisted (exprVars a) (exprVars b) (uses-unlisted π a) (uses-unlisted π b)
+uses-unlisted π (ge a b)  =
+  ∨-unlisted (exprVars a) (exprVars b) (uses-unlisted π a) (uses-unlisted π b)
+uses-unlisted π (eqN a b) =
+  ∨-unlisted (exprVars a) (exprVars b) (uses-unlisted π a) (uses-unlisted π b)
+uses-unlisted π (andB a b) =
+  ∨-unlisted (exprVars a) (exprVars b) (uses-unlisted π a) (uses-unlisted π b)
+uses-unlisted π (orB a b) =
+  ∨-unlisted (exprVars a) (exprVars b) (uses-unlisted π a) (uses-unlisted π b)
+uses-unlisted π (notB a)  = uses-unlisted π a
+uses-unlisted π (ite c t f) =
+  ∨-unlisted (exprVars c) (unionˢ (exprVars t) (exprVars f)) (uses-unlisted π c)
+    (∨-unlisted (exprVars t) (exprVars f) (uses-unlisted π t) (uses-unlisted π f))
+uses-unlisted π (varied p s a b) =
+  ∨-unlisted (shiftOf p s) (unionˢ (exprVars a) (exprVars b)) (shift-unlisted π p s)
+    (λ n → uses-unlisted π a (idleˡ (exprVars a) (exprVars b) n))
+uses-unlisted π (fold _ items start step result) =
   ∨-unlisted (exprsVars items)
-    (unionℕ (exprsVars start) (unionℕ (exprsVars step) (exprVars result)))
-    (usesAll-unlisted v items)
-    (∨-unlisted (exprsVars start) (unionℕ (exprsVars step) (exprVars result))
-      (usesAll-unlisted v start)
+    (unionˢ (exprsVars start) (unionˢ (exprsVars step) (exprVars result)))
+    (usesAll-unlisted π items)
+    (∨-unlisted (exprsVars start) (unionˢ (exprsVars step) (exprVars result))
+      (usesAll-unlisted π start)
       (∨-unlisted (exprsVars step) (exprVars result)
-        (usesAll-unlisted v step) (uses-unlisted v result)))
-usesAll-unlisted v done         _ = refl
-usesAll-unlisted v (n ≔ e ⨾ es) =
-  ∨-unlisted (exprVars e) (exprsVars es) (uses-unlisted v e) (usesAll-unlisted v es)
+        (usesAll-unlisted π step) (uses-unlisted π result)))
+usesAll-unlisted π done         _ = refl
+usesAll-unlisted π (n ≔ e ⨾ es) =
+  ∨-unlisted (exprVars e) (exprsVars es) (uses-unlisted π e) (usesAll-unlisted π es)

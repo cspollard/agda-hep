@@ -31,15 +31,19 @@ basicKinH = ptH ∥ nJetsH
 trigAndPt : ℕ → Expr Toy bool
 trigAndPt minPt = # "pass_trig" ∧ # "pt" ≥ litN minPt
 
--- `pt` with a systematic: variation 1 scales it up by 25%, which also lets
--- more events pass the cut.
+-- The energy scale of jets.
+jes : Param
+jes = param "jes"
+
+-- `pt` with a systematic: `jes` scales it up by 25%, which also lets more events
+-- pass the cut.
 ptScaled : Expr Toy num
-ptScaled = varied 1 (# "pt") (# "pt" * lit (dec 125 2))
+ptScaled = varied jes up (# "pt") (# "pt" * lit (dec 125 2))
 
 demoAnalysis : Analysis Toy
 demoAnalysis =
   channelWithCut "signal" (# "pass_trig" ∧ ptScaled ≥ litN 25)
-    (condSF (# "is_barrel") 0 (litN 2) (litN 3)
+    (condSF (# "is_barrel") "id" (litN 2) (litN 3)
       (hist1D "pt" ptAxis ptScaled ∥ nJetsH))
 
 demoEvents : List (Event Toy)

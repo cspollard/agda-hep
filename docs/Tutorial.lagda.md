@@ -11,20 +11,20 @@ module Tutorial where
 
 open import Data.Bool.Base using (true; false)
 open import Data.List.Base using (List; []; _∷_)
-open import Data.Maybe.Base using (just; nothing)
+open import Data.Maybe.Base using (just)
 open import Data.Product using (_,_)
 open import Data.String.Base using (String)
 open import Data.Sum.Base using (_⊎_)
 open import Relation.Binary.PropositionalEquality using (_≡_; refl)
 
 open import HEP.DSL.Types
-open import HEP.DSL.Analysis using (Expr; Analysis; #_; lit; litN; varied)
+open import HEP.DSL.Analysis using (Expr; Analysis; #_; lit; litN; varied; Param; param; up; nominal; _at_)
 open import HEP.DSL.Notation using (_∧_; _≥_; _*_)
 open import HEP.DSL.Surface
   using (buildAnalysis; inChannel; require; applyCondSF; fillHist; _>>_)
 open import HEP.Backend.Static
   using (StaticReport; analyze; hists; sfSlots; varIds; hasDuplicateSF)
-open import HEP.DSL.Variations using (Universe)
+open import HEP.DSL.Point using (Point)
 open import HEP.Backend.Eval using (mkFill; evalStream)
 open import HEP.Backend.Check using (Problem; check)
 open import HEP.MLIR.Compile using (compile)
@@ -52,21 +52,24 @@ nJetsAxis = axis 10 0 10
 The selection is that of `demoAnalysis` in [`HEP.Examples.Toy`](../src/HEP/Examples/Toy.agda), written as a pipeline:
 
 - in the channel `"signal"`, keep events that pass the trigger and have $p_T \ge 25$;
-- apply a scale factor in slot `0`: `2` in the barrel, `3` in the endcap;
+- apply a scale factor in the slot `id`: `2` in the barrel, `3` in the endcap;
 - fill `signal/pt` and `signal/njets`;
-- under variation `1`, scale $p_T$ up by 25%.
+- when the parameter `jes` is shifted, scale $p_T$ up by 25%.
 
-`varied v nominal shifted` is an ordinary expression. The analysis runs once nominally and once per variation, with its own copy of every histogram. The shifted `pt` is used in the cut too, so events can move in or out of the selection.
+`varied p s nominal shifted` is an ordinary expression: `shifted` where the parameter `p` is at the setting `s`, here `up` (+1), and `nominal` otherwise. A parameter `p` is a name, and equal names mean the same parameter. A point gives settings to parameters: `jes at up`. By default the analysis runs once nominally and once with each shift it mentions, alone, with its own copy of every histogram. The shifted `pt` is used in the cut too, so events can move in or out of the selection.
 
 ```agda
+jes : Param
+jes = param "jes"
+
 ptScaled : Expr Cols num
-ptScaled = varied 1 (# "pt") (# "pt" * lit (dec 125 2))
+ptScaled = varied jes up (# "pt") (# "pt" * lit (dec 125 2))
 
 demo : Analysis Cols
 demo = buildAnalysis do
   inChannel "signal"
   require (# "pass_trig" ∧ ptScaled ≥ litN 25)
-  applyCondSF (# "is_barrel") 0 (litN 2) (litN 3)
+  applyCondSF (# "is_barrel") "id" (litN 2) (litN 3)
   fillHist "pt" ptAxis ptScaled
   fillHist "njets" nJetsAxis (# "njets")
 ```
@@ -88,10 +91,10 @@ report = analyze demo
 _ : hists report ≡ ("signal/njets" , nJetsAxis) ∷ ("signal/pt" , ptAxis) ∷ []
 _ = refl
 
-_ : sfSlots report ≡ 0 ∷ []
+_ : sfSlots report ≡ "id" ∷ []
 _ = refl
 
-_ : varIds report ≡ 1 ∷ []
+_ : varIds report ≡ (jes , up) ∷ []
 _ = refl
 
 _ : hasDuplicateSF report ≡ false
@@ -122,27 +125,27 @@ events =
   ∷ []
 ```
 
-The fills of `demo` are checked by `refl`. Each carries its variation (`nothing` is nominal):
+The fills of `demo` are checked by `refl`. Each carries its point (`nominal` is the empty one):
 
 ```agda
-pt-fill njets-fill : Universe → _ → _ → _
+pt-fill njets-fill : Point → _ → _ → _
 pt-fill    u x w = mkFill "signal/pt"    u ptAxis    x (fromℕℚ w)
 njets-fill u x w = mkFill "signal/njets" u nJetsAxis (fromℕℚ x) (fromℕℚ w)
 
-nom up : Universe
-nom = nothing
-up  = just 1
+nom jesUp : Point
+nom = nominal
+jesUp = jes at up
 
 _ : evalStream demo events ≡
       pt-fill nom (fromℕℚ 30) 2 ∷ njets-fill nom 2 2
-    ∷ pt-fill up (toℚ (dec 375 1)) 2 ∷ njets-fill up 2 2
+    ∷ pt-fill jesUp (toℚ (dec 375 1)) 2 ∷ njets-fill jesUp 2 2
     ∷ pt-fill nom (fromℕℚ 35) 3 ∷ njets-fill nom 2 3
-    ∷ pt-fill up (toℚ (dec 4375 2)) 3 ∷ njets-fill up 2 3
+    ∷ pt-fill jesUp (toℚ (dec 4375 2)) 3 ∷ njets-fill jesUp 2 3
     ∷ pt-fill nom (fromℕℚ 60) 2 ∷ njets-fill nom 5 2
-    ∷ pt-fill up (fromℕℚ 75) 2 ∷ njets-fill up 5 2
-    ∷ pt-fill up (fromℕℚ 25) 3 ∷ njets-fill up 4 3    -- pt = 20 passes only when scaled
+    ∷ pt-fill jesUp (fromℕℚ 75) 2 ∷ njets-fill jesUp 5 2
+    ∷ pt-fill jesUp (fromℕℚ 25) 3 ∷ njets-fill jesUp 4 3    -- pt = 20 passes only when scaled
     ∷ pt-fill nom (fromℕℚ 90) 3 ∷ njets-fill nom 1 3
-    ∷ pt-fill up (toℚ (dec 1125 1)) 3 ∷ njets-fill up 1 3
+    ∷ pt-fill jesUp (toℚ (dec 1125 1)) 3 ∷ njets-fill jesUp 1 3
     ∷ []
 _ = refl
 ```

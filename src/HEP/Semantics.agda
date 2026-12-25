@@ -35,7 +35,8 @@ open import HEP.DSL.Generators using (Gen; withinᵍ; keepᵍ; weighᵍ; arrᵍ;
 open import HEP.Semantics.Generators using (gen)
 open import HEP.DSL.Arrow using (_⇒_)
 open import HEP.DSL.Algebra using (foldAnalysis)
-open import HEP.DSL.Variations using (Universe; universes; variations)
+open import HEP.DSL.Point using (Point)
+open import HEP.DSL.Variations using (universes; variations)
 open import HEP.Backend.Eval
 open import HEP.Category.Bag using (concatMap-cong-↭)
 
@@ -185,12 +186,12 @@ evalAlgebra-correct a es = go [] es
     go s (e ∷ es) = ≡-trans (go (s ++ evalEvent a e) es) (++-assoc s (evalEvent a e) _)
 
 -- Equivalent analyses give permuted fills on every stream, for any choice of
--- variations. The list is a parameter because `a` and `b` need not mention the
+-- points. The list is a parameter because `a` and `b` need not mention the
 -- same ones (e.g. after removing dead code).
 ≋-evalUnder : a ≋ b → ∀ vs e → evalUnder vs a e ↭ evalUnder vs b e
 ≋-evalUnder {a = a} {b = b} p vs e = go (universes vs)
   where
-    ctx : Universe → EvalCtx _
+    ctx : Point → EvalCtx _
     ctx = mkCtx (row e) "" (weight e)
 
     go : ∀ us → concatMap (λ u → ⟦ a ⟧ (ctx u)) us ↭ concatMap (λ u → ⟦ b ⟧ (ctx u)) us
@@ -231,7 +232,7 @@ observe-++ f (x ∷ xs) ys =
   ≡-trans (cong (f x +_) (observe-++ f xs ys)) (sym (ℚP.+-assoc (f x) _ _))
 
 -- THE guarantee: equivalent analyses fill identical histograms, in the nominal
--- and in every varied universe.
+-- and at every point.
 ≋-observe : a ≋ b → ∀ vs f es
           → observe f (evalStreamUnder vs a es) ≡ observe f (evalStreamUnder vs b es)
 ≋-observe p vs f es = observe-↭ f (≋-evalStream p vs es)

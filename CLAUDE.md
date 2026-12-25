@@ -10,6 +10,7 @@ The loop over events is built, and so is the theory from simulation to a likelih
 - `meaning` (`HEP.Semantics.Meaning`) is the one meaning. `HEP.Semantics.Specification` defines fills, bins and cutflows as images of it. `Eval`, `Cutflow`, the core and the kernels are proved to agree (`HEP.Semantics.Meaning.*`, `HEP.MLIR.KernelSpec`).
 - A histogram bin holds `Σy²` with `y` an event's total (`binState`). Kernels use a per-event scratch for the histograms in `needScratch`.
 - Arrows between schemas are one generator, `arrᵍ`. Only `elaborate` turns one into a binding (`define`) and a renaming.
+- A systematic is a setting of a parameter, which is its name (`HEP.DSL.Param`); a point (`HEP.DSL.Point`) gives settings to finitely many, and `varied p s a b` is `b` where `p` is at `s ≠ 0`. A scale-factor slot is a `String`, and not a parameter. The meaning is defined at any point, but `compile` runs the default ones only, each shift alone. Points as an input are on the roadmap.
 - A selection of a collection is a value (`HEP.DSL.Collection`), with folds and loops as derived forms.
 - `HEP.MLIR.Compile.compile` is the only way to a kernel, and refuses flagged analyses.
 

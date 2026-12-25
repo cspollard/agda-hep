@@ -143,7 +143,7 @@ A poor choice of `Y` makes the likelihood less informative, not wrong: binning i
 
   `I` may be applied to each event or to the result, interchangeably, *exactly when it is a homomorphism of results* **[proved]** (`Sums`). For a rule used in each bin, this is also exactly when it may be applied before or after merging bins (`additive⇒merges`, `merges⇒additive`). Linear interpolation passes, and exponential interpolation does not **[checked]** (`power`). The language should make the order explicit.
 
-A point may shift several parameters. At a point that is run, nothing is assumed about how shifts combine. Between points, `I` assumes it. Today a run shifts one parameter at a time.
+A point may shift several parameters. At a point that is run, nothing is assumed about how shifts combine. Between points, `I` assumes it. The meaning of an analysis is defined at any point, and the evaluators take a list of points, but by default, and always in a kernel, a run is at nominal and at each shift the analysis mentions, alone.
 
 ## 6. Where approximations enter
 

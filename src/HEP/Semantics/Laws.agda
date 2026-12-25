@@ -10,8 +10,6 @@ open import Data.List.Base using (List; []; _∷_; _++_; concatMap)
 open import Data.List.Properties using (++-assoc; ++-identityʳ)
 open import Data.List.Relation.Binary.Permutation.Propositional.Properties
   using (++-comm)
-open import Data.Maybe.Base using (nothing)
-open import Data.Nat.Base using (ℕ)
 open import Data.Rational.Base using (ℚ; _*_)
 import Data.Rational.Properties as ℚP
 open import Data.String.Base using (String)
@@ -20,6 +18,7 @@ open import Relation.Binary.PropositionalEquality
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
+open import HEP.DSL.Point using (active; active-nominal)
 open import HEP.Backend.Eval
 open import HEP.Semantics
 open import HEP.Semantics.Meaning.Eval using (≈ᵗ-≋)
@@ -276,25 +275,27 @@ private
   if-same false y = refl
 
 -- A cut that does not actually vary is the plain cut.
-guard-varied-same : ∀ v → guard (varied v p p) a ≋ guard p a
-guard-varied-same {p = p} {a = a} v = exact λ ctx →
-  trans (eval-keep (varied v p p) a ctx)
+guard-varied-same : ∀ v s → guard (varied v s p p) a ≋ guard p a
+guard-varied-same {p = p} {a = a} v s = exact λ ctx →
+  trans (eval-keep (varied v s p p) a ctx)
     (trans (cong (λ x → if x then ⟦ a ⟧ ctx else [])
-                 (if-same (active (ctxVar ctx) v) (evalIn ctx p)))
+                 (if-same (active (ctxVar ctx) v s) (evalIn ctx p)))
            (sym (eval-keep p a ctx)))
 
-when-varied-same : ∀ v → when (varied v p p) a ≋ when p a
-when-varied-same v = ≋-trans when-guard (≋-trans (guard-varied-same v) (≋-sym when-guard))
+when-varied-same : ∀ v s → when (varied v s p p) a ≋ when p a
+when-varied-same v s = ≋-trans when-guard (≋-trans (guard-varied-same v s) (≋-sym when-guard))
 
 -- Likewise for a weight.
-withSF-varied-same : ∀ v k (w : Expr Γ num) {a} → withSF k (varied v w w) a ≋ withSF k w a
-withSF-varied-same v k w {a} = exact λ ctx →
-  trans (eval-weigh k (varied v w w) a ctx)
+withSF-varied-same : ∀ v s k (w : Expr Γ num) {a}
+                   → withSF k (varied v s w w) a ≋ withSF k w a
+withSF-varied-same v s k w {a} = exact λ ctx →
+  trans (eval-weigh k (varied v s w w) a ctx)
     (trans (cong (λ x → ⟦ a ⟧ (record ctx { ctxWeight = ctxWeight ctx * x }))
-                 (if-same (active (ctxVar ctx) v) (evalIn ctx w)))
+                 (if-same (active (ctxVar ctx) v s) (evalIn ctx w)))
            (sym (eval-weigh k w a ctx)))
 
 -- Under nominal, `varied` is its first argument.
-evalExpr-nominal : ∀ {τ} v (r : Row Γ) (x y : Expr Γ τ)
-                 → evalExpr nothing r (varied v x y) ≡ evalExpr nothing r x
-evalExpr-nominal v r x y = refl
+evalExpr-nominal : ∀ {τ} v s (r : Row Γ) (x y : Expr Γ τ)
+                 → evalExpr nominal r (varied v s x y) ≡ evalExpr nominal r x
+evalExpr-nominal v s r x y =
+  cong (λ b → if b then evalExpr nominal r y else evalExpr nominal r x) (active-nominal v s)

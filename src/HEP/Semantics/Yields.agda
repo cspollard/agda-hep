@@ -26,7 +26,7 @@ open import Relation.Binary.PropositionalEquality
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis using (Analysis)
 open import HEP.DSL.Dependence using (sameHist)
-open import HEP.DSL.Variations using (Universe)
+open import HEP.DSL.Point using (Point)
 open import HEP.Backend.Eval using (FillRecord; histPath; fillAxis; value; fillWgt; binOf)
 open import HEP.Semantics using (⟦_⟧)
 open import HEP.Backend.Eval using (mkCtx)
@@ -80,14 +80,14 @@ module Bin (inBin : FillRecord → Bool) where
 
   -- `y`: the weight one event puts in the bin, from the fills among the records
   -- of its bag.
-  yield : Analysis Γ → Universe → Event Γ → ℚ
+  yield : Analysis Γ → Point → Event Γ → ℚ
   yield a u e = Sum.reduce weightIn (concatMap (fills u) (meaningEvent u a e))
 
   -- The fills of the evaluator, one event and a stream.
-  evaluatedFills : Analysis Γ → Universe → Event Γ → List FillRecord
+  evaluatedFills : Analysis Γ → Point → Event Γ → List FillRecord
   evaluatedFills a u e = ⟦ a ⟧ (mkCtx (row e) "" (weight e) u)
 
-  evaluatedStream : Analysis Γ → Universe → List (Event Γ) → List FillRecord
+  evaluatedStream : Analysis Γ → Point → List (Event Γ) → List FillRecord
   evaluatedStream a u = concatMap (evaluatedFills a u)
 
   yield-fills : (a : Analysis Γ) → ∀ u e
@@ -96,10 +96,10 @@ module Bin (inBin : FillRecord → Bool) where
     cong (Sum.reduce weightIn) (sym (embeds a u [] (weight e) (row e)))
 
   -- Variance with the square taken per event, and per fill.
-  perEvent : Analysis Γ → Universe → List (Event Γ) → ℚ
+  perEvent : Analysis Γ → Point → List (Event Γ) → ℚ
   perEvent a u = Sum.reduce (λ e → yield a u e * yield a u e)
 
-  perFill : Analysis Γ → Universe → List (Event Γ) → ℚ
+  perFill : Analysis Γ → Point → List (Event Γ) → ℚ
   perFill a u es = Sum.reduce (λ f → weightIn f * weightIn f) (evaluatedStream a u es)
 
   -- No two fills of the event land in the bin.
@@ -150,7 +150,7 @@ module Bin (inBin : FillRecord → Bool) where
                  (one-fill weightIn (evaluatedFills a u e) p))
           (go es ps)
 
--- The bins of the core: a path and a bin index. The variation is the universe
+-- The bins of the core: a path and a bin index. The variation is the point
 -- the program is run in.
 inHist : String → ℕ → FillRecord → Bool
 inHist h b f = sameHist (histPath f) h ∧ (binOf (fillAxis f) (value f) ≡ᵇ b)

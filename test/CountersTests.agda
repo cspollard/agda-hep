@@ -10,7 +10,6 @@ open import Data.List.Base using (List; []; _∷_)
 open import Data.List.Relation.Unary.AllPairs using ([]; _∷_)
 open import Data.List.Relation.Unary.All using ([]; _∷_)
 open import Data.List.Relation.Unary.Unique.Propositional using (Unique)
-open import Data.Maybe.Base using (nothing)
 open import Data.Nat.Base using (ℕ; _≡ᵇ_)
 open import Data.Nat.Properties using (≡ᵇ⇒≡)
 open import Data.Product.Base using (_,_)
@@ -41,7 +40,7 @@ private
 
   -- `Σw²` over fills.
   fillSumw2 : ∀ {Γ} → Analysis Γ → List (Event Γ) → ℕ → ℚ
-  fillSumw2 a es b = sumw2 (histState "pt" b (runStream nothing (elaborate a) es))
+  fillSumw2 a es b = sumw2 (histState "pt" b (runStream nominal (elaborate a) es))
 
 ------------------------------------------------------------------------
 -- Two jets in different bins: the bins are correlated
@@ -54,18 +53,18 @@ private
   twoFour : Unique (2 ∷ 4 ∷ [])
   twoFour = ((λ ()) ∷ []) ∷ [] ∷ []
 
-_ : cov (sample nothing njet apart) ("pt" , 2) ("pt" , 4) ≡ q 1
+_ : cov (sample nominal njet apart) ("pt" , 2) ("pt" , 4) ≡ q 1
 _ = refl
 
 -- The variance of the two bins merged is 4; the diagonal alone says 2.
-_ : mergedSumw2 "pt" (2 ∷ 4 ∷ []) (sample nothing njet apart) ≡ q 4
+_ : mergedSumw2 "pt" (2 ∷ 4 ∷ []) (sample nominal njet apart) ≡ q 4
 _ = refl
 
-_ : sumw2 (binState "pt" 2 (sample nothing njet apart))
-    + sumw2 (binState "pt" 4 (sample nothing njet apart)) ≡ q 2
+_ : sumw2 (binState "pt" 2 (sample nominal njet apart))
+    + sumw2 (binState "pt" 4 (sample nominal njet apart)) ≡ q 2
 _ = refl
 
-_ : ¬ Uncorrelated nothing njet "pt"
+_ : ¬ Uncorrelated nominal njet "pt"
 _ = λ un → one≢zero (un apart 2 4 (λ ()))
   where
     one≢zero : q 1 ≢ 0ℚ
@@ -84,10 +83,10 @@ private
   same : List (Event Jets)
   same = jetEvent 1 40 ((60 , true) ∷ (70 , false) ∷ []) true ∷ []
 
-_ : cov (sample nothing njet same) ("pt" , 2) ("pt" , 4) ≡ 0ℚ
+_ : cov (sample nominal njet same) ("pt" , 2) ("pt" , 4) ≡ 0ℚ
 _ = refl
 
-_ : sumw2 (binState "pt" 2 (sample nothing njet same)) ≡ q 4
+_ : sumw2 (binState "pt" 2 (sample nominal njet same)) ≡ q 4
 _ = refl
 
 _ : fillSumw2 njet same 2 ≡ q 2
@@ -121,7 +120,7 @@ _ = λ u es b b′ ne →
 _ : fillsOnceAt "pt" (ptH ∥ ptH) ≡ false
 _ = refl
 
-_ : sumw2 (binState "pt" 3 (sample nothing (ptH ∥ ptH) (toyEvent 1 35 2 true true ∷ [])))
+_ : sumw2 (binState "pt" 3 (sample nominal (ptH ∥ ptH) (toyEvent 1 35 2 true true ∷ [])))
     ≡ q 4
 _ = refl
 
@@ -143,7 +142,7 @@ _ = checked-uncorrelated basicKinH "pt" refl
 _ : ∀ u → Uncorrelated u basicKinH "njets"
 _ = checked-uncorrelated basicKinH "njets" refl
 
-_ : cov (sample nothing basicKinH oneToy) ("pt" , 3) ("njets" , 2) ≡ q 1
+_ : cov (sample nominal basicKinH oneToy) ("pt" , 3) ("njets" , 2) ≡ q 1
 _ = refl
 
 ------------------------------------------------------------------------
@@ -155,20 +154,20 @@ private
   signed : Analysis Jets
   signed =
     forEach "jets"
-      (withSF 0 (ite (# "btag") (litN 1) (lit (negD 1 0)))
+      (withSF "id" (ite (# "btag") (litN 1) (lit (negD 1 0)))
         (hist1D "pt" htAxis (# "pt")))
 
   first second : Event Jets
   first  = jetEvent 1 40 ((60 , true) ∷ (110 , true) ∷ []) true
   second = jetEvent 1 40 ((60 , true) ∷ (110 , false) ∷ []) true
 
-_ : cov (sample nothing signed (first ∷ [])) ("pt" , 2) ("pt" , 4) ≡ q 1
+_ : cov (sample nominal signed (first ∷ [])) ("pt" , 2) ("pt" , 4) ≡ q 1
 _ = refl
 
-_ : cov (sample nothing signed (second ∷ [])) ("pt" , 2) ("pt" , 4) ≡ - q 1
+_ : cov (sample nominal signed (second ∷ [])) ("pt" , 2) ("pt" , 4) ≡ - q 1
 _ = refl
 
-_ : cov (sample nothing signed (first ∷ second ∷ [])) ("pt" , 2) ("pt" , 4) ≡ 0ℚ
+_ : cov (sample nominal signed (first ∷ second ∷ [])) ("pt" , 2) ("pt" , 4) ≡ 0ℚ
 _ = refl
 
 ------------------------------------------------------------------------

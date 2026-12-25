@@ -17,7 +17,6 @@ open import Data.List.Relation.Binary.Permutation.Propositional
   using (_↭_; refl; ↭-reflexive; ↭-trans)
 open import Data.List.Relation.Binary.Permutation.Propositional.Properties
   using (map⁺)
-open import Data.Nat.Base using (ℕ)
 open import Data.Product.Base using (_,_)
 open import Data.String.Base using (String)
 open import Relation.Binary.PropositionalEquality using (_≡_; sym; trans; cong)
@@ -29,7 +28,8 @@ open import HEP.Core.Reducer
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis using (Analysis; module FreeAnalyses)
 open import HEP.DSL.Sites using (cutSites; cutSites-≈ᵗ)
-open import HEP.DSL.Variations using (Universe; universes)
+open import HEP.DSL.Point using (Point)
+open import HEP.DSL.Variations using (universes)
 open import HEP.Semantics.Output
 open import HEP.Semantics.Meaning
 open import HEP.Semantics.Specification

@@ -29,7 +29,7 @@ open import HEP.DSL.Fold using (sumOver)
 open import HEP.Backend.Eval
 open import HEP.Backend.Cutflow
 open import HEP.Examples.Jets
-open import HEP.Semantics
+open import HEP.Semantics hiding (at)  -- `_at_` makes points
 open import HEP.Semantics.Core using (rows)
 open import HEP.Semantics.Rename
 open import HEP.Semantics.Arrow
@@ -57,7 +57,7 @@ private
       (when (# "trig" ∧ # "pt" ≥ litN 20)
         ( hist1D "ht" htAxis (sumOver "jets" (ite (# "trig") (# "pt") (litN 0)))
         ∥ forEachWith "jets" ("ht" ≔ sumOver "jets" (# "pt") ⨾ done)
-            (when (# "trig" ∧ # "pt" + # "pt" ≥ varied 1 (# "ht") (# "ht" * litN 2))
+            (when (# "trig" ∧ # "pt" + # "pt" ≥ varied jes up (# "ht") (# "ht" * litN 2))
               (hist1D "lead" htAxis (# "pt")))))
 
   ρ : Ren Large Small
@@ -84,9 +84,9 @@ private
 
   fills : List FillRecord
   fills =
-      mkFill "sel/ht" nothing htAxis (q 80) (q 2)
-    ∷ mkFill "sel/lead" nothing htAxis (q 60) (q 2)
-    ∷ mkFill "sel/ht" (just 1) htAxis (q 80) (q 2)
+      mkFill "sel/ht" nominal htAxis (q 80) (q 2)
+    ∷ mkFill "sel/lead" nominal htAxis (q 60) (q 2)
+    ∷ mkFill "sel/ht" (jes at up) htAxis (q 80) (q 2)
     ∷ []
 
   _ : evalStream small smallEvents ≡ fills
@@ -106,8 +106,8 @@ private
 
   -- A row keeps the name it was given where it was written.
   _ : map cutName (cutflowStream large largeEvents)
-      ≡ "(trig && (pt >= 20.0))" ∷ "(trig && ((pt + pt) >= vary[1](ht -> (ht * 2.0))))"
-      ∷ "(trig && (pt >= 20.0))" ∷ "(trig && ((pt + pt) >= vary[1](ht -> (ht * 2.0))))"
+      ≡ "(trig && (pt >= 20.0))" ∷ "(trig && ((pt + pt) >= vary[jes = 1](ht -> (ht * 2.0))))"
+      ∷ "(trig && (pt >= 20.0))" ∷ "(trig && ((pt + pt) >= vary[jes = 1](ht -> (ht * 2.0))))"
       ∷ []
   _ = refl
 
@@ -182,20 +182,20 @@ private
 ------------------------------------------------------------------------
 
   -- The arrow of the renaming reads the small row off the large one.
-  _ : map (λ e → ⟦ fromRen ρ ⟧⇒ nothing (row e)) largeEvents
+  _ : map (λ e → ⟦ fromRen ρ ⟧⇒ nominal (row e)) largeEvents
       ≡ map row smallEvents
   _ = refl
 
-  -- A calibrated column, different in variation 1. `HEP.DSL.Step.along` moves
+  -- A calibrated column, different with `jes` shifted. `HEP.DSL.Step.along` moves
   -- an analysis along such an arrow (`TransportTests`).
   calibrate : Large ⇒ Small
   calibrate =
-       varied 1 (# "pt") (# "pt" * litN 2)
+       varied jes up (# "pt") (# "pt" * litN 2)
     ∷ᵉ #* "AntiKt4"
     ∷ᶜ # "HLT"
     ∷ᵉ []
 
-  _ : map (λ e → lookupRow (⟦ calibrate ⟧⇒ (just 1) (row e)) here) largeEvents
+  _ : map (λ e → lookupRow (⟦ calibrate ⟧⇒ (jes at up) (row e)) here) largeEvents
       ≡ q 60 ∷ q 20 ∷ []
   _ = refl
 
@@ -219,7 +219,7 @@ private
 
   _ : ¬ (hx ≋ hy)
   _ = λ p → differ (cong (map value)
-              (↭-singleton-inv (at p (mkCtx (q 1 ∷ q 2 ∷ []) "" (q 1) nothing))))
+              (↭-singleton-inv (_≋_.at p (mkCtx (q 1 ∷ q 2 ∷ []) "" (q 1) nominal))))
     where
       differ : ¬ (q 1 ∷ [] ≡ q 2 ∷ [])
       differ ()

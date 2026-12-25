@@ -7,7 +7,6 @@ module MeaningTests where
 
 open import Data.Bool.Base using (true; false)
 open import Data.List.Base using (List; []; _∷_; [_])
-open import Data.Maybe.Base using (nothing; just)
 open import Data.Nat.Base using (ℕ)
 open import Data.Product.Base using (_,_)
 open import Data.Rational.Base using (ℚ)
@@ -44,7 +43,7 @@ private
 opaque
   unfolding meaning
 
-  _ : meaningEvent nothing named event
+  _ : meaningEvent nominal named event
       ≡ ticked [ "sr" ] "trigger" true (q 2)
       ∷ filled [ "sr" ] "pt" ptAxis (q 40) (q 2)
       ∷ []
@@ -54,7 +53,7 @@ opaque
 opaque
   unfolding meaning
 
-  _ : meaningEvent nothing (channel "sr" (whenAs "barrel" (# "is_barrel") ptH)) event
+  _ : meaningEvent nominal (channel "sr" (whenAs "barrel" (# "is_barrel") ptH)) event
       ≡ ticked [ "sr" ] "barrel" false (q 2) ∷ []
   _ = refl
 
@@ -64,12 +63,12 @@ opaque
 
 private
   loop : Analysis Jets
-  loop = withSF 0 (litN 3) (forEach "jets" (channel "jet" (hist1D "pt" htAxis (# "pt"))))
+  loop = withSF "id" (litN 3) (forEach "jets" (channel "jet" (hist1D "pt" htAxis (# "pt"))))
 
 opaque
   unfolding meaning
 
-  _ : meaningEvent nothing loop (jetEvent 2 40 ((60 , true) ∷ (30 , false) ∷ []) true)
+  _ : meaningEvent nominal loop (jetEvent 2 40 ((60 , true) ∷ (30 , false) ∷ []) true)
       ≡ filled [ "jet" ] "pt" htAxis (q 60) (q 6)
       ∷ filled [ "jet" ] "pt" htAxis (q 30) (q 6)
       ∷ []
@@ -80,10 +79,10 @@ opaque
 ------------------------------------------------------------------------
 
 private
-  -- `pt` doubled in variation 1.
+  -- `pt` doubled with `jes` shifted.
   calibrate : Toy ⇒ Toy
   calibrate =
-       varied 1 (# "pt") (mul (# "pt") (litN 2))
+       varied jes up (# "pt") (mul (# "pt") (litN 2))
     ∷ᵉ # "njets" ∷ᵉ # "pass_trig" ∷ᵉ # "is_barrel" ∷ᵉ []
 
   calibrated : Analysis Toy
@@ -92,14 +91,14 @@ private
 opaque
   unfolding meaning
 
-  _ : meaningEvent nothing calibrated event
+  _ : meaningEvent nominal calibrated event
       ≡ ticked [] "(pt >= 50.0)" false (q 2) ∷ []
   _ = refl
 
 opaque
   unfolding meaning
 
-  _ : meaningEvent (just 1) calibrated event
+  _ : meaningEvent (jes at up) calibrated event
       ≡ ticked [] "(pt >= 50.0)" true (q 2)
       ∷ filled [] "pt" ptAxis (q 80) (q 2)
       ∷ []
@@ -115,14 +114,14 @@ private
 
 -- Each row counts the event once, and the key counts it twice.
 _ : evalCutflow twice event
-    ≡ mkCutEntry nothing "" "cut" 1 0 (q 2) (q 0)
-    ∷ mkCutEntry nothing "" "cut" 1 0 (q 2) (q 0)
+    ≡ mkCutEntry nominal "" "cut" 1 0 (q 2) (q 0)
+    ∷ mkCutEntry nominal "" "cut" 1 0 (q 2) (q 0)
     ∷ []
 _ = refl
 
 opaque
   unfolding meaning
 
-  _ : count ("" , "cut") (meaningEvent nothing twice event) ≡ mkCounts 2 0 (q 4) (q 0)
+  _ : count ("" , "cut") (meaningEvent nominal twice event) ≡ mkCounts 2 0 (q 4) (q 0)
   _ = refl
   

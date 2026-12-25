@@ -12,13 +12,12 @@ open import Data.Bool.Base using (Bool; if_then_else_)
 open import Data.List.Base
   using (List; []; _∷_; [_]; map; foldl; applyUpTo; filterᵇ; length)
 open import Data.Product.Base using (_×_; _,_)
-open import Data.Maybe.Base using (Maybe)
 open import Data.Nat.Base using (ℕ; suc; _∸_)
 open import Data.Rational.Base using (ℚ; _*_; _-_; _≤ᵇ_)
 open import Data.String.Base using (String)
 
 open import HEP.DSL.Types
-open import HEP.DSL.Variations using (Universe)
+open import HEP.DSL.Point using (Point)
 open import HEP.DSL.Generators using (Leaf; histᵍ; tallyᵍ)
 open import HEP.Semantics.Expr using (evalExpr)
 
@@ -39,18 +38,18 @@ record FillRecord : Set where
   constructor mkFill
   field
     histPath : String
-    varId    : Maybe ℕ
+    varId    : Point
     fillAxis : Axis
     value    : ℚ
     fillWgt  : ℚ
 
 open FillRecord public
 
--- Pass/fail weighted and unweighted counts at one cut, in one universe.
+-- Pass/fail weighted and unweighted counts at one cut, at one point.
 record CutEntry : Set where
   constructor mkCutEntry
   field
-    cutVar  : Universe
+    cutVar  : Point
     cutPath : String    -- channel path
     cutName : String    -- the name the analysis gives the row
     passN   : ℕ
@@ -69,7 +68,7 @@ data Payload : Set where
   fillᵖ : (name : String) → Axis → (value : ℚ) → Payload
   tickᵖ : (name : String) → (passed : Bool) → Payload
 
-payloadˡ : ∀ {Γ} → Universe → Leaf Γ → Row Γ → List Payload
+payloadˡ : ∀ {Γ} → Point → Leaf Γ → Row Γ → List Payload
 payloadˡ u (histᵍ n x e) r = [ fillᵖ n x (evalExpr u r e) ]
 payloadˡ u (tallyᵍ n c)  r = [ tickᵖ n (evalExpr u r c) ]
 
@@ -81,14 +80,14 @@ place : List String → ℚ → Payload → Record
 place p w (fillᵖ n x v) = filled p n x v w
 place p w (tickᵖ n q)   = ticked p n q w
 
-records : ∀ {Γ} → Universe → Leaf Γ → List String × ℚ → Row Γ → List Record
+records : ∀ {Γ} → Point → Leaf Γ → List String × ℚ → Row Γ → List Record
 records u l (p , w) r = map (place p w) (payloadˡ u l r)
 
 -- A channel path, joined.
 at : List String → String
 at = foldl joinPath ""
 
--- The fill a record is, if it is one, in the universe it was computed in.
-fills : Universe → Record → List FillRecord
+-- The fill a record is, if it is one, at the point it was computed in.
+fills : Point → Record → List FillRecord
 fills u (filled p n x v w) = [ mkFill (joinPath (at p) n) u x v w ]
 fills u (ticked _ _ _ _)   = []

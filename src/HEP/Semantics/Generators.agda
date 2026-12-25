@@ -4,7 +4,7 @@
 --
 --   * `𝕂`: schemas, and maps from rows to weighted lists of rows. It is the full
 --     subcategory, on rows, of the Kleisli category of `HEP.Semantics.Weighted`;
---   * `𝕄 u`: the functor from chains of generators to `𝕂`, in the universe `u`.
+--   * `𝕄 u`: the functor from chains of generators to `𝕂`, at the point `u`.
 --     It is the one the generators determine (`gen`), by the adjunction between
 --     path categories and quivers. `𝕄-ε` and `𝕄-◅` say what it does to a chain.
 --
@@ -39,7 +39,7 @@ open import Categories.Monad.Construction.Kleisli using (Kleisli⇒Monad)
 open import HEP.DSL.Types
 open import HEP.DSL.Generators
 open import HEP.DSL.Analysis using (module FreeAnalyses)
-open import HEP.DSL.Variations using (Universe)
+open import HEP.DSL.Point using (Point)
 open import HEP.Semantics.Expr using (evalExpr; evalExprs; ⟦_⟧⇒)
 open import HEP.Semantics.Weighted
 open FreeAnalyses using (𝕊; _⇒ˢ_)
@@ -58,7 +58,7 @@ open Category 𝕂 public using () renaming (_⇒_ to _⇒ᵏ_)
   trans (sym (extend-extend (λ x → [ 𝟏 , l x ]) (λ m → m) (k r)))
         (LP.concatMap-cong (λ (w , x) → cong (stamp w) (extend-one (λ m → m) (l x))) (k r))
 
-gen : Universe → Gen Γ Δ → Γ ⇒ᵏ Δ
+gen : Point → Gen Γ Δ → Γ ⇒ᵏ Δ
 gen u (withinᵍ s)  r = [ ([ s ] , 1ℚ) , r ]
 gen u (keepᵍ c)    r = if evalExpr u r c then [ 𝟏 , r ] else []
 gen u (weighᵍ _ w) r = [ ([] , evalExpr u r w) , r ]
@@ -67,10 +67,10 @@ gen u (eachᵍ {fs} c es) r =
   map (λ o → 𝟏 , innerRow {fs} o (bindRow (evalExprs u r es) r)) (lookupRow r c)
 gen u (bindᵍ es)   r = [ 𝟏 , bindRow (evalExprs u r es) r ]
 
-generators : Universe → Morphism Gens (Underlying₀ 𝕂)
+generators : Point → Morphism Gens (Underlying₀ 𝕂)
 generators u = record { F₀ = λ Γ → Γ ; F₁ = gen u ; F-resp-≈ = λ { refl _ → refl } }
 
-𝕄 : Universe → Functor 𝕊 𝕂
+𝕄 : Point → Functor 𝕊 𝕂
 𝕄 u = unwindF 0ℓ 0ℓ 0ℓ 𝕂 ∘F ⇒toPathF (generators u)
 
 𝕄-ε : ∀ u (r : Row Γ) → Functor.₁ (𝕄 u) ε r ≡ [ 𝟏 , r ]

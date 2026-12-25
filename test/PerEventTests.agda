@@ -6,7 +6,6 @@ module PerEventTests where
 
 open import Data.Bool.Base using (Bool; true; false)
 open import Data.List.Base using (List; []; _∷_)
-open import Data.Maybe.Base using (nothing; just)
 open import Data.Nat.Base using (ℕ)
 open import Data.Rational.Base using (ℚ)
 open import Relation.Binary.PropositionalEquality using (_≡_; refl)
@@ -39,8 +38,8 @@ private
     where open import Data.Product.Base using (_,_)
 
   spec fills : BinMoments ℚ
-  spec   = binState "pt" 2 (runEvents nothing (elaborate njet) two)
-  fills  = histState "pt" 2 (runStream nothing (elaborate njet) two)
+  spec   = binState "pt" 2 (runEvents nominal (elaborate njet) two)
+  fills  = histState "pt" 2 (runStream nominal (elaborate njet) two)
 
 _ : sumw2 spec ≡ q 4
 _ = refl
@@ -70,13 +69,13 @@ _ = refl
 _ : needScratch demoAnalysis ≡ []
 _ = refl
 
--- So the sum over fills is the bin, in every universe, for every bin and stream.
+-- So the sum over fills is the bin, at every point, for every bin and stream.
 _ : ∀ u b es → binState "signal/pt" b (runEvents u (elaborate demoAnalysis) es)
              ≡ histState "signal/pt" b (runStream u (elaborate demoAnalysis) es)
 _ = binState-checked demoAnalysis "signal/pt" refl
 
-_ : binState "signal/pt" 4 (runEvents (just 1) (elaborate demoAnalysis) demoEvents)
-    ≡ histState "signal/pt" 4 (runStream (just 1) (elaborate demoAnalysis) demoEvents)
+_ : binState "signal/pt" 4 (runEvents (jes at up) (elaborate demoAnalysis) demoEvents)
+    ≡ histState "signal/pt" 4 (runStream (jes at up) (elaborate demoAnalysis) demoEvents)
 _ = refl
 
 ------------------------------------------------------------------------

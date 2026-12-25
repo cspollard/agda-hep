@@ -12,7 +12,7 @@
 --   * the diagonal of `C` is the `Σy²` of `binState`;
 --   * `C` is symmetric, adds over chunks, ignores event order, is multiplied
 --     by `v²` when every event weight is multiplied by `v`, is equal for
---     equivalent analyses, and is nominal under a variation that reaches
+--     equivalent analyses, and is nominal at a point that reaches
 --     neither histogram;
 --   * a histogram is uncorrelated exactly when no event puts a non-zero total
 --     in two of its bins;
@@ -20,7 +20,7 @@
 --   * then the variance of merged bins is the sum of their `Σy²`, so keeping
 --     `(Σy, Σy², Σwx)` per bin loses nothing under merging.
 --
--- This is statistical covariance between counters of one universe. It says
+-- This is statistical covariance between counters of one point. It says
 -- nothing about how systematic variations move bins together.
 module HEP.Semantics.Counters where
 
@@ -36,7 +36,6 @@ open import Data.List.Relation.Binary.Permutation.Propositional.Properties
   using () renaming (map⁺ to ↭-map⁺)
 open import Data.List.Relation.Unary.Any using (here; there)
 open import Data.List.Relation.Unary.Unique.Propositional using (Unique)
-open import Data.Maybe.Base using (just; nothing)
 open import Data.Nat.Base using (ℕ; suc; _≤_; z≤n; s≤s; _≡ᵇ_)
 import Data.Nat.Properties as ℕP
 open import Data.Product.Base using (_×_; _,_)
@@ -55,7 +54,7 @@ open import Relation.Nullary.Decidable.Core using (yes; no)
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
-open import HEP.DSL.Variations using (Universe)
+open import HEP.DSL.Point using (Point; nominal)
 open import HEP.DSL.Dependence using (reaches; sameHist)
 open import HEP.Category.Fold using (sumw; sumw2)
 open import HEP.Backend.Eval
@@ -193,10 +192,10 @@ yieldOf es (h , b) = sumw (histState h b es)
 -- `cov ess c c′`, over the emissions of each event apart.
 open Cov yieldOf public using (cov; cov-sym; cov-++; cov-↭)
 
-emit : Universe → Analysis Γ → Event Γ → List Emission
+emit : Point → Analysis Γ → Event Γ → List Emission
 emit u a e = run u (row e) (weight e) (elaborate a)
 
-sample : Universe → Analysis Γ → List (Event Γ) → List (List Emission)
+sample : Point → Analysis Γ → List (Event Γ) → List (List Emission)
 sample u a = runEvents u (elaborate a)
 
 -- `yieldOf` is the `yield` of `HEP.Semantics.Yields`, read off the bag of the
@@ -289,14 +288,14 @@ cov-reweight u a v (e ∷ es) c c′ =
     same (h , b) = yield-of-bins h b u u a a′ (≋-bin eq u h b)
 
 cov-unreached
-  : ∀ (a : Analysis Γ) v h b h′ b′
-  → reaches a v h ≡ false → reaches a v h′ ≡ false → ∀ es
-  → cov (sample (just v) a es) (h , b) (h′ , b′)
-    ≡ cov (sample nothing a es) (h , b) (h′ , b′)
-cov-unreached a v h b h′ b′ q q′ es =
-  cov-cong (emit (just v) a) (emit nothing a) (h , b) (h′ , b′)
-    (yield-of-bins h b (just v) nothing a a (bin-unreached a v h q b))
-    (yield-of-bins h′ b′ (just v) nothing a a (bin-unreached a v h′ q′ b′))
+  : ∀ (a : Analysis Γ) π h b h′ b′
+  → reaches a π h ≡ false → reaches a π h′ ≡ false → ∀ es
+  → cov (sample π a es) (h , b) (h′ , b′)
+    ≡ cov (sample nominal a es) (h , b) (h′ , b′)
+cov-unreached a π h b h′ b′ q q′ es =
+  cov-cong (emit π a) (emit nominal a) (h , b) (h′ , b′)
+    (yield-of-bins h b π nominal a a (bin-unreached a π h q b))
+    (yield-of-bins h′ b′ π nominal a a (bin-unreached a π h′ q′ b′))
     es
 
 ------------------------------------------------------------------------
@@ -305,18 +304,18 @@ cov-unreached a v h b h′ b′ q q′ es =
 
 -- `C_bb′ = 0` for any two bins, whatever the sample. It is a property of the
 -- analysis: in one sample, weights of both signs can cancel by accident.
-Uncorrelated : Universe → Analysis Γ → String → Set
+Uncorrelated : Point → Analysis Γ → String → Set
 Uncorrelated {Γ} u a h =
   ∀ (es : List (Event Γ)) b b′ → b ≢ b′
   → cov (sample u a es) (h , b) (h , b′) ≡ 0ℚ
 
 -- No event puts a non-zero total in both counters.
-Exclusive : Universe → Analysis Γ → Counter → Counter → Set
+Exclusive : Point → Analysis Γ → Counter → Counter → Set
 Exclusive {Γ} u a c c′ =
   ∀ (e : Event Γ) → yieldOf (emit u a e) c ≡ 0ℚ ⊎ yieldOf (emit u a e) c′ ≡ 0ℚ
 
 -- Nor in two bins of `h`.
-OneBin : Universe → Analysis Γ → String → Set
+OneBin : Point → Analysis Γ → String → Set
 OneBin u a h = ∀ b b′ → b ≢ b′ → Exclusive u a (h , b) (h , b′)
 
 private
@@ -434,7 +433,7 @@ checked-oneBin a h once u b b′ b≢b′ e =
       trans (yieldOf-yield a u h d e)
             (trans (Bin.yield-fills (inHist h d) a u e) z)
 
--- If the check passes for `h`, `h` is uncorrelated in every universe.
+-- If the check passes for `h`, `h` is uncorrelated at every point.
 checked-uncorrelated
   : ∀ (a : Analysis Γ) h → fillsOnceAt h a ≡ true → ∀ u → Uncorrelated u a h
 checked-uncorrelated a h once u es b b′ b≢b′ =

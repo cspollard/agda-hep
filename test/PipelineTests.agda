@@ -7,7 +7,6 @@ module PipelineTests where
 
 open import Data.Bool.Base using (true; false)
 open import Data.List.Base using (List; []; _∷_; length)
-open import Data.Maybe.Base using (nothing)
 open import Data.Nat.Base using (ℕ)
 open import Data.Rational.Base using (ℚ)
 open import Relation.Binary.PropositionalEquality using (_≡_; refl)
@@ -43,7 +42,7 @@ private
     scoped do
       requireAs "barrel" (# "is_barrel")
       fillHist "barrel_pt" ptAxis (# "pt")
-    applySFStep 0 (litN 2)
+    applySFStep "id" (litN 2)
     fillHist "pt" ptAxis (# "pt")
 
   byHand : Analysis Toy
@@ -51,7 +50,7 @@ private
     channel "sr"
       (when (# "pass_trig")
         (whenAs "barrel" (# "is_barrel") (hist1D "barrel_pt" ptAxis (# "pt") ∥ empty)
-         ∥ withSF 0 (litN 2) (hist1D "pt" ptAxis (# "pt") ∥ empty)))
+         ∥ withSF "id" (litN 2) (hist1D "pt" ptAxis (# "pt") ∥ empty)))
 
 _ : all ≡ byHand
 _ = refl
@@ -64,15 +63,15 @@ private
   preselection : Pipeline Toy Toy
   preselection = do
     require (# "pass_trig")
-    applySFStep 1 (litN 2)
+    applySFStep "trig" (litN 2)
 
-_ : runPipeline preselection ptH ≡ when (# "pass_trig") (withSF 1 (litN 2) ptH)
+_ : runPipeline preselection ptH ≡ when (# "pass_trig") (withSF "trig" (litN 2) ptH)
 _ = refl
 
-_ : runPipeline preselection nJetsH ≡ when (# "pass_trig") (withSF 1 (litN 2) nJetsH)
+_ : runPipeline preselection nJetsH ≡ when (# "pass_trig") (withSF "trig" (litN 2) nJetsH)
 _ = refl
 
-_ : stepOf preselection ≡ whereˢ (# "pass_trig") ⨾ weighˢ 1 (litN 2)
+_ : stepOf preselection ≡ whereˢ (# "pass_trig") ⨾ weighˢ "trig" (litN 2)
 _ = refl
 
 -- No generator of it repeats a row, which is found by itself.
@@ -97,7 +96,7 @@ private
   body = hist1D "pt2" ptAxis (# "pt2")
 
 _ : evalStream (runPipeline doubled body) some
-    ≡ mkFill "pt2" nothing ptAxis (q 120) (q 1) ∷ []
+    ≡ mkFill "pt2" nominal ptAxis (q 120) (q 1) ∷ []
 _ = refl
 
 -- Two rows, the second on the new column.
@@ -117,8 +116,8 @@ private
   inside = when (# "pass_trig") ptH
 
   stepped branched : Analysis Toy
-  stepped  = runPipeline (applyCondSF (# "is_barrel") 0 (litN 2) (litN 3)) inside
-  branched = condSF (# "is_barrel") 0 (litN 2) (litN 3) inside
+  stepped  = runPipeline (applyCondSF (# "is_barrel") "id" (litN 2) (litN 3)) inside
+  branched = condSF (# "is_barrel") "id" (litN 2) (litN 3) inside
 
 _ : evalStream stepped some ≡ evalStream branched some
 _ = refl

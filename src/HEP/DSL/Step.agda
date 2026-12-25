@@ -59,7 +59,7 @@ _⨾_ = _◅◅_
 whereˢ : Expr Γ bool → Step Γ Γ
 whereˢ c = keepᵍ c ◅ ε
 
-weighˢ : ℕ → Expr Γ num → Step Γ Γ
+weighˢ : String → Expr Γ num → Step Γ Γ
 weighˢ s w = weighᵍ s w ◅ ε
 
 arrˢ : Γ ⇒ Δ → Step Γ Δ

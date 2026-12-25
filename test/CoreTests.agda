@@ -7,13 +7,12 @@ module CoreTests where
 open import Data.Bool.Base using (true; false)
 open import Data.List.Base using (List; []; _∷_; map)
 open import Data.Product.Base using (proj₁)
-open import Data.Maybe.Base using (nothing)
 open import Data.Nat.Base using (ℕ)
 open import Data.Rational.Base using (ℚ; 0ℚ)
 open import Relation.Binary.PropositionalEquality using (_≡_; refl)
 
 open import HEP.DSL.Types
-open import HEP.DSL.Analysis using (channel)
+open import HEP.DSL.Analysis using (channel; nominal)
 open import HEP.Backend.Plan using (planOf; planHists)
 open import HEP.Examples.Toy
 open import HEP.Category.Fold using (mkMoments)
@@ -30,7 +29,7 @@ private
   events = toyEvent 1 40 3 true true ∷ toyEvent 2 50 2 true false ∷ []
 
   out : List Emission
-  out = runStream nothing (elaborate demoAnalysis) events
+  out = runStream nominal (elaborate demoAnalysis) events
 
 -- Both `condSF` arms fill `signal/pt`; bin 4 holds the barrel event, with
 -- weight 1·2, and bin 5 the endcap one, with weight 2·3.

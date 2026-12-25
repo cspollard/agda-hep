@@ -3,7 +3,7 @@
 -- When two analyses have the same cutflow. `_≋_` (`HEP.Semantics`) is about
 -- fills and does not see cutflows.
 --
--- `a ≋ᶠ b`: in every context, so in every universe, `HEP.Backend.Cutflow` gives
+-- `a ≋ᶠ b`: in every context, so at every point, `HEP.Backend.Cutflow` gives
 -- the same entries in the same order. A row is identified by its position, so
 -- `∥` is commutative only up to the order of the rows (`∥-comm-rows`).
 module HEP.Semantics.Cutflow where

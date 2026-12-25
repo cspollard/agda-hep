@@ -16,7 +16,6 @@ module Introduction where
 open import Data.Bool.Base using (true; false)
 open import Data.List.Base using (List; []; _∷_; [_]; map; length)
 open import Data.List.Relation.Binary.Permutation.Propositional using (_↭_)
-open import Data.Maybe.Base using (nothing; just)
 open import Data.Product.Base using (_,_)
 open import Data.Rational.Base using (ℚ; 1ℚ)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _◅_)
@@ -34,7 +33,7 @@ open import HEP.DSL.Generators
 open import HEP.DSL.Notation using (_≥_; _*_)
 open import HEP.DSL.Step using (Step; via; _⨾_; whereˢ; arrˢ)
 open import HEP.Semantics.Expr using (⟦_⟧⇒)
-open import HEP.Examples.Jets using (Jets; JetFields; jet; jetEvent; htAxis; metAxis)
+open import HEP.Examples.Jets using (Jets; JetFields; jes; jet; jetEvent; htAxis; metAxis)
 open import HEP.Semantics using (_≋_)
 open import HEP.Semantics.Generators
 open import HEP.Semantics.Meaning
@@ -79,10 +78,10 @@ eachJet : Step Jets (inner JetFields Jets)
 eachJet = withinᵍ "sr" ◅ keepᵍ (# "pass_trig") ◅ eachᵍ (#* "jets") done ◅ ε
 ```
 
-All have the same form: they take a row to a *list of rows, each with a channel path and a weight*. `𝕄` gives this function for any chain. The last argument is a systematic variation, and `nothing` is the nominal one. On our event it gives two rows, one for each jet:
+All have the same form: they take a row to a *list of rows, each with a channel path and a weight*. `𝕄` gives this function for any chain. The last argument is a point of parameter space, which says which systematics are shifted, and `nominal` is the empty one. On our event it gives two rows, one for each jet:
 
 ```agda
-_ : map (λ { (label , o ∷ _) → label , o }) (Functor.₁ (𝕄 nothing) eachJet (row event))
+_ : map (λ { (label , o ∷ _) → label , o }) (Functor.₁ (𝕄 nominal) eachJet (row event))
     ≡ (([ "sr" ] , 1ℚ) , q 60)
     ∷ (([ "sr" ] , 1ℚ) , q 70)
     ∷ []
@@ -126,7 +125,7 @@ A leaf makes one **record**: the channel path, the name, the value, and the weig
 opaque
   unfolding meaning
 
-  _ : meaningEvent nothing jetPt event
+  _ : meaningEvent nominal jetPt event
       ≡ ticked [ "sr" ] "trigger" true (q 2)
       ∷ filled [ "sr" ] "pt" htAxis (q 60) (q 2)
       ∷ filled [ "sr" ] "pt" htAxis (q 70) (q 2)
@@ -161,11 +160,11 @@ moving : ∀ {Γ Δ} u (k : Step Γ Δ) (a : Analysis Δ) → ∀ w r
 moving = transport
 ```
 
-There is one proof, for all steps at once. For a calibration it says that an analysis of calibrated events *is* an analysis of raw events. Here is one that doubles `met` in variation 1 and leaves the other columns alone:
+There is one proof, for all steps at once. For a calibration it says that an analysis of calibrated events *is* an analysis of raw events. Here is one that doubles `met` when `jes` is shifted and leaves the other columns alone:
 
 ```agda
 calibrate : Jets ⇒ Jets
-calibrate = varied 1 (# "met") (# "met" * litN 2) ∷ᵉ #* "jets" ∷ᶜ # "pass_trig" ∷ᵉ []
+calibrate = varied jes up (# "met") (# "met" * litN 2) ∷ᵉ #* "jets" ∷ᶜ # "pass_trig" ∷ᵉ []
 
 metHist : Analysis Jets
 metHist = hist1D "met" metAxis (# "met")
@@ -173,11 +172,11 @@ metHist = hist1D "met" metAxis (# "met")
 opaque
   unfolding meaning
 
-  _ : meaning nothing (along calibrate metHist) ([] , q 2) (row event)
+  _ : meaning nominal (along calibrate metHist) ([] , q 2) (row event)
       ≡ [ filled [] "met" metAxis (q 40) (q 2) ]
   _ = refl
 
-  _ : meaning (just 1) (along calibrate metHist) ([] , q 2) (row event)
+  _ : meaning (jes at up) (along calibrate metHist) ([] , q 2) (row event)
       ≡ [ filled [] "met" metAxis (q 80) (q 2) ]
   _ = refl
 ```
@@ -196,14 +195,14 @@ Every output is a summary of the bag of records that respects adding bags: a **h
 opaque
   unfolding meaning
 
-  _ : count ("sr" , "trigger") (meaningEvent nothing jetPt event) ≡ mkCounts 1 0 (q 2) (q 0)
+  _ : count ("sr" , "trigger") (meaningEvent nominal jetPt event) ≡ mkCounts 1 0 (q 2) (q 0)
   _ = refl
 ```
 
 **A histogram bin** needs one more idea. The two jets of our event are not independent, so for the uncertainty they must not count as two independent entries. So a bin first adds up what *one event* puts in it, `y`, and then keeps `y` and `y²`. Both jets are in bin 2 (50 to 75), so `y = 4` and `y² = 16`. Squaring each fill would give 8, which is too small:
 
 ```agda
-_ : binState "sr/pt" 2 (runEvents nothing (elaborate jetPt) (event ∷ []))
+_ : binState "sr/pt" 2 (runEvents nominal (elaborate jetPt) (event ∷ []))
     ≡ mkMoments (q 4) (q 16) (q 260)
 _ = refl
 ```
@@ -235,9 +234,9 @@ Section 5 calibrated one histogram. Here is the same statement for any analysis 
 
 ```agda
 calibrated : ∀ (a : Analysis Jets) w r
-           → meaning (just 1) (along calibrate a) w r
-             ≡ meaning (just 1) a w (⟦ calibrate ⟧⇒ (just 1) r)
-calibrated a w r = meaning-arr (just 1) calibrate a w r
+           → meaning (jes at up) (along calibrate a) w r
+             ≡ meaning (jes at up) a w (⟦ calibrate ⟧⇒ (jes at up) r)
+calibrated a w r = meaning-arr (jes at up) calibrate a w r
 ```
 
 On the left the calibration is part of the analysis, and runs on raw events. On the right the events were calibrated first, as in an ntuple made by somebody else. The two never disagree, so you may choose whichever is faster.
@@ -256,16 +255,16 @@ oneLoop a b = via-fuse eachJet
 
 ### When the answer is no
 
-The same mathematics says when a rearrangement is *wrong*. In variation 1, `calibrate` doubles `met` from 40 to 80. Whether our event passes `met ≥ 60` depends on whether the cut comes before or after:
+The same mathematics says when a rearrangement is *wrong*. When `jes` is shifted, `calibrate` doubles `met` from 40 to 80. Whether our event passes `met ≥ 60` depends on whether the cut comes before or after:
 
 ```agda
 met≥60 : Expr Jets bool
 met≥60 = # "met" ≥ litN 60
 
-_ : length (Functor.₁ (𝕄 (just 1)) (arrˢ calibrate ⨾ whereˢ met≥60) (row event)) ≡ 1
+_ : length (Functor.₁ (𝕄 (jes at up)) (arrˢ calibrate ⨾ whereˢ met≥60) (row event)) ≡ 1
 _ = refl
 
-_ : length (Functor.₁ (𝕄 (just 1)) (whereˢ met≥60 ⨾ arrˢ calibrate) (row event)) ≡ 0
+_ : length (Functor.₁ (𝕄 (jes at up)) (whereˢ met≥60 ⨾ arrˢ calibrate) (row event)) ≡ 0
 _ = refl
 ```
 
@@ -273,7 +272,7 @@ The law `arr-where` says exactly what is needed to swap them: a cut on the raw e
 
 ```agda
 raw≥60 : Expr Jets bool
-raw≥60 = varied 1 (# "met") (# "met" * litN 2) ≥ litN 60
+raw≥60 = varied jes up (# "met") (# "met" * litN 2) ≥ litN 60
 
 swap : (a : Analysis Jets)
      → via (arrˢ calibrate ⨾ whereˢ met≥60) a ≋ via (whereˢ raw≥60 ⨾ arrˢ calibrate) a

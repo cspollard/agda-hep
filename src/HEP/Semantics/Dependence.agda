@@ -2,7 +2,7 @@
 
 -- Soundness of `HEP.DSL.Dependence`, for the evaluators.
 --
--- What a variation can change is proved of `meaning`
+-- What a point can change is proved of `meaning`
 -- (`HEP.Semantics.Meaning.Nominal`), and the fills of `HEP.Backend.Eval` are
 -- the fills among those records, so `eval-unmentioned` and
 -- `unreached-is-nominal` follow. The statement for a cutflow holds with no
@@ -23,7 +23,6 @@ open import Data.List.Properties
 open import Data.List.Relation.Unary.All as All using (All; []; _∷_)
 open import Data.List.Relation.Unary.All.Properties using (map⁺)
 open import Data.Maybe.Base using (just; nothing)
-open import Data.Nat.Base using (ℕ)
 open import Data.Product.Base using (_×_; _,_; proj₁)
 open import Data.Rational.Base using (ℚ; _*_)
 open import Data.String.Base using (String)
@@ -36,7 +35,7 @@ open import HEP.DSL.Analysis
 open import HEP.DSL.Algebra using (foldAnalysis)
 open import HEP.DSL.Dependence
 open import HEP.DSL.Generators
-open import HEP.DSL.Variations using (Universe)
+open import HEP.DSL.Point using (Point; nominal)
 open import HEP.Backend.Eval
 open import HEP.Backend.Cutflow
 open import HEP.Semantics using (⟦_⟧)
@@ -61,27 +60,27 @@ private
 -- Fills
 ------------------------------------------------------------------------
 
-retag : Universe → FillRecord → FillRecord
+retag : Point → FillRecord → FillRecord
 retag u f = record f { varId = u }
 
 private
-  retag-fills : ∀ u m → concatMap (Out.fills u) m ≡ map (retag u) (concatMap (Out.fills nothing) m)
+  retag-fills : ∀ u m → concatMap (Out.fills u) m ≡ map (retag u) (concatMap (Out.fills nominal) m)
   retag-fills u m =
-    trans (concatMap-cong one m) (sym (map-concatMap (retag u) (Out.fills nothing) m))
+    trans (concatMap-cong one m) (sym (map-concatMap (retag u) (Out.fills nominal) m))
     where
-      one : ∀ x → Out.fills u x ≡ map (retag u) (Out.fills nothing x)
+      one : ∀ x → Out.fills u x ≡ map (retag u) (Out.fills nominal x)
       one (Record.filled _ _ _ _ _) = refl
       one (Record.ticked _ _ _ _)   = refl
 
 eval-unmentioned
-  : ∀ (a : Analysis Γ) v r p w → mentions v a ≡ false
-  → ⟦ a ⟧ (mkCtx r p w (just v))
-    ≡ map (retag (just v)) (⟦ a ⟧ (mkCtx r p w nothing))
-eval-unmentioned a v r p w q =
-  trans (embeds a (just v) [ p ] w r)
-    (trans (cong (concatMap (Out.fills (just v))) (meaning-unmentioned v a q [ p ] w r))
-      (trans (retag-fills (just v) (meaning nothing a ([ p ] , w) r))
-             (cong (map (retag (just v))) (sym (embeds a nothing [ p ] w r)))))
+  : ∀ (a : Analysis Γ) π r p w → mentions π a ≡ false
+  → ⟦ a ⟧ (mkCtx r p w π)
+    ≡ map (retag π) (⟦ a ⟧ (mkCtx r p w nominal))
+eval-unmentioned a π r p w q =
+  trans (embeds a π [ p ] w r)
+    (trans (cong (concatMap (Out.fills π)) (meaning-unmentioned π a q [ p ] w r))
+      (trans (retag-fills π (meaning nominal a ([ p ] , w) r))
+             (cong (map (retag π)) (sym (embeds a nominal [ p ] w r)))))
 
 -- The fills of one histogram.
 fillsAt : String → List FillRecord → List FillRecord
@@ -168,7 +167,7 @@ unfilled h (act g a) ctx p =
            (concatMap-none rows))
   where rows = gen (ctxVar ctx) g (ctxRow ctx)
 
--- A histogram is filled by its slice alone, in every universe.
+-- A histogram is filled by its slice alone, at every point.
 fills-slice : ∀ h (a : Analysis Γ) ctx
             → fillsAt h (⟦ a ⟧ ctx) ≡ ⟦ slice h (ctxPath ctx) a ⟧ ctx
 fills-slice h empty ctx = refl
@@ -190,23 +189,23 @@ fills-slice h (act g a) ctx with fills h (belowᵍ (ctxPath ctx) g) a in eq
               trans (fills-slice h a (rowCtx ctx y))
                     (cong (λ q → ⟦ slice h q a ⟧ (rowCtx ctx y)) e)))
 
--- The statement histogram backends rely on: a variation that does not reach a
+-- The statement histogram backends rely on: a point that does not reach a
 -- histogram leaves its fills exactly as they are nominally (same order, values
 -- and weights; only the tag differs).
 unreached-is-nominal
-  : ∀ (a : Analysis Γ) v h → reaches a v h ≡ false → ∀ (e : Event Γ) →
-    fillsAt h (⟦ a ⟧ (mkCtx (row e) "" (weight e) (just v)))
-    ≡ map (retag (just v)) (fillsAt h (⟦ a ⟧ (mkCtx (row e) "" (weight e) nothing)))
-unreached-is-nominal a v h p e =
+  : ∀ (a : Analysis Γ) π h → reaches a π h ≡ false → ∀ (e : Event Γ) →
+    fillsAt h (⟦ a ⟧ (mkCtx (row e) "" (weight e) π))
+    ≡ map (retag π) (fillsAt h (⟦ a ⟧ (mkCtx (row e) "" (weight e) nominal)))
+unreached-is-nominal a π h p e =
   trans (fills-slice h a _)
-    (trans (eval-unmentioned (slice h "" a) v (row e) "" (weight e) p)
-           (cong (map (retag (just v))) (sym (fills-slice h a _))))
+    (trans (eval-unmentioned (slice h "" a) π (row e) "" (weight e) p)
+           (cong (map (retag π)) (sym (fills-slice h a _))))
 
 ------------------------------------------------------------------------
 -- Cutflows
 ------------------------------------------------------------------------
 
-retagCut : Universe → CutEntry → CutEntry
+retagCut : Point → CutEntry → CutEntry
 retagCut u c = record c { cutVar = u }
 
 -- Which cut a line of a cutflow is about.
@@ -237,61 +236,61 @@ private
               (cong (λ x → foldl (zipWith mergeCutEntry) x (map (map (retagCut u)) ss))
                     (retag-merge u t s))
 
-  -- A tick looks at no observed value, and its universe is only a tag.
+  -- A tick looks at no observed value, and its point is only a tag.
   tick-unobserved : ∀ u p w m x → tickEntry u p w m x ≡ tickEntry u p w m (unobserved x)
   tick-unobserved u p w m (fillᵖ _ _ _) = refl
   tick-unobserved u p w m (tickᵖ _ _)   = refl
 
-  tick-retag : ∀ u p w m x → tickEntry u p w m x ≡ map (retagCut u) (tickEntry nothing p w m x)
+  tick-retag : ∀ u p w m x → tickEntry u p w m x ≡ map (retagCut u) (tickEntry nominal p w m x)
   tick-retag u p w m     (fillᵖ _ _ _)   = refl
   tick-retag u p w false (tickᵖ _ _)     = refl
   tick-retag u p w true  (tickᵖ _ true)  = refl
   tick-retag u p w true  (tickᵖ _ false) = refl
 
--- A variation that no cut or scale factor depends on leaves the cutflow as it
+-- A point that no cut or scale factor depends on leaves the cutflow as it
 -- is nominally, whatever it does to observables.
 cutflow-unselected
-  : ∀ (a : Analysis Γ) v r p w m → selects v a ≡ false
-  → cutflow a (mkCutCtx r p w (just v) m)
-    ≡ map (retagCut (just v)) (cutflow a (mkCutCtx r p w nothing m))
-cutflow-unselected empty v r p w m _ = refl
-cutflow-unselected (a ∥ b) v r p w m q =
-  trans (cong₂ _++_ (cutflow-unselected a v r p w m (∨-false (selects v a) q))
-                    (cutflow-unselected b v r p w m (∨-falseʳ (selects v a) q)))
-        (sym (map-++ (retagCut (just v)) (cutflow a (mkCutCtx r p w nothing m)) _))
-cutflow-unselected (leaf l) v r p w m q =
-  trans (unseen (payloadˡ (just v) l r))
-    (trans (cong (concatMap (tickEntry (just v) p w m))
-                 (payload-blind v l r q))
-      (trans (sym (unseen (payloadˡ nothing l r)))
-        (trans (concatMap-cong (tick-retag (just v) p w m) (payloadˡ nothing l r))
-               (sym (map-concatMap (retagCut (just v)) _ (payloadˡ nothing l r))))))
+  : ∀ (a : Analysis Γ) π r p w m → selects π a ≡ false
+  → cutflow a (mkCutCtx r p w π m)
+    ≡ map (retagCut π) (cutflow a (mkCutCtx r p w nominal m))
+cutflow-unselected empty π r p w m _ = refl
+cutflow-unselected (a ∥ b) π r p w m q =
+  trans (cong₂ _++_ (cutflow-unselected a π r p w m (∨-false (selects π a) q))
+                    (cutflow-unselected b π r p w m (∨-falseʳ (selects π a) q)))
+        (sym (map-++ (retagCut π) (cutflow a (mkCutCtx r p w nominal m)) _))
+cutflow-unselected (leaf l) π r p w m q =
+  trans (unseen (payloadˡ π l r))
+    (trans (cong (concatMap (tickEntry π p w m))
+                 (payload-blind π l r q))
+      (trans (sym (unseen (payloadˡ nominal l r)))
+        (trans (concatMap-cong (tick-retag π p w m) (payloadˡ nominal l r))
+               (sym (map-concatMap (retagCut π) _ (payloadˡ nominal l r))))))
   where
-    unseen : ∀ ms → concatMap (tickEntry (just v) p w m) ms
-                    ≡ concatMap (tickEntry (just v) p w m) (map unobserved ms)
-    unseen ms = trans (concatMap-cong (tick-unobserved (just v) p w m) ms)
+    unseen : ∀ ms → concatMap (tickEntry π p w m) ms
+                    ≡ concatMap (tickEntry π p w m) (map unobserved ms)
+    unseen ms = trans (concatMap-cong (tick-unobserved π p w m) ms)
                       (sym (concatMap-map _ unobserved ms))
-cutflow-unselected {Γ = Γ} (act g a) v r p w m q =
+cutflow-unselected {Γ = Γ} (act g a) π r p w m q =
   trans (cong₂ addRows (map-∘ ks) tables)
-        (sym (retag-add (just v) (zeroRows nothing ks) (map (body nothing) (gen nothing g r))))
+        (sym (retag-add π (zeroRows nominal ks) (map (body nominal) (gen nominal g r))))
   where
     ks = cutSites (belowᵍ p g) a
 
-    body : Universe → _ → List CutEntry
+    body : Point → _ → List CutEntry
     body u y = cutflow a (rowCtxᶜ (mkCutCtx r p w u m) y)
 
-    rows : gen (just v) g r ≡ gen nothing g r
-    rows = gen-unused v g r (∨-false (usesᵍ v g) q)
+    rows : gen π g r ≡ gen nominal g r
+    rows = gen-unused π g r (∨-false (usesᵍ π g) q)
 
-    each-row : ∀ y → body (just v) y ≡ map (retagCut (just v)) (body nothing y)
+    each-row : ∀ y → body π y ≡ map (retagCut π) (body nominal y)
     each-row ((s , x) , r′) =
-      cutflow-unselected a v r′ (foldl joinPath p s) (w * x) m (∨-falseʳ (usesᵍ v g) q)
+      cutflow-unselected a π r′ (foldl joinPath p s) (w * x) m (∨-falseʳ (usesᵍ π g) q)
 
-    tables : map (body (just v)) (gen (just v) g r)
-             ≡ map (map (retagCut (just v))) (map (body nothing) (gen nothing g r))
+    tables : map (body π) (gen π g r)
+             ≡ map (map (retagCut π)) (map (body nominal) (gen nominal g r))
     tables =
-      trans (cong (map (body (just v))) rows)
-        (trans (map-cong each-row (gen nothing g r)) (map-∘ (gen nothing g r)))
+      trans (cong (map (body π)) rows)
+        (trans (map-cong each-row (gen nominal g r)) (map-∘ (gen nominal g r)))
 
 private
   keys-merge : ∀ t s → map cutKey t ≡ map cutKey s

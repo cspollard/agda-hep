@@ -6,7 +6,7 @@ module Tests where
 open import Data.Bool.Base using (Bool; true; false)
 open import Data.Fin.Base using (Fin; zero; suc)
 open import Data.List.Base using (List; []; _∷_; length)
-open import Data.Maybe.Base using (Maybe; just; nothing)
+open import Data.Maybe.Base using (Maybe)
 open import Data.Nat.Base using (ℕ; _+_; _*_)
 open import Data.Product using (_×_; _,_)
 open import Data.Sum.Base using (inj₁; inj₂)
@@ -29,7 +29,7 @@ mu = variation 2 (3 ∷ 4 ∷ [])
 el+mu : Variation 2 ℕ
 el+mu = zipWith _+_ el mu
 
-_ : nominal el+mu ≡ 3
+_ : nominalᵛ el+mu ≡ 3
 _ = refl
 
 _ : shifted el+mu zero ≡ 4
@@ -42,7 +42,7 @@ _ = refl
 vVec : Variation 1 (Vec ℕ 2)
 vVec = variation (10 ∷ 20 ∷ []) ((11 ∷ 22 ∷ []) ∷ [])
 
-_ : nominal (lookup (transposeVec vVec) (suc zero)) ≡ 20
+_ : nominalᵛ (lookup (transposeVec vVec) (suc zero)) ≡ 20
 _ = refl
 
 _ : shifted (lookup (transposeVec vVec) (suc zero)) zero ≡ 22
@@ -117,10 +117,10 @@ q = fromℕℚ
 _ : hasDuplicateSF (analyze demoAnalysis) ≡ false
 _ = refl
 
-_ : sfSlots (analyze demoAnalysis) ≡ 0 ∷ []
+_ : sfSlots (analyze demoAnalysis) ≡ "id" ∷ []
 _ = refl
 
-_ : varIds (analyze demoAnalysis) ≡ 1 ∷ []
+_ : varIds (analyze demoAnalysis) ≡ (jes , up) ∷ []
 _ = refl
 
 -- Two distinct histograms (`signal/pt`, `signal/njets`), deduplicated across both branches of `condSF`.
@@ -131,23 +131,23 @@ _ = refl
 -- sees the SF once.
 fanOutSF : Analysis Toy
 fanOutSF =
-  withSF 0 (litN 2) (hist1D "a" ptAxis (# "pt"))
-  ∥ withSF 0 (litN 3) (hist1D "b" ptAxis (# "pt"))
+  withSF "id" (litN 2) (hist1D "a" ptAxis (# "pt"))
+  ∥ withSF "id" (litN 3) (hist1D "b" ptAxis (# "pt"))
 
 _ : hasDuplicateSF (analyze fanOutSF) ≡ false
 _ = refl
 
 -- Nesting the same slot IS a double count and is caught statically.
 badAnalysis : Analysis Toy
-badAnalysis = withSF 0 (litN 2) (withSF 0 (litN 3) ptH)
+badAnalysis = withSF "id" (litN 2) (withSF "id" (litN 3) ptH)
 
 _ : hasDuplicateSF (analyze badAnalysis) ≡ true
 _ = refl
 
 -- A channel body containing an SF, duplicated into channels, is not flagged.
 chanSF : Analysis Toy
-chanSF = channel "a" (withSF 0 (litN 2) ptH)
-       ∥ channel "b" (withSF 0 (litN 2) ptH)
+chanSF = channel "a" (withSF "id" (litN 2) ptH)
+       ∥ channel "b" (withSF "id" (litN 2) ptH)
 
 _ : hasDuplicateSF (analyze chanSF) ≡ false
 _ = refl
@@ -165,12 +165,18 @@ _ = refl
 _ : hasHistConflict (analyze demoAnalysis) ≡ false
 _ = refl
 
+-- Three more parameters, of a trigger, a weight and an observable.
+trg wgt val′ : Param
+trg = param "trg"
+wgt = param "wgt"
+val′ = param "val"
+
 -- Variations are collected from cuts, weights and observables, once each.
 variedEverywhere : Analysis Toy
 variedEverywhere =
-  when (varied 2 (# "pass_trig") (litB true))
-    (withSF 0 (varied 3 (litN 1) (litN 2))
-      (hist1D "pt" ptAxis (varied 4 (# "pt") (varied 2 (litN 0) (litN 1)))))
+  when (varied trg up (# "pass_trig") (litB true))
+    (withSF "id" (varied wgt up (litN 1) (litN 2))
+      (hist1D "pt" ptAxis (varied val′ up (# "pt") (varied trg up (litN 0) (litN 1)))))
 
 _ : length (variations variedEverywhere) ≡ 3
 _ = refl
@@ -178,10 +184,31 @@ _ = refl
 _ : nVarSlots (planOf variedEverywhere) ≡ 4
 _ = refl
 
--- One variation at a time: under 4 the observable takes its shifted value, the
--- cut and weight stay nominal, and the inner `varied 2` is not active.
+-- By default one shift at a time: under `trg` alone the event passes the cut, the weight
+-- and the observable stay nominal, and the inner `varied trg` is not reached.
 _ : evalEvent variedEverywhere (toyEvent 1 40 3 false true)
-  ≡ mkFill "pt" (just 2) ptAxis (fromℕℚ 40) (fromℕℚ 1) ∷ []
+  ≡ mkFill "pt" (trg at up) ptAxis (fromℕℚ 40) (fromℕℚ 1) ∷ []
+_ = refl
+
+-- A parameter is its name: two components that both shift "jes" share it, however
+-- each defined it, and another name is another parameter.
+_ : variations (hist1D "a" ptAxis ptScaled
+                ∥ hist1D "b" ptAxis (varied (param "jer") up (# "pt") (litN 0))
+                ∥ hist1D "c" ptAxis (varied (param "jes") up (# "pt") (litN 0)))
+  ≡ (param "jer" , up) ∷ (jes , up) ∷ []
+_ = refl
+
+-- A slot is not a parameter, so one name for both is no clash.
+sameName : Analysis Toy
+sameName = withSF "jes" (litN 2) (withSF "btag" ptScaled ptH)
+
+_ : sfSlots (analyze sameName) ≡ "jes" ∷ "btag" ∷ []
+_ = refl
+
+_ : varIds (analyze sameName) ≡ (jes , up) ∷ []
+_ = refl
+
+_ : hasDuplicateSF (analyze sameName) ≡ false
 _ = refl
 
 -- The tensor plan shared by the backends.
@@ -198,24 +225,24 @@ _ = refl
 separate : Analysis Toy
 separate =
     channel "a" (hist1D "pt" ptAxis ptScaled)
-  ∥ channel "b" (withSF 0 (varied 2 (litN 2) (litN 3)) ptH)
-  ∥ channel "c" (when (varied 3 (# "pass_trig") (# "is_barrel")) nJetsH)
+  ∥ channel "b" (withSF "id" (varied wgt up (litN 2) (litN 3)) ptH)
+  ∥ channel "c" (when (varied trg up (# "pass_trig") (# "is_barrel")) nJetsH)
 
 _ : histVariations separate
-  ≡ ("c/njets" , 3 ∷ []) ∷ ("b/pt" , 2 ∷ []) ∷ ("a/pt" , 1 ∷ []) ∷ []
+  ≡ ("c/njets" , (trg at up) ∷ []) ∷ ("b/pt" , (wgt at up) ∷ []) ∷ ("a/pt" , (jes at up) ∷ []) ∷ []
 _ = refl
 
 _ : length (nominalCopies separate) ≡ 6
 _ = refl
 
--- The cutflow sees cuts and weights, not observables: variation 1 only shifts
+-- The cutflow sees cuts and weights, not observables: `jes` only shifts
 -- an observable.
-_ : cutVariations separate ≡ 2 ∷ 3 ∷ []
+_ : cutVariations separate ≡ (wgt at up) ∷ (trg at up) ∷ []
 _ = refl
 
 -- The shifted side of one variation never runs under another, so a `varied`
 -- nested there reaches nothing.
-_ : reaches {Toy} (hist1D "x" ptAxis (varied 4 (# "pt") (varied 2 (litN 0) (litN 1)))) 2 "x"
+_ : reaches {Toy} (hist1D "x" ptAxis (varied val′ up (# "pt") (varied trg up (litN 0) (litN 1)))) (trg at up) "x"
   ≡ false
 _ = refl
 
@@ -238,25 +265,25 @@ _ = refl
 
 -- Barrel event: weight 1 * SF 2 = 2.
 _ : evalEvent demoAnalysis evtBarrel
-  ≡ mkFill "signal/pt" nothing ptAxis (q 40) (q 2)
-  ∷ mkFill "signal/njets" nothing nJetsAxis (q 3) (q 2)
-  ∷ mkFill "signal/pt" (just 1) ptAxis (q 50) (q 2)
-  ∷ mkFill "signal/njets" (just 1) nJetsAxis (q 3) (q 2)
+  ≡ mkFill "signal/pt" nominal ptAxis (q 40) (q 2)
+  ∷ mkFill "signal/njets" nominal nJetsAxis (q 3) (q 2)
+  ∷ mkFill "signal/pt" (jes at up) ptAxis (q 50) (q 2)
+  ∷ mkFill "signal/njets" (jes at up) nJetsAxis (q 3) (q 2)
   ∷ []
 _ = refl
 
 -- Endcap event: weight 2 * SF 3 = 6.
 _ : evalEvent demoAnalysis evtEndcap
-  ≡ mkFill "signal/pt" nothing ptAxis (q 50) (q 6)
-  ∷ mkFill "signal/njets" nothing nJetsAxis (q 2) (q 6)
-  ∷ mkFill "signal/pt" (just 1) ptAxis (toℚ (dec 625 1)) (q 6)
-  ∷ mkFill "signal/njets" (just 1) nJetsAxis (q 2) (q 6)
+  ≡ mkFill "signal/pt" nominal ptAxis (q 50) (q 6)
+  ∷ mkFill "signal/njets" nominal nJetsAxis (q 2) (q 6)
+  ∷ mkFill "signal/pt" (jes at up) ptAxis (toℚ (dec 625 1)) (q 6)
+  ∷ mkFill "signal/njets" (jes at up) nJetsAxis (q 2) (q 6)
   ∷ []
 _ = refl
 
 -- Fractional scale factors are exact: 2 * 0.95 = 1.9.
-_ : evalEvent (withSF 0 (lit (dec 95 2)) ptH) evtEndcap
-  ≡ mkFill "pt" nothing ptAxis (q 50) (toℚ (dec 19 1)) ∷ []
+_ : evalEvent (withSF "id" (lit (dec 95 2)) ptH) evtEndcap
+  ≡ mkFill "pt" nominal ptAxis (q 50) (toℚ (dec 19 1)) ∷ []
 _ = refl
 
 -- Reference binning: interior, on an edge, under- and overflow.
@@ -302,7 +329,7 @@ muAnalysis =
   when (orB (# "tight") (ge (# "pt") (litN 10)))
     (hist1D "x" (axis 10 0 100) (ite (# "tight") (# "eta") (add (# "pt") (litN 5))))
 
-_ : evalEvent muAnalysis muEvent ≡ mkFill "x" nothing (axis 10 0 100) (q 25) (q 1) ∷ []
+_ : evalEvent muAnalysis muEvent ≡ mkFill "x" nominal (axis 10 0 100) (q 25) (q 1) ∷ []
 _ = refl
 
 -- Ergonomic `do`-notation pipeline:
@@ -311,20 +338,20 @@ doPipeline = runPipeline
   (do
     inChannel "sr"
     require (trigAndPt 25)
-    applySFStep 0 (litN 2))
+    applySFStep "id" (litN 2))
   basicKinH
 
 _ : hasDuplicateSF (analyze doPipeline) ≡ false
 _ = refl
 
 _ : evalEvent doPipeline evtBarrel
-  ≡ mkFill "sr/pt" nothing ptAxis (q 40) (q 2)
-  ∷ mkFill "sr/njets" nothing nJetsAxis (q 3) (q 2)
+  ≡ mkFill "sr/pt" nominal ptAxis (q 40) (q 2)
+  ∷ mkFill "sr/njets" nominal nJetsAxis (q 3) (q 2)
   ∷ []
 _ = refl
 
 _ : showAnalysis doPipeline
-  ≡ "channel sr\n  count (pass_trig && (pt >= 25.0))\n  where (pass_trig && (pt >= 25.0))\n    sf 0 2.0\n      hist pt [30, 0.0, 300.0] pt\n      hist njets [10, 0.0, 10.0] njets\n"
+  ≡ "channel sr\n  count (pass_trig && (pt >= 25.0))\n  where (pass_trig && (pt >= 25.0))\n    sf id 2.0\n      hist pt [30, 0.0, 300.0] pt\n      hist njets [10, 0.0, 10.0] njets\n"
 _ = refl
 
 ------------------------------------------------------------------------
@@ -333,37 +360,37 @@ _ = refl
 
 -- When trigger fails, the cutflow STILL preserves the SF weight!
 sfThenCut : Analysis Toy
-sfThenCut = withSF 0 (litN 3) (channelWithCut "sr" (# "pass_trig") ptH)
+sfThenCut = withSF "id" (litN 3) (channelWithCut "sr" (# "pass_trig") ptH)
 
 _ : evalCutflow sfThenCut evtFailTrig
-  ≡ mkCutEntry nothing "sr" "pass_trig" 0 1 (q 0) (q 3) ∷ []
+  ≡ mkCutEntry nominal "sr" "pass_trig" 0 1 (q 0) (q 3) ∷ []
 _ = refl
 
 _ : evalCutflow sfThenCut evtBarrel
-  ≡ mkCutEntry nothing "sr" "pass_trig" 1 0 (q 3) (q 0) ∷ []
+  ≡ mkCutEntry nominal "sr" "pass_trig" 1 0 (q 3) (q 0) ∷ []
 _ = refl
 
 -- `branch` records its condition too, so the failing arm's weight is kept.
 branchCut : Analysis Toy
-branchCut = withSF 0 (litN 3) (channel "b" (branch (# "is_barrel") ptH ptH))
+branchCut = withSF "id" (litN 3) (channel "b" (branch (# "is_barrel") ptH ptH))
 
 _ : evalCutflow branchCut evtBarrel
-  ≡ mkCutEntry nothing "b" "is_barrel" 1 0 (q 3) (q 0) ∷ []
+  ≡ mkCutEntry nominal "b" "is_barrel" 1 0 (q 3) (q 0) ∷ []
 _ = refl
 
--- Cutflows per variation. Variation 1 raises the SF and lowers the threshold.
+-- Cutflows per variation. `jes` raises the SF and lowers the threshold.
 -- Cuts that are never reached still have a (zero) line, so events line up.
 variedCuts : Analysis Toy
 variedCuts =
-  withSF 0 (varied 1 (litN 1) (litN 2))
-    (when (ge (# "pt") (varied 1 (litN 50) (litN 30)))
+  withSF "id" (varied jes up (litN 1) (litN 2))
+    (when (ge (# "pt") (varied jes up (litN 50) (litN 30)))
       (when (# "is_barrel") ptH))
 
 _ : cutflowStream variedCuts (evtBarrel ∷ evtEndcap ∷ [])
-  ≡ mkCutEntry nothing  "" "(pt >= vary[1](50.0 -> 30.0))" 1 1 (q 2) (q 1)
-  ∷ mkCutEntry nothing  "" "is_barrel" 0 1 (q 0) (q 2)
-  ∷ mkCutEntry (just 1) "" "(pt >= vary[1](50.0 -> 30.0))" 2 0 (q 6) (q 0)
-  ∷ mkCutEntry (just 1) "" "is_barrel" 1 1 (q 2) (q 4)
+  ≡ mkCutEntry nominal  "" "(pt >= vary[jes = 1](50.0 -> 30.0))" 1 1 (q 2) (q 1)
+  ∷ mkCutEntry nominal  "" "is_barrel" 0 1 (q 0) (q 2)
+  ∷ mkCutEntry (jes at up) "" "(pt >= vary[jes = 1](50.0 -> 30.0))" 2 0 (q 6) (q 0)
+  ∷ mkCutEntry (jes at up) "" "is_barrel" 1 1 (q 2) (q 4)
   ∷ []
 _ = refl
 

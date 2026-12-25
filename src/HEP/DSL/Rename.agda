@@ -32,7 +32,8 @@ open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.DSL.Generators
 open import HEP.DSL.Renaming public
-open import HEP.DSL.Variations using (unionℕ; variations)
+open import HEP.DSL.Point using (unionˢ; atShift)
+open import HEP.DSL.Variations using (variations; defaultPoints)
 open import HEP.DSL.Uses public using (exprVars-rename; exprsVars-rename)
 
 open FreeAnalyses using (leaf; act)
@@ -96,10 +97,14 @@ variations-rename : (ρ : Ren Γ Δ) (a : Analysis Δ)
                   → variations (renameᵃ ρ a) ≡ variations a
 variations-rename ρ empty     = refl
 variations-rename ρ (a ∥ b)   =
-  cong₂ unionℕ (variations-rename ρ a) (variations-rename ρ b)
-variations-rename ρ (leaf l)  = cong (λ vs → unionℕ vs []) (renameˡ-vars ρ l)
+  cong₂ unionˢ (variations-rename ρ a) (variations-rename ρ b)
+variations-rename ρ (leaf l)  = cong (λ vs → unionˢ vs []) (renameˡ-vars ρ l)
 variations-rename ρ (act g a) =
-  cong₂ unionℕ (renameᵍ-vars ρ g) (variations-rename (underᵍ (renameᵍ ρ g)) a)
+  cong₂ unionˢ (renameᵍ-vars ρ g) (variations-rename (underᵍ (renameᵍ ρ g)) a)
+
+defaultPoints-rename : (ρ : Ren Γ Δ) (a : Analysis Δ)
+                     → defaultPoints (renameᵃ ρ a) ≡ defaultPoints a
+defaultPoints-rename ρ a = cong (mapˡ atShift) (variations-rename ρ a)
 
 ------------------------------------------------------------------------
 -- A renaming by name

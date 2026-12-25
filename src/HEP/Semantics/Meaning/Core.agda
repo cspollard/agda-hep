@@ -50,7 +50,7 @@ open import HEP.Semantics.Constructs
 open import HEP.Semantics.Generators using (gen)
 open import HEP.Semantics.Output using (fillᵖ; tickᵖ; payloadˡ; place)
 open import HEP.Semantics.Weighted using (_·_)
-open import HEP.DSL.Variations using (Universe)
+open import HEP.DSL.Point using (Point)
 open import HEP.Backend.Eval
 open import HEP.DSL.Sites using (cutSites; _≟ᵏ_)
 open import HEP.Semantics.Core using (core-fills; only-fills; fillEmission; core-rows; rows; rowAt)

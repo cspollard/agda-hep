@@ -14,7 +14,7 @@ open import HEP.DSL.Analysis
 open import HEP.DSL.Generators
 open import HEP.DSL.Arrow using (_⇒_)
 open import HEP.DSL.Step
-open import HEP.DSL.Variations using (Universe)
+open import HEP.DSL.Point using (Point)
 open import HEP.Backend.Eval using (⟦_⟧⇒)
 open import HEP.Semantics using (⟦_⟧; eval-arr)
 open import HEP.Backend.Eval using (mkCtx)
@@ -56,7 +56,7 @@ _ : (f : Γ ⇒ Δ) (a : Analysis Δ) → along f a ≡ act (arrᵍ f) a
 _ = λ f a → refl
 
 _ : (c : Expr Γ bool) (w : Expr Γ num)
-  → whereˢ c ⨾ weighˢ 0 w ≡ keepᵍ c ◅ weighᵍ 0 w ◅ ε
+  → whereˢ c ⨾ weighˢ "id" w ≡ keepᵍ c ◅ weighᵍ "id" w ◅ ε
 _ = λ c w → refl
 
 _ : (k : Step Γ Δ) (a : Analysis Δ) → via k a ≡ actˢ k a

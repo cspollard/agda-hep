@@ -6,7 +6,7 @@ The reference for analyses: what they are, what they mean, which laws hold, and 
 
 | Kind | What it is | Code |
 |---|---|---|
-| **Pure map** | a function of one row: an expression, a fold over a collection, a selection of objects, an arrow between schemas | `HEP.DSL.{Expr,Fold,Collection,Arrow}` |
+| **Pure map** | a function of one row: an expression, a fold over a collection, a selection of objects, an arrow between schemas | `HEP.DSL.{Expr,Point,Fold,Collection,Arrow}` |
 | **Step** | a row to a list of rows, each with a channel path and a weight: a cut, a weight, a calibration, a loop over objects. A chain of generators | [`HEP.DSL.Generators`](../src/HEP/DSL/Generators.agda), [`HEP.DSL.Step`](../src/HEP/DSL/Step.agda) |
 | **Observation** | what is recorded: a histogram fill or a cutflow row (the leaves), `empty`, `a ∥ b`, or a step in front of an analysis | [`HEP.DSL.Analysis`](../src/HEP/DSL/Analysis.agda) |
 
@@ -16,17 +16,17 @@ A `Pipeline` is a step that also records on the way, such as a counted cut. A `d
 
 ## The meaning
 
-`meaning u a` ([`HEP.Semantics.Meaning`](../src/HEP/Semantics/Meaning.agda)) is the bag of records that `a` makes from one event in the variation `u`. `Analysis` is the free presheaf of commutative monoids on the leaves, so what each leaf means fixes all of it, and `meaning` is natural: running `via k a` on an event is running `a` on the rows that `k` gives (`transport`).
+`meaning u a` ([`HEP.Semantics.Meaning`](../src/HEP/Semantics/Meaning.agda)) is the bag of records that `a` makes from one event at the point `u` of parameter space. `Analysis` is the free presheaf of commutative monoids on the leaves, so what each leaf means fixes all of it, and `meaning` is natural: running `via k a` on an event is running `a` on the rows that `k` gives (`transport`).
 
 **Every output is an image of it** ([`HEP.Semantics.Specification`](../src/HEP/Semantics/Specification.agda)): the fills, the bins, and the cutflow, whose rows are read off the syntax.
 
 **The event is the unit.** A bin first adds up what one event puts in it, `y`, then keeps `(y, y²)`, and only then adds over events. Squaring each fill is wrong when an event fills a bin twice. One input row is one event.
 
-**Variations.** `varied v a b` is `b` in the variation `v`, and `a` otherwise, anywhere in an expression. A run is nominal, and then in each variation that the analysis mentions, alone: no other can differ from nominal (`meaning-unlisted`). Variations and scale-factor slots are numbers today; named parameters are next on the [roadmap](roadmap.md).
+**Parameters and points.** A systematic is a parameter, which is its name: equal names are the same parameter, as in HistFactory. A point gives integer settings to finitely many parameters, and nominal is the empty point. `varied p s a b` is `b` where `p` is at the setting `s ≠ 0`, and `a` otherwise, anywhere in an expression; `varied±` is the up/down pair. The meaning is defined at any point, and depends only on the parameters that the analysis mentions (`meaning-agree`). By default a run is at nominal, and at each shift that is mentioned, alone; kernels run only those. A scale-factor slot has a name of its own, and is not a parameter.
 
 ## Laws
 
-`≋` ([`HEP.Semantics`](../src/HEP/Semantics.agda)) is equal fills up to order, in every context and variation. It is a congruence, and gives equal bins. It says nothing of cutflows, which have their own equality `≋ᶠ`. A *plain* step is made of cuts, weights and arrows.
+`≋` ([`HEP.Semantics`](../src/HEP/Semantics.agda)) is equal fills up to order, in every context and at every point. It is a congruence, and gives equal bins. It says nothing of cutflows, which have their own equality `≋ᶠ`. A *plain* step is made of cuts, weights and arrows.
 
 | Law | Names |
 |---|---|
@@ -46,13 +46,14 @@ They are in `HEP.Semantics.{Laws,Step,Collection,PerEvent}` and `HEP.DSL.Step`.
 - **Weights are never merged by addition.** `Σw²` depends on the entries.
 - **A definition is never substituted into the body of a fold.** It is bound first, so arrows compose as steps (`arr f ⨾ arr g`) and not as one arrow.
 - **`weighAll` over a selection leaves out the objects that failed.** For an inefficiency, take the product over the source: `weighAll s (from "jets") (ite keep sf ineff)`.
+- **A shift can hide another** at a point with both: `varied jes up (varied jer up pt smeared) scaled` ignores `jer` where `jes` is shifted. Nothing refuses this yet.
 - **That a scale factor is applied once** is checked on the syntax (`HEP.Backend.Check`), and is not part of the meaning.
 
 ## Kernels
 
 [`compile`](../src/HEP/MLIR/Compile.agda) returns MLIR, or the reasons it will not. An analysis becomes guarded, weighted emissions into reducers ([`HEP.Core`](../src/HEP/Core/Elaborate.agda)), and these are lowered through `agda-mlir`. The calling convention is in [`hep_rt.h`](../runtime/hep_rt.h).
 
-- A kernel *adds* into its buffers, so runs over parts of a sample merge. Call `@name_finalize` after merging: it copies nominal into the rows that a variation cannot change.
+- A kernel *adds* into its buffers, so runs over parts of a sample merge. Call `@name_finalize` after merging: it copies nominal into the rows that a shift cannot change.
 - Collections are ragged arrays. The kernel does not check their offsets.
 - Where an event may fill a histogram twice, the kernel keeps the event's total in a scratch that is zeroed on every call. Do not call such a kernel on a few events at a time.
 

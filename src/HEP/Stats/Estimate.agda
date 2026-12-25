@@ -23,7 +23,7 @@ open import Relation.Binary.PropositionalEquality using (_≡_; refl; sym; trans
 open import HEP.Category.Fold using (sumw)
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis using (Analysis)
-open import HEP.DSL.Variations using (Universe)
+open import HEP.DSL.Point using (Point)
 open import HEP.Semantics.Output using (Record)
 open import HEP.Semantics.Specification using (meaningEvent; binContent)
 open import HEP.Semantics.Meaning.Integrand

@@ -21,7 +21,6 @@ open import HEP.Category.CMon using (⟦_⟧ʰ)
 open import HEP.Category.Effect using (Effect; Commutative)
 open import HEP.Core.Reducer using (Reducer; module Reduce; momentsR; countsR; endBin)
 open import HEP.DSL.Analysis using (Analysis)
-open import HEP.DSL.Variations using (Universe)
 open import HEP.Semantics.Specification
   using (meaningEvent; binContent; binTotal; rowContent; count; Key)
 import HEP.Semantics.Weighted as Wt

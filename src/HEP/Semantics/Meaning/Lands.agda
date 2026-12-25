@@ -28,7 +28,7 @@ open import HEP.Core.Reducer using (Reducer; momentsR)
 open import HEP.DSL.Analysis using (Analysis)
 open import HEP.DSL.Dependence using (sameHist)
 open import HEP.DSL.Types
-open import HEP.DSL.Variations using (Universe)
+open import HEP.DSL.Point using (Point)
 open import HEP.Semantics.Dependence using (fillsAt)
 open import HEP.Semantics.Meaning using (meaning)
 open import HEP.Semantics.Meaning.Eval using (embeds)
@@ -41,7 +41,7 @@ private variable
   Γ : Schema
 
 -- The fills of the histogram at path `h` by an event of weight 1.
-hits : Universe → Analysis Γ → String → Row Γ → List FillRecord
+hits : Point → Analysis Γ → String → Row Γ → List FillRecord
 hits u a h r = fillsAt h (concatMap (fills u) (meaning u a ([] , 1ℚ) r))
 
 within : ∀ n → ℕ → Maybe (Fin n)
@@ -50,11 +50,11 @@ within n i with i ℕP.<? n
 ... | no  _   = nothing
 
 -- The bin of the first fill, among the first `n` bins.
-landing : Universe → Analysis Γ → String → ∀ n → Row Γ → Maybe (Fin n)
+landing : Point → Analysis Γ → String → ∀ n → Row Γ → Maybe (Fin n)
 landing u a h n r = head (hits u a h r) >>= λ f → within n (binOf (fillAxis f) (value f))
 
 -- Its weight: the product of the scale factors on the way to it.
-fillWeight : Universe → Analysis Γ → String → Row Γ → ℚ
+fillWeight : Point → Analysis Γ → String → Row Γ → ℚ
 fillWeight u a h r = maybe′ fillWgt 1ℚ (head (hits u a h r))
 
 isAt : ∀ {n} → Fin n → Maybe (Fin n) → ℚ
