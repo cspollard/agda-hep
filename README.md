@@ -4,7 +4,7 @@ A prototype language for HEP analyses, in Agda (`--without-K --safe`), with a ma
 
 **The purpose is simulation-based inference:** constructing, from simulated events, how to infer the parameters of a model from observed ones. [`Model.md`](docs/Model.md) says what that means, and what is proved of it. **The means is an algebra of analyses:** steps that are combined, composed and moved by operations with laws. The [introduction](docs/Introduction.lagda.md) ([on the web](https://cspollard.github.io/agda-hep/)) follows one event through it.
 
-**Status.** Built: analyses over typed columns and collections, with systematic variations, scale factors, histograms and cutflows. The evaluators, and the kernels in a model of MLIR, are proved to agree with one meaning; the printed MLIR and the compiled code are tested against it. From simulation to a likelihood there is a theory, proved over an interface to measures that [`qbs`](https://github.com/cspollard/qbs) satisfies, and one worked example. There is no convenient way yet to run a kernel on your own data, and performance is not tuned.
+**Status.** Built: analyses over typed columns and collections (of a maximal size that the user gives), with systematic variations, scale factors, histograms and cutflows. The evaluators, and the kernels in a model of MLIR, are proved to agree with one meaning; the printed MLIR and the compiled code are tested against it. From simulation to a likelihood there is a theory, proved over an interface to measures that [`qbs`](https://github.com/cspollard/qbs) satisfies, and one worked example. There is no convenient way yet to run a kernel on your own data, and performance is not tuned.
 
 ## Documentation
 

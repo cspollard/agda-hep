@@ -12,8 +12,9 @@ The loop over events is built, and so is the theory from simulation to a likelih
 - A histogram bin holds `Σy²` with `y` an event's total (`binState`). Kernels use a per-event scratch for the histograms in `needScratch`.
 - Arrows between schemas are one generator, `arrᵍ`. Only `elaborate` turns one into a binding (`define`) and a renaming.
 - A systematic is a setting of a parameter, which is its name (`HEP.DSL.Param`); a point (`HEP.DSL.Point`) gives settings to finitely many, and `varied p s a b` is `b` where `p` is at `s ≠ 0`. A scale-factor slot is a `String`, and not a parameter. The meaning is defined at any point, but `compile` runs the default ones only, each shift alone. Points as an input are on the roadmap.
+- A collection has a maximum in its schema, `"jets" ∶* JetFields atMost 20`, required. A row holds a list of at most that many (`AtMost`, with an irrelevant proof; `objects` is the list). An input is a `RawEvent`, and `truncate` makes the `Event` that is read; truncation is nowhere else, and a selection comes after it. In a renaming a collection comes from a `Within`: one with the same maximum or a smaller one, which loops use.
 - A selection of a collection is a value (`HEP.DSL.Collection`), with folds and loops as derived forms.
-- `HEP.MLIR.Compile.compile` is the only way to a kernel, and refuses flagged analyses. `HEP.MLIR.Trial` is a new lowering on trial (`docs/roadmap.md`), which nothing else uses.
+- `HEP.MLIR.Compile.compile` is the only way to a kernel, and refuses flagged analyses. `HEP.MLIR.Trial` is a new lowering on trial (`docs/roadmap.md`), of which `compile` uses only the dictionary, for `@name_truncated` (`HEP.MLIR.Truncated`).
 
 A fresh checkout needs `git submodule update --init` (not recursive: the submodules' own submodules, `agda-logic`, `agda-nn` and a second `agda-reals`, are not used by what we import). Agda finds the standard library and `agda-categories` through `~/.agda/libraries`; `agda-hep.agda-lib` includes the submodules.
 
@@ -45,6 +46,7 @@ make trial               # rt-test, then the same for the kernels on trial (HEP.
 - `HEP` (the umbrella) clashes with `IO`: hide `when`, `_>>_` as appropriate.
 - A fold that runs over events should read a generator only through `gen` and a leaf only through `payloadˡ`, so the variation guarantees of `meaning` (`HEP.Semantics.Meaning.Nominal`) carry over to it.
 - Harnesses get MLIR from `compile`. A new way for an analysis to be unrunnable needs a `Problem` in `HEP.Backend.Check` and a case in `test/CheckTests.agda`.
+- `Stores` (`HEP.MLIR.Correct`) is about truncated events; the hypothesis of the theorems of `KernelSpec` is `Holds` (`HEP.MLIR.Input`), about the input.
 - Kernels take two output buffers, histograms and cutflow. The cutflow rows must stay in `cutSites` order.
 - Kernels leave variation slots they do not reach empty; `emitFinalize` fills them. A new backend or harness must call it.
 - MLIR text: a scalar boolean constant is `arith.constant true` with no type.

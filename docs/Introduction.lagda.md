@@ -44,7 +44,7 @@ open FreeAnalyses using (act)
 
 ## 1. Events and schemas
 
-A **schema** lists the columns of an event. `Jets`, from [`HEP.Examples.Jets`](../src/HEP/Examples/Jets.agda), has a number `met`, a collection `jets` whose objects have a `pt` and a `btag`, and a flag `pass_trig`. An **event** is one row of the schema, with a weight.
+A **schema** lists the columns of an event. `Jets`, from [`HEP.Examples.Jets`](../src/HEP/Examples/Jets.agda), has a number `met`, a collection `jets` of at most 20 objects with a `pt` and a `btag`, and a flag `pass_trig`. The schema must say how many; of an event with more, only the first 20 are read. An **event** is one row of the schema, with a weight.
 
 Our event has weight 2, `met` 40, two jets with `pt` 60 and 70, and passes the trigger:
 

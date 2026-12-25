@@ -27,6 +27,8 @@ A flow is built from leaves (a value kept under a name for an output, such as a 
 
 **Writing an output** ([`HEP.DSL.Output`](../src/HEP/DSL/Output.agda), [`HEP.Semantics.Written`](../src/HEP/Semantics/Written.agda)). Some `φ` have a syntax: a homomorphism `Bag(ℚ × Y) → (cells → ℚᵏ)`, followed in each cell by a function that sends 0 to 0, which is checked on the expressions. Both may read inputs that all events share. A histogram bin and a cutflow row are two such, and the specification's are proved to be their runs ([`HEP.Semantics.Meaning.Output`](../src/HEP/Semantics/Meaning/Output.agda)). A leaf, `keepAs name output values`, keeps values under a name. The specification ([`HEP.Semantics.Specification`](../src/HEP/Semantics/Specification.agda)) gives fills, bins, cutflows, whose rows are read off the syntax, and the content of a written output (`observed`). Kernels compute only histograms and cutflows.
 
+**A collection has a maximum**, which its schema gives: `"jets" ∶* JetFields atMost 20` is the lists of at most 20 objects. There is no default. An input may have more; it is truncated once, to the first 20 in its order, before anything else (`truncate`, [`HEP.DSL.Types`](../src/HEP/DSL/Types.agda)), and an analysis means what it does on that event. So a selection selects among those 20. How many events of an input are truncated is a run of its own, for each collection and whatever the analysis ([`HEP.Semantics.Truncation`](../src/HEP/Semantics/Truncation.agda)). Arrows and renamings pass a collection on at the same maximum or a larger one. The number of values that an analysis keeps for an output of one event is then bounded by its syntax ([`HEP.Semantics.Bounded`](../src/HEP/Semantics/Bounded.agda)).
+
 **Parameters and points.** A systematic is a parameter, which is its name: equal names are the same parameter, as in HistFactory. A point gives integer settings to finitely many parameters, and nominal is the empty point. `varied p s a b` is `b` where `p` is at the setting `s ≠ 0`, and `a` otherwise, anywhere in an expression; `varied±` is the up/down pair. The meaning is defined at any point, and depends only on the parameters that the analysis mentions (`meaning-agree`). By default a run is at nominal, and at each shift that is mentioned, alone; kernels run only those. A scale-factor slot has a name of its own, and is not a parameter.
 
 ## Laws
@@ -63,14 +65,15 @@ They are in `HEP.Semantics.{Laws,Step,Collection,PerEvent}` and `HEP.DSL.Step`.
 [`compile`](../src/HEP/MLIR/Compile.agda) returns MLIR, or the reasons it will not. An analysis becomes guarded, weighted emissions into reducers ([`HEP.Core`](../src/HEP/Core/Elaborate.agda)), and these are lowered through `agda-mlir`. The calling convention is in [`hep_rt.h`](../runtime/hep_rt.h).
 
 - A kernel *adds* into its buffers, so runs over parts of a sample merge. Call `@name_finalize` after merging: it copies nominal into the rows that a shift cannot change.
-- Collections are ragged arrays. The kernel does not check their offsets.
+- Collections are ragged arrays, with any number of objects in an event. The kernel's loops stop at the maximum, and `@name_truncated` counts the events that have more. Offsets are not checked.
 - Where an event may fill a histogram twice, the kernel keeps the event's total in a scratch that is zeroed on every call. Do not call such a kernel on a few events at a time.
 
 | Claim, over exact numbers | Status |
 |---|---|
 | The evaluators give the specification | proved: `embeds-stream`, `cutflow-stream` |
 | The core emits for the fills and ticks of `meaning`, and nothing for a written output, which `compile` refuses | proved: `core-meaning`, `checked-lowered`, `checked-records` |
-| The buffers hold the specified bins and cutflow, if `compile` accepts and the inputs hold the events | proved in a model of the MLIR operations: `kernel-bin-spec`, `kernel-cut-spec` |
+| The buffers hold the specified bins and cutflow, for the truncated events, if `compile` accepts and the columns hold the input | proved in a model of the MLIR operations: `kernel-bin-spec`, `kernel-cut-spec` |
+| `@name_truncated` gives the specified counts | proved in such a model: `counts-correct` |
 | The printed text, the toolchain and floating point | **tested only**, by `make rt-test` |
 
 Kernels use `f64`, so a value next to a cut or a bin edge may fall on the other side.
