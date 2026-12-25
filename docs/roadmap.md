@@ -8,10 +8,27 @@ The only plan. What is built is in [`Model.md`](Model.md), §8, and [`Language.m
 
 **One definition of an output.** An analysis turns an event `e` into a finite bag of weighted values, `m(e) ∈ Bag(ℚ × Y)`. An *output* is a commutative monoid `N` and a function `φ : Bag(ℚ × Y) → N`. A *run* is the monoid homomorphism `Bag(Event) → N` with `e ↦ φ(m(e))`. So an output is an integrand, and a run estimates its integral: `E[run] = n · E_P[φ ∘ m]`. The run is a homomorphism over events; `φ` need not be one within an event, as `Σy²` shows. Histograms (`Bins → ℚ³`), losses (`Θ → ℚ`), their gradients (`Θ → ℚᵈ`) and keeping everything (`Bag(Bag(ℚ × Y))`) are instances.
 
-The meaning and the language are built ([`Language.md`](Language.md), “The meaning”). `compile` refuses written outputs. What is left:
+The meaning and the language are built ([`Language.md`](Language.md), “The meaning”). `compile` refuses written outputs.
 
-1. *Core and kernels.* One accumulation for the syntax of written outputs, and its inputs `Θ` as inputs of a kernel.
-2. *A learned density ratio*, from a loss and its gradient. This is item 3 below.
+**A complete dictionary of kernel operations.** The class to compile: per event, any program built from scalar operations and folds over finite lists, nested or not; across events, any output whose `N` is a fixed-size array of numbers with a monoid on each cell, or a bag of rows (`append`). The goal is a theorem: `compile` refuses an analysis of this class only for static faults, such as bad names or empty axes. Today most operations of `ΣHEP` are whole algorithms (`histAccum`, `eventAccum`, `cutAccum`, `foldOver`, `eachObj`), so each new output needs a new operation, printer and proof. Instead, histograms, cutflows, folds and `each` become derived programs over:
+
+| Group | Operations |
+|---|---|
+| Scalars | arithmetic, division, min and max, comparison, logic, select, casts, floor, `sqrt exp log sin cos atan2` |
+| Input | read a column, or an offset, at an index |
+| Control | a loop over a range of indices that carries a state, and a conditional; both nest, and their bodies are terms |
+| Accumulation | read a cell, combine into a cell with its monoid (`+`, `max`), reset |
+| Tensors | `linalg` maps and contractions, with the gradients of `agda-mlir` |
+| Append | add a row to an output that grows |
+
+The stages, each ending with `rt-test` agreeing with the specification:
+
+1. *Batched kernels.* They duplicate most operations. Measure them against the scalar ones, and remove them unless they are clearly faster.
+2. *Loops and cells.* General loops, whose meaning in `HEP.MLIR.Model` is a fold of the meaning of their body, and cell accumulation. One scheme for every written output: a value is added to its cell in a scratch for the event; when the event ends, `end` of each touched cell is added to the output. `end` sends 0 to 0, so the other cells need nothing. Histograms and cutflows are rebuilt on it, and `compile` accepts written outputs, with their inputs `Θ` as inputs of the kernel. The loops of `agda-mlir` have a fixed length, so loops over an event's objects are added here.
+3. *Nested loops and functions.* Two objects in scope, which changes the core too, and the scalar functions for masses and angles. These do not exist over `ℚ`, so the meaning is over an abstract ordered field that has them, as in `agda-mlir`. **Open:** what division by zero and square roots of negative numbers mean. And NaN: `a > b` is `¬ (b ≥ a)`, so today it passes a cut.
+4. *Tensors and `append`.* Networks in an output, for learned ratios (item 3 below). `append` may run twice, to count rows and then to write them; in the layout of the input, one analysis can read what another wrote.
+
+Outside the class: unbounded iteration within an event, such as clustering jets, which is a named external function whose meaning is a hypothesis; what is not a sum over independent events, such as mixing events or removing duplicates; and what is done after a run, such as fits, quantiles and the steps of a training.
 
 ## Next
 
@@ -34,8 +51,7 @@ The meaning and the language are built ([`Language.md`](Language.md), “The mea
 
 - a manifest from `compile` and one runner that reads it, with input from Parquet, Arrow or ROOT through existing Python libraries;
 - under- and overflow, and bins of any width;
-- arithmetic for masses and angles. **Open:** what division by zero and square roots mean over exact numbers. And NaN: `a > b` is `¬ (b ≥ a)`, so today it passes a cut;
-- two objects in scope, which changes the core and the kernels. A leading and a subleading object may be enough at first;
+- masses, angles and pairs of objects (stage 3 above);
 - an export to `pyhf`, which does the binned fit.
 
 ## Later
@@ -49,7 +65,6 @@ The meaning and the language are built ([`Language.md`](Language.md), “The mea
 
 ## Weak points and cleaning up
 
-- Batched kernels are mostly slower than scalar ones, by informal timing, and are most of the emitted text. Measure, then fix or remove them.
 - Rewrites (`HEP.Transform`) are not proved to keep cutflows, and `compile` does not apply them.
 - Not used by the pipeline: `Category.Selective`, `Category.Effect` with `Semantics.Bridge`, `ScaleFactor`, the dense histograms of `Category.Fold`, `Physics`, `Reals`, `Jet`, `QBS.Adapter`, and the toy `Stats.Model` with its lowering. Connect them or remove them.
 - Kernels redo the binning when a shift changes only a weight. MLIR text is tested with LLVM 23 only.
