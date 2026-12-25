@@ -60,13 +60,13 @@ run : Point → Fold I τ → List (ORow I) → ⟦ τ ⟧ᵀ
 run u f xs = apply u (result f) (cata (denote u f) xs)
 
 -- The expression a backend sees runs the fold over the items of the objects.
-run-over : ∀ {Γ fs} (u : Point) (r : Row Γ) (c : Ref Γ (objs fs))
+run-over : ∀ {Γ fs m} (u : Point) (r : Row Γ) (c : Ref Γ (objs m fs))
              (items : Exprs (inner fs Γ) I) (f : Fold I τ)
          → evalExpr u r (F.overRef c items f)
-           ≡ run u f (map (λ o → evalExprs u (innerRow o r) items) (lookupRow r c))
+           ≡ run u f (map (λ o → evalExprs u (innerRow o r) items) (objects r c))
 run-over u r c items f =
   cong (apply u (result f))
-       (sym (cata-map (denote u f) (λ o → evalExprs u (innerRow o r) items) (lookupRow r c)))
+       (sym (cata-map (denote u f) (λ o → evalExprs u (innerRow o r) items) (objects r c)))
 
 ------------------------------------------------------------------------
 -- Substitution

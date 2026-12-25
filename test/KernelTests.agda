@@ -18,9 +18,10 @@ open import HEP.DSL.Types
 open import HEP.Examples.Toy
 open import HEP.Backend.FillsOnce using (fillsOnceAt)
 open import HEP.MLIR.Model using (Env; objectsOf)
-open import HEP.Core.Ragged using (objectAt; offset; nthOr; nthOr-map; slice-flat)
+open import HEP.Core.Ragged using (range; objectAt; offset; nthOr; nthOr-map; slice-flat)
 open import HEP.Examples.Jets
 open import HEP.MLIR.Correct using (Stores)
+open import HEP.MLIR.Input using (Holds; stores)
 open import HEP.MLIR.Kernel
 open import HEP.MLIR.KernelEvents
 
@@ -48,8 +49,8 @@ private
     ; offCol = λ _ _ → 0 ; objNum = λ _ _ _ → 0ℚ ; objBool = λ _ _ _ → false
     ; nllPois = λ _ _ → 0ℚ ; nllGauss = λ _ → 0ℚ }
 
-  stores : Stores env event
-  stores = record { storesNum = nums′ ; storesBool = bools′ ; storesWgt = λ _ → refl
+  stored : Stores env event
+  stored = record { storesNum = nums′ ; storesBool = bools′ ; storesWgt = λ _ → refl
                   ; storesObjs = none }
     where
       nums′ : ∀ (r : Ref Toy (val BTy.num)) j
@@ -65,10 +66,10 @@ private
       bools′ (there (there (there (there ()))))  j
 
       -- The toy schema has no collections.
-      none : ∀ {fs} (r : Ref Toy (objs fs)) i
-           → lookupRow (row (event i)) r
+      none : ∀ {m fs} (r : Ref Toy (objs m fs)) i
+           → objects (row (event i)) r
              ≡ map (objectAt fs (Env.objNum env (refName r)) (Env.objBool env (refName r)))
-                   (objectsOf env (refName r) i)
+                   (objectsOf env (refName r) m i)
       none (there (there (there (there ())))) i
 
   nonempty : NonEmptyAxes demoAnalysis
@@ -76,25 +77,26 @@ private
 
 -- So the theorem applies to it: any range of iterations, any zeroed
 -- buffers.
-demo-bin  = kernel-bin env stores demoAnalysis nonempty
-demo-cut  = kernel-cut env stores demoAnalysis nonempty
+demo-bin  = kernel-bin env stored demoAnalysis nonempty
+demo-cut  = kernel-cut env stored demoAnalysis nonempty
 -- And where it is the sum over fills.
-demo-hist = kernel-hist env stores demoAnalysis nonempty
+demo-hist = kernel-hist env stored demoAnalysis nonempty
 
 ------------------------------------------------------------------------
--- Collections: any list of jet events, flattened into ragged arrays
+-- Collections: any input of jet events, with any number of jets, flattened into
+-- ragged arrays
 ------------------------------------------------------------------------
 
-module Columnar (es : List (Event Jets)) where
+module Columnar (es : List (RawEvent Jets)) where
   private
-    none : Event Jets
-    none = jetEvent 0 0 [] false
+    none : RawEvent Jets
+    none = jetInput 0 0 [] false
 
-    jetEventAt : ℕ → Event Jets
+    jetEventAt : ℕ → RawEvent Jets
     jetEventAt = nthOr none es
 
-    jetsIn : Event Jets → List (ORow JetFields)
-    jetsIn e = lookupRow (row e) (there here)
+    jetsIn : RawEvent Jets → List (ORow JetFields)
+    jetsIn e = lookupRaw (rowʳ e) (there here)
 
     pt : ORow JetFields → ℚ
     pt (x ∷ _ ∷ []) = x
@@ -111,9 +113,9 @@ module Columnar (es : List (Event Jets)) where
   -- One flat array per field, and offsets.
   columns : Env
   columns = record
-    { numCol  = λ _ i → lookupRow (row (jetEventAt i)) here
-    ; boolCol = λ _ i → lookupRow (row (jetEventAt i)) (there (there here))
-    ; wgtCol  = λ i → weight (jetEventAt i)
+    { numCol  = λ _ i → lookupRaw (rowʳ (jetEventAt i)) here
+    ; boolCol = λ _ i → lookupRaw (rowʳ (jetEventAt i)) (there (there here))
+    ; wgtCol  = λ i → weightʳ (jetEventAt i)
     ; offCol  = λ _ → offset xss
     ; objNum  = λ _ _ → nthOr 0ℚ (map pt flat)
     ; objBool = λ _ _ → nthOr false (map btag flat)
@@ -139,36 +141,37 @@ module Columnar (es : List (Event Jets)) where
     slices : ∀ i → jetsIn (jetEventAt i)
                    ≡ map (objectAt JetFields (λ _ → nthOr 0ℚ (map pt flat))
                                              (λ _ → nthOr false (map btag flat)))
-                         (objectsOf columns "jets" i)
+                         (range (offset xss i) (offset xss (suc i)))
     slices i = sym
-      (trans (map-cong object (objectsOf columns "jets" i))
+      (trans (map-cong object (range (offset xss i) (offset xss (suc i))))
         (trans (slice-flat dflt xss i) (nthOr-map jetsIn none es i)))
 
-  holds : Stores columns jetEventAt
+  holds : Holds columns jetEventAt
   holds = record
-    { storesNum  = nums″
-    ; storesBool = bools″
-    ; storesWgt  = λ _ → refl
-    ; storesObjs = objects
+    { holdsNum  = nums″
+    ; holdsBool = bools″
+    ; holdsWgt  = λ _ → refl
+    ; holdsObjs = jets′
     }
     where
       nums″ : ∀ (r : Ref Jets (val BTy.num)) i
-            → Env.numCol columns (refName r) i ≡ lookupRow (row (jetEventAt i)) r
+            → Env.numCol columns (refName r) i ≡ lookupRaw (rowʳ (jetEventAt i)) r
       nums″ here i = refl
       nums″ (there (there (there ()))) i
 
       bools″ : ∀ (r : Ref Jets (val BTy.bool)) i
-             → Env.boolCol columns (refName r) i ≡ lookupRow (row (jetEventAt i)) r
+             → Env.boolCol columns (refName r) i ≡ lookupRaw (rowʳ (jetEventAt i)) r
       bools″ (there (there here)) i = refl
       bools″ (there (there (there ()))) i
 
-      objects : ∀ {fs} (r : Ref Jets (objs fs)) i
-              → lookupRow (row (jetEventAt i)) r
+      jets′ : ∀ {m fs} (r : Ref Jets (objs m fs)) i
+              → lookupRaw (rowʳ (jetEventAt i)) r
                 ≡ map (objectAt fs (Env.objNum columns (refName r))
                                    (Env.objBool columns (refName r)))
-                      (objectsOf columns (refName r) i)
-      objects (there here) i = slices i
-      objects (there (there (there ()))) i
+                      (range (Env.offCol columns (refName r) i)
+                           (Env.offCol columns (refName r) (suc i)))
+      jets′ (there here) i = slices i
+      jets′ (there (there (there ()))) i
 
   private
     nonemptyJets : NonEmptyAxes jetAnalysis
@@ -176,14 +179,14 @@ module Columnar (es : List (Event Jets)) where
       refl ∷ refl ∷ refl ∷ refl ∷ refl ∷ refl ∷ refl ∷ refl ∷ refl ∷ refl ∷ refl ∷ refl ∷ refl
       ∷ refl ∷ refl ∷ []
 
-  -- So the kernel theorems apply to the jet analysis. Its loop over jets fills
+  -- So the kernel theorems apply to the jet analysis, on the events truncated. Its loop over jets fills
   -- one histogram many times per event, and the bin is right all the same.
-  jets-bin = kernel-bin columns holds jetAnalysis nonemptyJets
+  jets-bin = kernel-bin columns (stores holds) jetAnalysis nonemptyJets
 
   _ : fillsOnceAt "jet/pt" jetAnalysis ≡ false
   _ = refl
 
   -- Two runs on one pair of buffers.
-  jets-split = kernel-bin-split columns holds jetAnalysis nonemptyJets
+  jets-split = kernel-bin-split columns (stores holds) jetAnalysis nonemptyJets
 
-  jets-cut  = kernel-cut columns holds jetAnalysis
+  jets-cut  = kernel-cut columns (stores holds) jetAnalysis

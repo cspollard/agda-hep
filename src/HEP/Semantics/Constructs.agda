@@ -77,7 +77,7 @@ gen-path u (keepᵍ c)    r with evalExpr u r c
 ... | false = []
 gen-path u (weighᵍ _ w) r = refl ∷ []
 gen-path u (arrᵍ f)     r = refl ∷ []
-gen-path u (eachᵍ c es) r = AllP.map⁺ (All.universal (λ _ → refl) (lookupRow r c))
+gen-path u (eachᵍ c es) r = AllP.map⁺ (All.universal (λ _ → refl) (objects r c))
 gen-path u (bindᵍ es)   r = refl ∷ []
 
 ------------------------------------------------------------------------
@@ -92,7 +92,7 @@ gen-unused π (keepᵍ c)    r q =
 gen-unused π (weighᵍ _ w) r q = cong (λ x → [ ([] , x) , r ]) (evalExpr-unused π r w q)
 gen-unused π (arrᵍ f)     r q = cong (λ x → [ ([] , 1ℚ) , x ]) (arr-unused π r f q)
 gen-unused π (eachᵍ {fs} c es) r q =
-  cong (λ x → map (λ o → ([] , 1ℚ) , innerRow {fs} o (bindRow x r)) (lookupRow r c))
+  cong (λ x → map (λ o → ([] , 1ℚ) , innerRow {fs} o (bindRow x r)) (objects r c))
        (evalExprs-unused π r es q)
 gen-unused π (bindᵍ es)   r q =
   cong (λ x → [ ([] , 1ℚ) , bindRow x r ]) (evalExprs-unused π r es q)
@@ -105,7 +105,7 @@ gen-agree π π′ (keepᵍ c)    r q =
 gen-agree π π′ (weighᵍ _ w) r q = cong (λ x → [ ([] , x) , r ]) (evalExpr-agree π π′ r w q)
 gen-agree π π′ (arrᵍ f)     r q = cong (λ x → [ ([] , 1ℚ) , x ]) (arr-agree π π′ r f q)
 gen-agree π π′ (eachᵍ {fs} c es) r q =
-  cong (λ x → map (λ o → ([] , 1ℚ) , innerRow {fs} o (bindRow x r)) (lookupRow r c))
+  cong (λ x → map (λ o → ([] , 1ℚ) , innerRow {fs} o (bindRow x r)) (objects r c))
        (evalExprs-agree π π′ r es q)
 gen-agree π π′ (bindᵍ es)   r q =
   cong (λ x → [ ([] , 1ℚ) , bindRow x r ]) (evalExprs-agree π π′ r es q)
@@ -122,7 +122,7 @@ holds u r (c ∷ cs) = evalExpr u r c ∧ holds u r cs
 GivesKind : Point → Row Γ → Kind Γ Δ → List (W × Row Δ) → Set
 GivesKind u r (filters cs) m = (m ≡ []) ⊎ (holds u r cs ≡ true × Σ W (λ w → m ≡ [ w , r ]))
 GivesKind u r maps         m = length m ≤ 1
-GivesKind u r repeats      m = ⊤
+GivesKind u r (repeats n)  m = length m ≤ n
 
 gen-kind : ∀ u (g : Gen Γ Δ) r → GivesKind u r (kindᵍ g) (gen u g r)
 gen-kind u (withinᵍ s)  r = inj₂ (refl , _ , refl)
@@ -131,7 +131,8 @@ gen-kind u (keepᵍ c)    r with evalExpr u r c
 ... | false = inj₁ refl
 gen-kind u (weighᵍ _ w) r = inj₂ (refl , _ , refl)
 gen-kind u (arrᵍ f)     r = s≤s z≤n
-gen-kind u (eachᵍ c es) r = tt
+gen-kind u (eachᵍ {m = m} c es) r =
+  subst (_≤ m) (sym (LP.length-map _ (objects r c))) (objects-≤ r c)
 gen-kind u (bindᵍ es)   r = s≤s z≤n
 
 ------------------------------------------------------------------------
@@ -144,7 +145,7 @@ Renames ρ (w , x) (w′ , x′) = w ≡ w′ × Reads ρ x x′
 
 private
   id-reads : ∀ {x x′ : Row Γ} → x ≡ x′ → Reads idʳ x x′
-  id-reads {x = x} refl y = cong (lookupRow x) (ren-id y)
+  id-reads {x = x} refl y = trans (cong (lookupSource x) (ren-id y)) (lookup-itself x y)
 
 gen-rename : ∀ u (ρ : Ren Γ Δ) r r′ → Reads ρ r r′ → (g : Gen Δ Θ)
            → Pointwise (Renames (underᵍ (renameᵍ ρ g)))
@@ -158,8 +159,8 @@ gen-rename u ρ r r′ q (weighᵍ _ w) =
   (cong ([] ,_) (rename-eval u ρ r r′ q w) , q) ∷ []
 gen-rename u ρ r r′ q (arrᵍ f)     = (refl , id-reads (arrow-rename ρ r r′ q f u)) ∷ []
 gen-rename u ρ r r′ q (eachᵍ {fs} {vs} c es)
-  rewrite renames-eval u ρ r r′ q es | q c =
-  over (lookupRow r′ c)
+  rewrite renames-eval u ρ r r′ q es | reads-objects ρ r r′ q c =
+  over (objects r′ c)
   where
     ρ′ = innerʳ fs (underʳ vs ρ)
 
@@ -225,11 +226,11 @@ elaborate-gen (weighᵍ _ v) k u r w = sym (LP.++-identityʳ _)
 elaborate-gen (arrᵍ f)     k u r w =
   trans (run-along f k u r w) (one-row u (⟦ f ⟧⇒ u r) w k)
 elaborate-gen (eachᵍ {fs} c es) k u r w =
-  sym (trans (LP.concatMap-map _ _ (lookupRow r c))
+  sym (trans (LP.concatMap-map _ _ (objects r c))
              (LP.concatMap-cong
                 (λ o → cong (λ v → run u (innerRow {fs} o (bindRow (evalExprs u r es) r)) v k)
                             (ℚP.*-identityʳ w))
-                (lookupRow r c)))
+                (objects r c)))
 elaborate-gen (bindᵍ es)   k u r w = one-row u (bindRow (evalExprs u r es) r) w k
 
 ------------------------------------------------------------------------

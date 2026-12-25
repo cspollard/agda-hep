@@ -45,9 +45,9 @@ private
 ------------------------------------------------------------------------
 
   Small Large : Schema
-  Small = "pt" ∶ num ∷ "jets" ∶* JetFields ∷ "trig" ∶ bool ∷ []
-  Large = "run" ∶ num ∷ "AntiKt4" ∶* JetFields ∷ "HLT" ∶ bool
-        ∷ "muons" ∶* (("pt" , num) ∷ []) ∷ "pt" ∶ num ∷ []
+  Small = "pt" ∶ num ∷ "jets" ∶* JetFields atMost 20 ∷ "trig" ∶ bool ∷ []
+  Large = "run" ∶ num ∷ "AntiKt4" ∶* JetFields atMost 10 ∷ "HLT" ∶ bool
+        ∷ "muons" ∶* (("pt" , num) ∷ []) atMost 4 ∷ "pt" ∶ num ∷ []
 
   -- The fold items and the body of the `each` read event columns, so the
   -- renaming has to go under both.
@@ -68,15 +68,15 @@ private
 
   smallEvents : List (Event Small)
   smallEvents =
-      mkEvent (q 2) (q 30 ∷ (jet 60 true ∷ jet 20 false ∷ []) ∷ true ∷ [])
-    ∷ mkEvent (q 1) (q 10 ∷ (jet 50 false ∷ []) ∷ true ∷ [])
+      truncate (mkRaw (q 2) (q 30 ∷ (jet 60 true ∷ jet 20 false ∷ []) ∷ true ∷ []))
+    ∷ truncate (mkRaw (q 1) (q 10 ∷ (jet 50 false ∷ []) ∷ true ∷ []))
     ∷ []
 
   largeEvents : List (Event Large)
   largeEvents =
-      mkEvent (q 2) (q 7 ∷ (jet 60 true ∷ jet 20 false ∷ []) ∷ true
-                     ∷ ((q 99 ∷ []) ∷ []) ∷ q 30 ∷ [])
-    ∷ mkEvent (q 1) (q 8 ∷ (jet 50 false ∷ []) ∷ true ∷ [] ∷ q 10 ∷ [])
+      truncate (mkRaw (q 2) (q 7 ∷ (jet 60 true ∷ jet 20 false ∷ []) ∷ true
+                     ∷ ((q 99 ∷ []) ∷ []) ∷ q 30 ∷ []))
+    ∷ truncate (mkRaw (q 1) (q 8 ∷ (jet 50 false ∷ []) ∷ true ∷ [] ∷ q 10 ∷ []))
     ∷ []
 
   _ : map (readEvent ρ) largeEvents ≡ smallEvents
@@ -127,14 +127,14 @@ private
 ------------------------------------------------------------------------
 
   Wider : Schema
-  Wider = "trig" ∶ bool ∷ "met" ∶ num ∷ "jets" ∶* JetFields ∷ "pt" ∶ num ∷ []
+  Wider = "trig" ∶ bool ∷ "met" ∶ num ∷ "jets" ∶* JetFields atMost 20 ∷ "pt" ∶ num ∷ []
 
   π : Ren Wider Small
   π = byName
 
   widerEvents : List (Event Wider)
   widerEvents =
-      mkEvent (q 2) (true ∷ q 5 ∷ (jet 60 true ∷ jet 20 false ∷ []) ∷ q 30 ∷ [])
+      truncate (mkRaw (q 2) (true ∷ q 5 ∷ (jet 60 true ∷ jet 20 false ∷ []) ∷ q 30 ∷ []))
     ∷ []
 
   _ : cutflowStream (renameᵃ π small) widerEvents
@@ -143,7 +143,7 @@ private
 
   -- The jets example, moved to a schema with more columns, one of them renamed.
   Recorded : Schema
-  Recorded = "run" ∶ num ∷ "jets" ∶* JetFields ∷ "HLT" ∶ bool ∷ "met" ∶ num ∷ []
+  Recorded = "run" ∶ num ∷ "jets" ∶* JetFields atMost 20 ∷ "HLT" ∶ bool ∷ "met" ∶ num ∷ []
 
   σ : Ren Recorded Jets
   σ = byNameWith (("pass_trig" , "HLT") ∷ [])
@@ -172,6 +172,10 @@ private
   _ = refl
 
   _ : renaming? (("pt" , "pt") ∷ ("pt" , "met") ∷ []) Wider Small ≡ nothing
+  _ = refl
+
+  -- A collection that may have more objects than the analysis allows.
+  _ : renaming? [] ("jets" ∶* JetFields atMost 21 ∷ []) ("jets" ∶* JetFields atMost 20 ∷ []) ≡ nothing
   _ = refl
 
 ------------------------------------------------------------------------

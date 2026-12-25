@@ -20,6 +20,10 @@
 -- weighs each object's fills by its own factor. `weighAll` weighs the event by
 -- the product over the objects of the value, so it leaves out those that failed.
 --
+-- A selection has no more objects than its source (`mostOf`). The maximum is that
+-- of the source: the objects of an event that are read are the first `m` jets, and
+-- the good ones are chosen among them.
+--
 -- What these mean is in `HEP.Semantics.Collection`.
 module HEP.DSL.Collection where
 
@@ -27,14 +31,15 @@ open import Data.Bool.Base using (T; true)
 open import Data.Empty using (⊥; ⊥-elim)
 open import Data.List.Base using ([]; _∷_) renaming (_++_ to _++ˡ_)
 open import Data.Maybe.Base using (is-just)
-open import Data.Product.Base using (_,_; proj₁; proj₂)
+open import Data.Nat.Base using (ℕ)
+open import Data.Product.Base using (_,_)
 open import Data.String.Base using (String)
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.DSL.Fold as F using (Fold)
 open import HEP.DSL.Rename
-  using (Ren; ren; rename; renames; renameᵃ; toScalar; innerʳ)
+  using (Ren; ren; Source; source; rename; renames; renameᵃ; toScalar; innerʳ)
 import HEP.DSL.Rename as R
 open import HEP.DSL.Step using (Step; weighˢ)
 
@@ -42,6 +47,7 @@ private variable
   Γ Δ      : Schema
   τ        : BTy
   fs gs I  : Fields
+  m        : ℕ
 
 ------------------------------------------------------------------------
 -- Values
@@ -53,20 +59,25 @@ private variable
 -- (`HEP.Semantics.Collection.select-id`), so that a collection passed on costs
 -- nothing.
 data Coll (Γ : Schema) : Fields → Set where
-  whole     : Ref Γ (objs fs) → Coll Γ fs
-  selectRef : Ref Γ (objs fs) → (keep : Expr (inner fs Γ) bool)
+  whole     : ∀ {fs m} → Ref Γ (objs m fs) → Coll Γ fs
+  selectRef : ∀ {fs gs m} → Ref Γ (objs m fs) → (keep : Expr (inner fs Γ) bool)
             → (fields : Exprs (inner fs Γ) gs) → Coll Γ gs
+
+-- The most objects it has: those of its source.
+mostOf : Coll Γ fs → ℕ
+mostOf (whole {m = m} _)         = m
+mostOf (selectRef {m = m} _ _ _) = m
 
 -- The same, from the source's name.
 from : (name : String) {p : T (is-just (findColl name Γ))}
-     → Coll Γ (proj₁ (fromIsJust (findColl name Γ) p))
-from {Γ} name {p} = whole (proj₂ (fromIsJust (findColl name Γ) p))
+     → Coll Γ (fields (fromIsJust (findColl name Γ) p))
+from {Γ} name {p} = whole (collRef (fromIsJust (findColl name Γ) p))
 
 select : (name : String) {p : T (is-just (findColl name Γ))}
-       → Expr (inner (proj₁ (fromIsJust (findColl name Γ) p)) Γ) bool
-       → Exprs (inner (proj₁ (fromIsJust (findColl name Γ) p)) Γ) gs
+       → Expr (inner (fields (fromIsJust (findColl name Γ) p)) Γ) bool
+       → Exprs (inner (fields (fromIsJust (findColl name Γ) p)) Γ) gs
        → Coll Γ gs
-select {Γ} name {p} = selectRef (proj₂ (fromIsJust (findColl name Γ) p))
+select {Γ} name {p} = selectRef (collRef (fromIsJust (findColl name Γ) p))
 
 ------------------------------------------------------------------------
 -- What the derived forms are built from
@@ -78,7 +89,7 @@ module Substituting where
   -- Substituting for the columns of a schema without collections, so that there
   -- is no fold to go under. An object's row is one, which is why a definition on
   -- objects may be substituted, and one on events may not.
-  module _ (flat : ∀ {hs} → Ref Δ (objs hs) → ⊥) (σ : ∀ {τ} → Ref Δ (val τ) → Expr Γ τ) where
+  module _ (flat : ∀ {m hs} → Ref Δ (objs m hs) → ⊥) (σ : ∀ {τ} → Ref Δ (val τ) → Expr Γ τ) where
     sub  : Expr Δ τ → Expr Γ τ
     subs : Exprs Δ I → Exprs Γ I
     sub (col x)          = σ x
@@ -101,7 +112,7 @@ module Substituting where
   fromScalar : ∀ Γ → Ref (scalars Γ) (val τ) → Ref Γ (val τ)
   fromScalar (column _ (val _) ∷ Γ)  here      = here
   fromScalar (column _ (val _) ∷ Γ)  (there x) = there (fromScalar Γ x)
-  fromScalar (column _ (objs _) ∷ Γ) x         = there (fromScalar Γ x)
+  fromScalar (column _ (objs _ _) ∷ Γ) x         = there (fromScalar Γ x)
 
   -- A scalar of the event, from beside an object. By position, so a field of
   -- the same name does not capture it.
@@ -124,9 +135,9 @@ module Substituting where
   throughᵛ     (_ ∷ gs) fs here      = here
   throughᵛ     (_ ∷ gs) fs (there x) = there (throughᵛ gs fs x)
 
-  through : ∀ gs fs {c} → Ref (inner gs Γ) c → Ref (vars gs ++ˡ inner fs Γ) c
+  through : ∀ gs fs {c} → Ref (inner gs Γ) c → Source (vars gs ++ˡ inner fs Γ) c
   through gs fs {val _}  x = throughᵛ gs fs x
-  through gs fs {objs _} x = ⊥-elim (noColls gs x)
+  through gs fs {objs _ _} x = ⊥-elim (noColls gs x)
 
   throughʳ : ∀ gs fs → Ren (vars gs ++ˡ inner fs Γ) (inner gs Γ)
   throughʳ {Γ} gs fs = R.tabulate (inner gs Γ) (through gs fs)
@@ -157,9 +168,9 @@ refine {Γ} {fs} (selectRef {fs = es} c k₁ f₁) k₂ f₂ =
 
 -- A collection written on `Δ`, moved to `Γ`.
 renameᶜ : Ren Γ Δ → Coll Δ fs → Coll Γ fs
-renameᶜ ρ (whole c)          = whole (ren ρ c)
+renameᶜ ρ (whole c)          = whole (source (ren ρ c))
 renameᶜ ρ (selectRef {fs} c k f) =
-  selectRef (ren ρ c) (rename (innerʳ fs ρ) k) (renames (innerʳ fs ρ) f)
+  selectRef (source (ren ρ c)) (rename (innerʳ fs ρ) k) (renames (innerʳ fs ρ) f)
 
 ------------------------------------------------------------------------
 -- Folds

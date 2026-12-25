@@ -215,19 +215,15 @@ private
   Coll name Γ = T (is-just (findColl name Γ))
 
   fieldsOf : (name : String) (Γ : Schema) → Coll name Γ → Fields
-  fieldsOf name Γ p = proj₁ (fromIsJust (findColl name Γ) p)
-
-  collRef : (name : String) (Γ : Schema) (p : Coll name Γ)
-          → Ref Γ (objs (fieldsOf name Γ p))
-  collRef name Γ p = proj₂ (fromIsJust (findColl name Γ) p)
+  fieldsOf name Γ p = fields (fromIsJust (findColl name Γ) p)
 
 -- The items say what each object contributes to the fold.
-overRef : ∀ {Γ fs} → Ref Γ (objs fs) → Exprs (inner fs Γ) I → Fold I τ → Expr Γ τ
+overRef : ∀ {Γ m fs} → Ref Γ (objs m fs) → Exprs (inner fs Γ) I → Fold I τ → Expr Γ τ
 overRef c items f = fold c items (start f) (step f) (result f)
 
 over : ∀ {Γ} (name : String) {p : Coll name Γ}
      → Exprs (inner (fieldsOf name Γ p) Γ) I → Fold I τ → Expr Γ τ
-over {Γ = Γ} name {p} = overRef (collRef name Γ p)
+over {Γ = Γ} name {p} = overRef (collRef (fromIsJust (findColl name Γ) p))
 
 -- The common cases, with one input.
 sumOver : ∀ {Γ} (name : String) {p : Coll name Γ}

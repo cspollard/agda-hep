@@ -3,18 +3,18 @@
 -- What remains to be proved of the trial kernels (`docs/roadmap.md`), as a type:
 -- nothing here has a proof. `Correct` says that the lowered update of one event
 -- adds, to each cell of each output computed at a point, what the specification
--- says for the first `m` objects of each collection, and changes nothing else in
--- a way that matters: the scratch is zero again.
+-- says for the event truncated to the maxima of the schema, and changes nothing
+-- else in a way that matters: the scratch is zero again. The columns hold any
+-- input (`HEP.MLIR.Input.Holds`), as for the kernels that `compile` prints.
 --
 -- The accumulations it needs are proved to do this in `HEP.Semantics.Accumulate`,
 -- and that the slots suffice in `HEP.Semantics.Bounded`. Missing is that the
 -- terms of `HEP.MLIR.Trial.Lower` are those accumulations, as `HEP.MLIR.Correct`
 -- proves for the kernels that `compile` prints. Until then it is only tested
 -- (`make trial`).
+module HEP.MLIR.Trial.Statement where
+
 open import Data.Nat.Base using (ℕ; _+_; _*_; _<_)
-
-module HEP.MLIR.Trial.Statement (m : ℕ) where
-
 open import Data.Bool.Base using (Bool; true; false; not; _∧_; if_then_else_)
 open import Data.Fin.Base using (Fin; toℕ)
 open import Data.List.Base using (List; []; _∷_; concatMap; length; upTo; zip)
@@ -35,16 +35,15 @@ open import HEP.DSL.Dependence using (sameHist)
 open import HEP.DSL.Output using (Written; inputs; keeps; cells)
 open import HEP.DSL.Point using (Point)
 open import HEP.DSL.Variations using (universes)
-open import HEP.Backend.Accumulation m using (Kindᵒ; binsᵏ; rowᵏ; foldᵏ; kindᵒ; sameKind)
+open import HEP.Backend.Accumulation using (Kindᵒ; binsᵏ; rowᵏ; foldᵏ; kindᵒ; sameKind)
 open import HEP.Backend.Plan using (planOf; planVars; nVarSlots)
-open import HEP.Semantics.Bounded using (cut)
 open import HEP.Semantics.Output using (Record; keptʳ; at)
 open import HEP.Semantics.Run using (of)
 open import HEP.Semantics.Specification using (meaningEvent)
 open import HEP.Semantics.Written using (output; size)
-open import HEP.MLIR.Correct using (Stores)
+open import HEP.MLIR.Input using (Holds)
 open import HEP.MLIR.Model using (Env)
-open import HEP.MLIR.Trial.Lower m
+open import HEP.MLIR.Trial.Lower
 open import HEP.MLIR.Trial.Model using (sem) renaming (at to cell)
 
 -- The values a record keeps for an output, whatever its kind. For each kind it
@@ -72,7 +71,7 @@ module _ {Γ} (a : Analysis Γ) where
   Correct : (Checked : Set) → Set
   Correct Checked =
       Checked
-    → ∀ env (event : ℕ → Event Γ) θ → Stores env event
+    → ∀ env (input : ℕ → RawEvent Γ) θ → Holds env input
     → ∀ i out scratch slots
     → (∀ k → cell {Sizes.scratches sizes} {f64} scratch k ≡ 0ℚ)
     → let after = sem env θ update (i , ((out , scratch) , slots))
@@ -88,4 +87,4 @@ module _ {Γ} (a : Analysis Γ) where
          cell {Sizes.outs sizes} {f64} out′ k
          ≡ cell {Sizes.outs sizes} {f64} out k
            +ℚ lookup (of (output W (inputsFrom θ (inputs W) (Slot.θ₀ o)))
-                         (concatMap (keptBy o) (meaningEvent u a (cut m (event i)))) c) j)
+                         (concatMap (keptBy o) (meaningEvent u a (truncate (input i)))) c) j)

@@ -117,7 +117,7 @@ record Scope (p : Plan) (n : ℕ) (s : Scratch) : Set₁ where
   field
     Cols   : Schema → Obj → Set
     lower  : ∀ {Γ I} → Cols Γ I → Point → ∀ {τ} → Expr Γ τ → I ⇒ ValObj τ
-    loop   : ∀ {Γ I fs vs} → Cols Γ I → Ref Γ (objs fs) → Exprs Γ vs
+    loop   : ∀ {Γ I fs vs m} → Cols Γ I → Ref Γ (objs m fs) → Exprs Γ vs
            → Program (inner fs (vars vs ++ˡ Γ))
            → KernelCtx I → KernelFn p n s I
     extend : ∀ {Γ I} vs → Cols Γ I → Cols (vars vs ++ˡ Γ) (I ×ₒ TupObj vs)

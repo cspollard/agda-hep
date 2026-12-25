@@ -97,7 +97,7 @@ private
 fieldProblems : Schema → List Problem
 fieldProblems []                        = []
 fieldProblems (column _ (val _) ∷ Γ)    = fieldProblems Γ
-fieldProblems (column _ (objs fs) ∷ Γ)  =
+fieldProblems (column _ (objs _ fs) ∷ Γ)  =
   nameProblems (map proj₁ fs) ++ fieldProblems Γ
 
 schemaProblems : Schema → List Problem

@@ -20,14 +20,18 @@ JetFields : Fields
 JetFields = ("pt" , num) ∷ ("btag" , bool) ∷ []
 
 Jets : Schema
-Jets = "met" ∶ num ∷ "jets" ∶* JetFields ∷ "pass_trig" ∶ bool ∷ []
+Jets = "met" ∶ num ∷ "jets" ∶* JetFields atMost 20 ∷ "pass_trig" ∶ bool ∷ []
 
 jet : (pt : ℕ) (btag : Bool) → ORow JetFields
 jet pt b = fromℕℚ pt ∷ b ∷ []
 
+-- An event of the input, with any number of jets, and the event that is read.
+jetInput : (weight met : ℕ) → List (ℕ × Bool) → Bool → RawEvent Jets
+jetInput w met js trig =
+  mkRaw (fromℕℚ w) (fromℕℚ met ∷ map (λ { (p , b) → jet p b }) js ∷ trig ∷ [])
+
 jetEvent : (weight met : ℕ) → List (ℕ × Bool) → Bool → Event Jets
-jetEvent w met js trig =
-  mkEvent (fromℕℚ w) (fromℕℚ met ∷ map (λ { (p , b) → jet p b }) js ∷ trig ∷ [])
+jetEvent w met js trig = truncate (jetInput w met js trig)
 
 htAxis metAxis countAxis : Axis
 htAxis    = axis 20 0 500

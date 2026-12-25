@@ -75,12 +75,12 @@ pairwise (cs ∷ css) = exclusiveAll cs css ∧ pairwise css
 leavesᵏ : ∀ {Γ Δ} → Kind Γ Δ → List (List (Expr Δ bool)) → List (List (Expr Γ bool))
 leavesᵏ (filters cs) ls = map (cs ++_) ls
 leavesᵏ maps         ls = if null ls then [] else [] ∷ []
-leavesᵏ repeats      ls = []
+leavesᵏ (repeats _)  ls = []
 
 loopsᵏ : ∀ {Γ Δ} → Kind Γ Δ → (loops fills : Bool) → List (List (Expr Δ bool)) → Bool
 loopsᵏ (filters _) l f ls = l
 loopsᵏ maps        l f ls = l ∨ not (pairwise ls)
-loopsᵏ repeats     l f ls = f
+loopsᵏ (repeats _) l f ls = f
 
 -- For each leaf outside a repeating generator that fills `h`, the cuts above
 -- it, with `a` placed at channel path `p`.

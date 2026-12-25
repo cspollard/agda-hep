@@ -37,7 +37,7 @@ evalExprAlg u = record
   ; onFold = λ c items start step result row →
                result (asRow (cata (algebra (start [])
                                             (λ s o → step (stepRow s (items (innerRow o row)))))
-                                   (lookupRow row c)))
+                                   (objects row c)))
   ; onDone = λ _ → []
   ; onBind = λ _ a rest row → a row ∷ rest row
   }

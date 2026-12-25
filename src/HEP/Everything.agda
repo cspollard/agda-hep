@@ -60,6 +60,7 @@ import HEP.MLIR.Body
 import HEP.MLIR.Compile
 import HEP.MLIR.CompileProofs
 import HEP.MLIR.Correct
+import HEP.MLIR.Input
 import HEP.MLIR.Kernel
 import HEP.MLIR.KernelEvents
 import HEP.MLIR.KernelSpec

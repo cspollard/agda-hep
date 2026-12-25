@@ -47,7 +47,7 @@ _ = λ c a → refl
 _ : ∀ k (w : Expr Γ num) a → withSF k w a ≡ act (weighᵍ k w) a
 _ = λ k w a → refl
 
-_ : ∀ {fs vs} (c : Ref Γ (objs fs)) (es : Exprs Γ vs) a → each c es a ≡ act (eachᵍ c es) a
+_ : ∀ {m fs vs} (c : Ref Γ (objs m fs)) (es : Exprs Γ vs) a → each c es a ≡ act (eachᵍ c es) a
 _ = λ c es a → refl
 
 _ : ∀ {vs} (es : Exprs Γ vs) a → bind es a ≡ act (bindᵍ es) a

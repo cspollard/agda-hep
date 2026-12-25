@@ -43,9 +43,10 @@ open import HEP.Core.Reducer
 open import HEP.Core.Program
 open import HEP.Core.Elaborate using (elaborate)
 open import HEP.Core.Rename using (renameᵖ)
-open import HEP.DSL.Rename using (Ren; _∷_; ren; ren-id; rename; innerʳ)
+open import HEP.DSL.Rename
+  using (Ren; _∷_; ren; ren-id; rename; innerʳ; Within; source; lookupSource; lookup-itself; past₁; lookup-past₁)
 open import HEP.DSL.Arrow using (wk)
-open import HEP.Semantics.Reads using (Reads; rename-eval; inner-reads; run-rename)
+open import HEP.Semantics.Reads using (Reads; reads-objects; rename-eval; inner-reads; run-rename)
 open import HEP.MLIR.Sig
 open import Syntax.Ty using (Obj) renaming (_×_ to _×ₒ_)
 open import HEP.MLIR.Model
@@ -63,7 +64,9 @@ import Codegen.CSE ΣHEP eqHEP as CSE
 open import Codegen.Functor ΣHEP using (emit)
 open import Syntax.Free ΣHEP using (_⇒_; _∘_; gen; ⟨_,_⟩; π₁; π₂)
 
--- The columns hold the events: the structure-of-arrays view of the input.
+-- The columns hold the events that are read: the structure-of-arrays view of the
+-- input. That an input with any number of objects stores the events truncated to
+-- the maxima of the schema is `HEP.MLIR.Input.stores`.
 record Stores {Γ} (env : Env) (event : ℕ → Event Γ) : Set where
   field
     storesNum  : ∀ (r : Ref Γ (val num)) j
@@ -72,12 +75,12 @@ record Stores {Γ} (env : Env) (event : ℕ → Event Γ) : Set where
                → Env.boolCol env (refName r) j ≡ lookupRow (row (event j)) r
     storesWgt  : ∀ j → Env.wgtCol env j ≡ weight (event j)
     -- A collection is ragged arrays: event `i` owns the slice of every field
-    -- array between its offset and the next.
-    storesObjs : ∀ {fs} (r : Ref Γ (objs fs)) i
-               → lookupRow (row (event i)) r
+    -- array between its offset and the next, and the first `m` there are its objects.
+    storesObjs : ∀ {m fs} (r : Ref Γ (objs m fs)) i
+               → objects (row (event i)) r
                  ≡ map (objectAt fs (Env.objNum env (refName r))
                                     (Env.objBool env (refName r)))
-                       (objectsOf env (refName r) i)
+                       (objectsOf env (refName r) m i)
 
 open Stores
 
@@ -96,7 +99,7 @@ module _ (env : Env) where
   -- A term computes its expression on a row, if its columns read that row.
   module _ {A : Obj} {Δ : Schema}
            (load : ∀ {τ} → Ref Δ (val τ) → A ⇒ ValObj τ)
-           (flat : ∀ {gs} → Ref Δ (objs gs) → ⊥)
+           (flat : ∀ {m gs} → Ref Δ (objs m gs) → ⊥)
            (a : ⟦ A ⟧ₒ) (ρ : Row Δ)
            (load-correct : ∀ {τ} (r : Ref Δ (val τ))
                          → asVal τ (sem (load r) a) ≡ lookupRow ρ r)
@@ -155,7 +158,7 @@ module _ (env : Env) where
         {τ} (r : Ref (inner fs (vars vs ++ Γ)) (val τ))
     → asVal τ (sem (innerLoad fs Γ vs c ix jx bx r) a)
       ≡ lookupRow (eachRow env c fs Γ (tupVal vs (sem bx a)) (sem ix a) (sem jx a)) r
-  innerLoad-correct fs Γ vs c ix jx bx a {τ} r = objects fs r
+  innerLoad-correct fs Γ vs c ix jx bx a {τ} r = ofObj fs r
     where
       i = sem ix a
       j = sem jx a
@@ -200,17 +203,17 @@ module _ (env : Env) where
         values us bs e (λ q → get (there q)) (λ q → get-ok (there q))
 
       -- The object's fields come first.
-      objects
+      ofObj
         : ∀ gs (e : Ref (inner gs (vars vs ++ Γ)) (val τ))
         → asVal τ (sem (innerCase gs vs e objCol (λ q → proj q ∘ bx) evCol) a)
           ≡ lookupRow (innerRow (objectAt gs (Env.objNum env c) (Env.objBool env c) j)
                                 (bindRow (tupVal vs b) evs)) e
-      objects []                 e         =
+      ofObj []                 e         =
         values vs b e (λ q → proj q ∘ bx) (λ q → proj-correct q b)
-      objects ((n , num)  ∷ gs) here      = refl
-      objects ((n , bool) ∷ gs) here      = refl
-      objects ((n , num)  ∷ gs) (there e) = objects gs e
-      objects ((n , bool) ∷ gs) (there e) = objects gs e
+      ofObj ((n , num)  ∷ gs) here      = refl
+      ofObj ((n , bool) ∷ gs) here      = refl
+      ofObj ((n , num)  ∷ gs) (there e) = ofObj gs e
+      ofObj ((n , bool) ∷ gs) (there e) = ofObj gs e
 
   -- One turn of the printed loop is one step of the fold.
   turn-correct
@@ -243,14 +246,14 @@ module _ (env : Env) where
   -- printed code does, and then the result's block leaves what the model takes
   -- `foldOver` to mean.
   loop-body-correct
-    : ∀ fs Γ ws c {it st τ} (items : Exprs (inner fs (vars ws ++ Γ)) it) (start : Exprs [] st)
+    : ∀ fs Γ ws c top {it st τ} (items : Exprs (inner fs (vars ws ++ Γ)) it) (start : Exprs [] st)
         (step : Exprs (vars (st ++ it)) st) (result : Expr (vars st) τ) i b
     → asVal τ (sem (lowerResult st result)
                  (foldl (λ s j → sem (lowerTurn fs Γ ws c items step) (((i , j) , b) , s))
                         (sem (lowerStart start) (lift tt))
-                        (objectsOf env c i)))
-      ≡ foldAt env c fs Γ ws items start step result (tupVal ws b) i
-  loop-body-correct fs Γ ws c {st = st} items start step result i b =
+                        (objectsOf env c top i)))
+      ≡ foldAt env c top fs Γ ws items start step result (tupVal ws b) i
+  loop-body-correct fs Γ ws c top {st = st} items start step result i b =
     trans (lowerOne-correct proj (noCollsV st) final (asRow (tupVal st final))
              (λ r → proj-correct r final) result)
           (cong (λ s → evalExpr nominal (asRow s) result)
@@ -259,11 +262,11 @@ module _ (env : Env) where
                         _ (tupVal st)
                         (lowerTup-correct (λ ()) (λ ()) (lift tt) [] (λ ()) start)
                         (λ s j → turn-correct fs Γ ws c items step i j b s)
-                        (objectsOf env c i)))
+                        (objectsOf env c top i)))
     where
       final = foldl (λ s j → sem (lowerTurn fs Γ ws c items step) (((i , j) , b) , s))
                     (sem (lowerStart start) (lift tt))
-                    (objectsOf env c i)
+                    (objectsOf env c top i)
 
   private
     asVal-ofVal : ∀ τ (x : ⟦ τ ⟧ᵀ) → asVal τ (ofVal τ x) ≡ x
@@ -286,11 +289,11 @@ module _ (env : Env) where
 
   -- A collection is past the bound values.
   coll-lookup
-    : ∀ {Γ} {event : ℕ → Event Γ} (st : Stores env event) ws {fs}
-        (c : Ref (vars ws ++ Γ) (objs fs)) (vals : ORow ws) i
-    → lookupRow (bindRow vals (row (event i))) c
+    : ∀ {Γ} {event : ℕ → Event Γ} (st : Stores env event) ws {m fs}
+        (c : Ref (vars ws ++ Γ) (objs m fs)) (vals : ORow ws) i
+    → objects (bindRow vals (row (event i))) c
       ≡ map (objectAt fs (Env.objNum env (refName c)) (Env.objBool env (refName c)))
-            (objectsOf env (refName c) i)
+            (objectsOf env (refName c) m i)
   coll-lookup st []       c         []         i = storesObjs st c i
   coll-lookup st (_ ∷ ws) (there c) (v ∷ vals) i = coll-lookup st ws c vals i
 
@@ -315,12 +318,12 @@ module _ (env : Env) where
           (e : Expr (vars ws ++ Γ) τ) (at₀ : ⟦ I ⟧ₒ)
       → asVal τ (sem (lowerScalar ws index bound u e) at₀)
         ≡ evalExpr u (rootRow ws (sem bound at₀) (sem index at₀)) e
-    lowerScalar-correct ws index bound (fold {fs} {τ = τ} r items start step result) at₀ =
+    lowerScalar-correct ws index bound (fold {fs} {τ = τ} {top} r items start step result) at₀ =
       trans (asVal-ofVal τ _)
         (trans (resolve-correct u _ result)
           (cong (λ s → evalExpr u (asRow s) result)
-            (trans (cata-cong (resolves-correct u [] start) one-step (objectsOf env c n))
-              (trans (sym (cata-map alg objectOf (objectsOf env c n)))
+            (trans (cata-cong (resolves-correct u [] start) one-step (objectsOf env c top n))
+              (trans (sym (cata-map alg objectOf (objectsOf env c top n)))
                      (cong (cata alg) (sym (coll-lookup st ws r bvals n)))))))
       where
         n = sem index at₀
@@ -815,13 +818,13 @@ module _ (env : Env) where
       lower-ok  : ∀ {Γ I} {σ : Cols Γ I} {a ρ} → Holds σ a ρ
                 → ∀ u {τ} (e : Expr Γ τ)
                 → asVal τ (sem (lower σ u e) a) ≡ evalExpr u ρ e
-      loop-ok   : ∀ {Γ I fs vs} {σ : Cols Γ I} {a ρ} → Holds σ a ρ
-                → ∀ (r : Ref Γ (objs fs)) (es : Exprs Γ vs)
+      loop-ok   : ∀ {Γ I fs vs m′} {σ : Cols Γ I} {a ρ} → Holds σ a ρ
+                → ∀ (r : Ref Γ (objs m′ fs)) (es : Exprs Γ vs)
                     (body : Program (inner fs (vars vs ++ Γ)))
                     (ctx : KernelCtx I) (o : ⟦ StateObj p n s ⟧ₒ) c
                 → readAt s t (sem (loop σ r es body ctx) ((a , t) , o)) c
                   ≡ readAt s t o c + addedAt p n s needed a ρ (forObjects r es body) ctx c
-      loop-past : ∀ {Γ I fs vs} (σ : Cols Γ I) (a : ⟦ I ⟧ₒ) (r : Ref Γ (objs fs))
+      loop-past : ∀ {Γ I fs vs m′} (σ : Cols Γ I) (a : ⟦ I ⟧ₒ) (r : Ref Γ (objs m′ fs))
                     (es : Exprs Γ vs) (body : Program (inner fs (vars vs ++ Γ)))
                     (ctx : KernelCtx I) (o : ⟦ StateObj p n s ⟧ₒ)
                 → Past {p} {n} s t o
@@ -1062,7 +1065,7 @@ module _ (env : Env) where
   bodySound p n s needed t = record
     { Holds     = Holds
     ; lower-ok  = lower-ok
-    ; loop-ok   = λ {_} {_} {_} {_} {σ} _ r _ _ _ _ _ → ⊥-elim (BodySc.flat σ r)
+    ; loop-ok   = λ {_} {_} {_} {_} {_} {σ} _ r _ _ _ _ _ → ⊥-elim (BodySc.flat σ r)
     ; loop-past = λ σ _ r _ _ _ _ _ → ⊥-elim (BodySc.flat σ r)
     ; extend-ok = extend-ok
     }
@@ -1127,7 +1130,7 @@ module _ (env : Env) where
   -- the two states read the same at this stamp, and neither has a later one.
   -- (They differ in the totals with old stamps.)
   module _ (p : Plan) (n : ℕ) (s : Scratch) (needed : (s : Summary) → Site s → Point → Bool)
-           (u : Point) (c : String) (fs : Fields) (Γ : Schema) (vs : Fields)
+           (u : Point) (c : String) (top : ℕ) (fs : Fields) (Γ : Schema) (vs : Fields)
            (body : Program (inner fs (vars vs ++ Γ))) (i t : ℕ)
            (m : ⟦ I1 ⟧ₒ) (x : ⟦ F64 ⟧ₒ) (b : ⟦ TupObj vs ⟧ₒ) where
 
@@ -1136,20 +1139,20 @@ module _ (env : Env) where
       turn o j = sem (lowerBody p n s needed u c fs Γ vs body) (((((i , j) , (m , x)) , b) , t) , o)
 
     eachLoop : ⟦ StateObj p n s ⟧ₒ → ⟦ StateObj p n s ⟧ₒ
-    eachLoop o = foldl turn o (objectsOf env c i)
+    eachLoop o = foldl turn o (objectsOf env c top i)
 
     each-loop-correct
       : ∀ (o : ⟦ StateObj p n s ⟧ₒ) part
       → readAt s t (eachLoop o) part
-        ≡ readAt s t (sem (gen (eachObj p n s needed u c fs Γ vs body))
+        ≡ readAt s t (sem (gen (eachObj p n s needed u c top fs Γ vs body))
                           (o , ((i , t) , (m , (x , b))))) part
     each-loop-correct o part =
       trans (trans (Sum.reduce-foldl turn (λ o′ → readAt s t o′ part)
                       (λ j → if m then emits j else 0ℚ)
                       (λ o′ j → lowerBody-correct p n s needed u c fs Γ vs body i j m x b t o′ part)
-                      (objectsOf env c i) o)
-                   (cong (readAt s t o part +_) (gate m (objectsOf env c i))))
-            (sym (gained-reads s t (eachAdds env p n s needed u c fs Γ vs body i m x b) o part))
+                      (objectsOf env c top i) o)
+                   (cong (readAt s t o part +_) (gate m (objectsOf env c top i))))
+            (sym (gained-reads s t (eachAdds env p n s needed u c top fs Γ vs body i m x b) o part))
       where
         emits : ℕ → ℚ
         emits j = adds s needed u part (run u (eachRow env c fs Γ (tupVal vs b) i j) x body)
@@ -1161,7 +1164,7 @@ module _ (env : Env) where
 
     each-loop-past
       : ∀ (o : ⟦ StateObj p n s ⟧ₒ) → Past {p} {n} s t o → Past {p} {n} s t (eachLoop o)
-    each-loop-past = over (objectsOf env c i)
+    each-loop-past = over (objectsOf env c top i)
       where
         over : ∀ js o → Past {p} {n} s t o → Past {p} {n} s t (foldl turn o js)
         over []       o past = past
@@ -1173,13 +1176,14 @@ module _ (env : Env) where
 ------------------------------------------------------------------------
 
   private
-    ren-wk : ∀ {Γ Δ d c} (ρ : Ren Γ Δ) (x : Ref Δ c) → ren (wk {d = d} ρ) x ≡ there (ren ρ x)
+    ren-wk : ∀ {Γ Δ d c} (ρ : Ren Γ Δ) (x : Ref Δ c) → ren (wk {d = d} ρ) x ≡ past₁ (ren ρ x)
     ren-wk (_ ∷ ρ) here      = refl
     ren-wk (_ ∷ ρ) (there x) = ren-wk ρ x
 
     lookup-wk : ∀ {Γ Δ c m d} (v : ⟦ d ⟧ᶜ) (r : Row Γ) (ρ : Ren Γ Δ) (x : Ref Δ c)
-              → lookupRow {column m d ∷ Γ} (v ∷ r) (ren (wk ρ) x) ≡ lookupRow r (ren ρ x)
-    lookup-wk v r ρ x = cong (lookupRow (v ∷ r)) (ren-wk ρ x)
+              → lookupSource {Γ = column m d ∷ Γ} (v ∷ r) (ren (wk ρ) x) ≡ lookupSource r (ren ρ x)
+    lookup-wk v r ρ x =
+      trans (cong (lookupSource (v ∷ r)) (ren-wk ρ x)) (lookup-past₁ v r (ren ρ x))
 
   -- Binding more values, on both sides, keeps a renamed row reading.
   join-reads
@@ -1211,7 +1215,7 @@ module _ (env : Env) where
       rootSound t = record
         { Holds     = Holds
         ; lower-ok  = lower-ok
-        ; loop-ok   = λ {Δ} {I} {fs} {vs} {σ} {a} {ρ′} h → loop-ok {σ = σ} {a} {ρ′} h
+        ; loop-ok   = λ {_} {_} {_} {_} {_} {σ} {a} {ρ′} h → loop-ok {σ = σ} {a} {ρ′} h
         ; loop-past = loop-past
         ; extend-ok = extend-ok
         }
@@ -1242,38 +1246,42 @@ module _ (env : Env) where
             where b = sem (lowerAll (lowerIn-root σ) u es) a
 
           loop-past
-            : ∀ {Δ I fs vs} (σ : RootSc Γ Δ I) (a : ⟦ I ⟧ₒ) (r : Ref Δ (objs fs))
+            : ∀ {Δ I fs vs m′} (σ : RootSc Γ Δ I) (a : ⟦ I ⟧ₒ) (r : Ref Δ (objs m′ fs))
                 (es : Exprs Δ vs) (body : Program (inner fs (vars vs ++ Δ)))
                 (ctx : KernelCtx I) (o : ⟦ StateObj p n s ⟧ₒ)
             → Past {p} {n} s t o
             → Past {p} {n} s t (sem (loopRoot p n s needed σ r es body ctx) ((a , t) , o))
           loop-past {fs = fs} {vs} σ a r es body ctx o _ =
             gained-past s t
-              (eachAdds env p n s needed u (refName (ren (RootSc.ρ σ) r)) fs Γ (vs ++ ws σ)
+              (eachAdds env p n s needed u (refName (source at)) (Within.bound at) fs Γ (vs ++ ws σ)
                  (renameᵖ (innerʳ fs (joinʳ vs (RootSc.ρ σ))) body) (sem (ixᵣ σ) a)
                  (sem (KernelCtx.kMask ctx) a) (sem (KernelCtx.kWeight ctx) a)
                  (sem (appendT vs (lowerAll (lowerIn-root σ) u es) (bndᵣ σ)) a)) o
-            where u = KernelCtx.kUniverse ctx
+            where
+              u  = KernelCtx.kUniverse ctx
+              at = ren (RootSc.ρ σ) r
 
           -- An `eachObj` adds what `each` emits for the event.
           loop-ok
-            : ∀ {Δ I fs vs} {σ : RootSc Γ Δ I} {a ρ′} → Holds σ a ρ′
-            → ∀ (r : Ref Δ (objs fs)) (es : Exprs Δ vs)
+            : ∀ {Δ I fs vs m′} {σ : RootSc Γ Δ I} {a ρ′} → Holds σ a ρ′
+            → ∀ (r : Ref Δ (objs m′ fs)) (es : Exprs Δ vs)
                 (body : Program (inner fs (vars vs ++ Δ)))
                 (ctx : KernelCtx I) (o : ⟦ StateObj p n s ⟧ₒ) c
             → readAt s t (sem (loopRoot p n s needed σ r es body ctx) ((a , t) , o)) c
               ≡ readAt s t o c + addedAt p n s needed a ρ′ (forObjects r es body) ctx c
-          loop-ok {Δ} {fs = fs} {vs} {σ} {a} {ρ′} h r es body ctx o c =
+          loop-ok {Δ} {fs = fs} {vs} {σ = σ} {a} {ρ′} h r es body ctx o c =
             trans (gained-reads s t
-                     (eachAdds env p n s needed u coll fs Γ (vs ++ ws σ) body′ i m x b) o c)
-                  (cong (λ z → readAt s t o c + (if m then z else 0ℚ)) (sym objects))
+                     (eachAdds env p n s needed u coll top fs Γ (vs ++ ws σ) body′ i m x b) o c)
+                  (cong (λ z → readAt s t o c + (if m then z else 0ℚ)) (sym by-object))
             where
               u = KernelCtx.kUniverse ctx
               i = sem (ixᵣ σ) a
               m = sem (KernelCtx.kMask ctx) a
               x = sem (KernelCtx.kWeight ctx) a
               b = sem (appendT vs (lowerAll (lowerIn-root σ) u es) (bndᵣ σ)) a
-              coll = refName (ren (RootSc.ρ σ) r)
+              at = ren (RootSc.ρ σ) r
+              coll = refName (source at)
+              top = Within.bound at
               body′ = renameᵖ (innerʳ fs (joinʳ vs (RootSc.ρ σ))) body
 
               objectOf : ℕ → ORow fs
@@ -1285,10 +1293,10 @@ module _ (env : Env) where
               emits : ℕ → ℚ
               emits j = adds s needed u c (run u (eachRow env coll fs Γ vals′ i j) x body′)
 
-              collection : lookupRow ρ′ r ≡ map objectOf (objectsOf env coll i)
+              collection : objects ρ′ r ≡ map objectOf (objectsOf env coll top i)
               collection =
-                trans (sym (h r))
-                      (coll-lookup st (ws σ) (ren (RootSc.ρ σ) r) (tupVal (ws σ) (sem (bndᵣ σ) a)) i)
+                trans (sym (reads-objects (RootSc.ρ σ) _ ρ′ h r))
+                      (coll-lookup st (ws σ) (source at) (tupVal (ws σ) (sem (bndᵣ σ) a)) i)
 
               inside : Row (vars vs ++ Δ)
               inside = bindRow (evalExprs u ρ′ es) ρ′
@@ -1318,7 +1326,7 @@ module _ (env : Env) where
                                   (eachRow env coll fs Γ vals′ i j)
                                   (innerRow (objectOf j) inside)
               reads j z =
-                trans (cong (λ ρ″ → lookupRow ρ″ (ren (innerʳ fs (joinʳ vs (RootSc.ρ σ))) z))
+                trans (cong (λ ρ″ → lookupSource ρ″ (ren (innerʳ fs (joinʳ vs (RootSc.ρ σ))) z))
                             (sym (innerRow-bound fs (objectOf j) vals′ (row (event i)) columns)))
                       (inner-reads fs (joinʳ vs (RootSc.ρ σ)) _ inside bound-reads
                                    (objectOf j) z)
@@ -1328,17 +1336,17 @@ module _ (env : Env) where
                 cong (adds s needed u c)
                      (sym (run-rename u (innerʳ fs (joinʳ vs (RootSc.ρ σ))) _ _ (reads j) x body))
 
-              objects
+              by-object
                 : adds s needed u c (run u ρ′ x (forObjects r es body))
-                  ≡ Sum.reduce emits (objectsOf env coll i)
-              objects =
-                trans (Sum.reduce-concatMap (contrib s needed u c) perItem (lookupRow ρ′ r))
+                  ≡ Sum.reduce emits (objectsOf env coll top i)
+              by-object =
+                trans (Sum.reduce-concatMap (contrib s needed u c) perItem (objects ρ′ r))
                   (trans (cong (Sum.reduce per-object) collection)
-                    (trans (Sum.reduce-map per-object objectOf (objectsOf env coll i))
-                           (Sum.reduce-cong same (objectsOf env coll i))))
+                    (trans (Sum.reduce-map per-object objectOf (objectsOf env coll top i))
+                           (Sum.reduce-cong same (objectsOf env coll top i))))
 
       rootHolds : ∀ i → Reads (RootSc.ρ (rootSc {Γ})) (row (event i)) (row (event i))
-      rootHolds i z = cong (lookupRow (row (event i))) (ren-id z)
+      rootHolds i z = trans (cong (lookupSource (row (event i))) (ren-id z)) (lookup-itself (row (event i)) z)
 
     lower-correct
       : ∀ (prog : Program Γ) ctx i t (o : ⟦ StateObj p n s ⟧ₒ) c

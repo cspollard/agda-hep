@@ -12,7 +12,7 @@ import Data.Integer.Show as ℤShow
 open import Data.List.Base using ([]; _∷_) renaming (_++_ to _++ˡ_)
 open import Data.Maybe.Base using (is-just)
 open import Data.Nat.Base using (ℕ)
-open import Data.Product.Base using (_,_; proj₁; proj₂)
+open import Data.Product.Base using (_,_)
 open import Data.String.Base using (String; _++_)
 
 open import HEP.DSL.Param using (Param; paramName)
@@ -45,7 +45,7 @@ data Expr Γ where
   -- of items, which read its fields and the event's scalars, so folds do not
   -- nest. The state, another tuple, starts at `start`; `step` gives the new
   -- state from the old one and the items; `result` reads the final state.
-  fold   : ∀ {fs it st τ} → Ref Γ (objs fs)
+  fold   : ∀ {fs it st τ m} → Ref Γ (objs m fs)
          → (items : Exprs (inner fs Γ) it)
          → (start : Exprs [] st)
          → (step  : Exprs (vars (st ++ˡ it)) st)
@@ -74,11 +74,11 @@ infix 10 #_ #*_
 #_ : ∀ {Γ τ} (name : String) {_ : T (is-just (findRef name (val τ) Γ))} → Expr Γ τ
 #_ {Γ} {τ} name {p} = col (fromIsJust (findRef name (val τ) Γ) p)
 
--- A collection by name, as `_∶*_` declares it: `#* "jets"`, for the arrows
+-- A collection by name, as `_∶*_atMost_` declares it: `#* "jets"`, for the arrows
 -- (`_∷ᶜ_`) and `eachᵍ`. A name that is not a collection is a type error.
 #*_ : ∀ {Γ} (name : String) {p : T (is-just (findColl name Γ))}
-    → Ref Γ (objs (proj₁ (fromIsJust (findColl name Γ) p)))
-#*_ {Γ} name {p} = proj₂ (fromIsJust (findColl name Γ) p)
+    → let c = fromIsJust (findColl name Γ) p in Ref Γ (objs (most c) (fields c))
+#*_ {Γ} name {p} = collRef (fromIsJust (findColl name Γ) p)
 
 -- Algebra over typed expressions: a carrier `F τ` for every value type.
 -- The parts of a `fold` live in other schemas, so an algebra is indexed by
@@ -97,7 +97,7 @@ record ExprAlg (F : Schema → BTy → Set) (G : Schema → Fields → Set) : Se
     onNot    : ∀ {Γ} → F Γ bool → F Γ bool
     onIte    : ∀ {Γ τ} → F Γ bool → F Γ τ → F Γ τ → F Γ τ
     onVaried : ∀ {Γ τ} → Param → ℤ → F Γ τ → F Γ τ → F Γ τ
-    onFold   : ∀ {Γ fs it st τ} → Ref Γ (objs fs) → G (inner fs Γ) it → G [] st
+    onFold   : ∀ {Γ fs it st τ m} → Ref Γ (objs m fs) → G (inner fs Γ) it → G [] st
              → G (vars (st ++ˡ it)) st → F (vars st) τ → F Γ τ
     onDone   : ∀ {Γ} → G Γ []
     onBind   : ∀ {Γ τ fs} (n : String) → F Γ τ → G Γ fs → G Γ ((n , τ) ∷ fs)

@@ -92,13 +92,13 @@ branch c = branchAs (showExpr c) c
 -- event values inside, `forEachWith "jets" ("ht" ≔ … ⨾ done) (…)`.
 forEachWith : ∀ {Γ vs} (name : String) {p : T (is-just (findColl name Γ))}
               (values : Exprs Γ vs)
-            → Analysis (inner (proj₁ (fromIsJust (findColl name Γ) p)) (vars vs ++ˡ Γ))
+            → Analysis (inner (fields (fromIsJust (findColl name Γ) p)) (vars vs ++ˡ Γ))
             → Analysis Γ
 forEachWith {Γ} name {p} values body =
-  each (proj₂ (fromIsJust (findColl name Γ) p)) values body
+  each (collRef (fromIsJust (findColl name Γ) p)) values body
 
 forEach : ∀ {Γ} (name : String) {p : T (is-just (findColl name Γ))}
-        → Analysis (inner (proj₁ (fromIsJust (findColl name Γ) p)) Γ) → Analysis Γ
+        → Analysis (inner (fields (fromIsJust (findColl name Γ) p)) Γ) → Analysis Γ
 forEach name {p} body = forEachWith name {p} done body
 
 -- Convenience combinator matching `channelsWithLabels` in haskell-atlas.

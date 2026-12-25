@@ -2,7 +2,8 @@
 
 -- What a renaming means on rows, expressions and core programs
 -- (`docs/Language.md`). `Reads ρ r r′` says that `r` holds, at the
--- column `ρ` gives, what `r′` holds at each column. Then on `r` the renaming of
+-- column `ρ` gives, what `r′` holds at each column; for a collection, the same
+-- objects, whatever the two maxima. Then on `r` the renaming of
 -- a thing does what the thing does on `r′`:
 --
 --   * `rename-eval`: expressions have the same value, at every point;
@@ -16,6 +17,7 @@ open import Data.List.Base using (List; []; _∷_; _++_; concatMap)
 open import Data.List.Properties using (concatMap-cong)
 open import Data.Rational.Base using (ℚ; _*_; _+_; _≤ᵇ_)
 import Data.Rational.Properties as ℚP
+open import Data.Refinement using (value)
 open import Relation.Nullary.Decidable.Core using (does)
 open import Relation.Binary.PropositionalEquality
   using (_≡_; refl; sym; trans; cong; cong₂)
@@ -42,12 +44,17 @@ private variable
 ------------------------------------------------------------------------
 
 Reads : Ren Γ Δ → Row Γ → Row Δ → Set
-Reads {Δ = Δ} ρ r r′ = ∀ {c} (x : Ref Δ c) → lookupRow r (ren ρ x) ≡ lookupRow r′ x
+Reads {Δ = Δ} ρ r r′ = ∀ {c} (x : Ref Δ c) → lookupSource r (ren ρ x) ≡ lookupRow r′ x
+
+-- So a collection has the same objects.
+reads-objects : ∀ {m} (ρ : Ren Γ Δ) r r′ → Reads ρ r r′ → (c : Ref Δ (objs m fs))
+              → objects r (source (ren ρ c)) ≡ objects r′ c
+reads-objects ρ r r′ q c = cong value (q c)
 
 -- The row of `Δ` that `r` holds.
 pull : Ren Γ Δ → Row Γ → Row Δ
 pull []      r = []
-pull (x ∷ ρ) r = lookupRow r x ∷ pull ρ r
+pull (x ∷ ρ) r = lookupSource r x ∷ pull ρ r
 
 pull-reads : (ρ : Ren Γ Δ) (r : Row Γ) → Reads ρ r (pull ρ r)
 pull-reads (x ∷ ρ) r here      = refl
@@ -64,35 +71,40 @@ reads-pull : (ρ : Ren Γ Δ) (r : Row Γ) (r′ : Row Δ) → Reads ρ r r′ �
 reads-pull ρ r r′ q = row-ext _ _ λ x → trans (sym (pull-reads ρ r x)) (q x)
 
 pull-id : (r : Row Γ) → pull idʳ r ≡ r
-pull-id r = reads-pull idʳ r r (λ x → cong (lookupRow r) (ren-id x))
+pull-id r = reads-pull idʳ r r (λ x → trans (cong (lookupSource r) (ren-id x)) (lookup-itself r x))
 
 pull-∘ : ∀ {Θ} (ρ : Ren Γ Δ) (σ : Ren Δ Θ) (r : Row Γ)
        → pull (ρ ∘ʳ σ) r ≡ pull σ (pull ρ r)
 pull-∘ ρ σ r = reads-pull (ρ ∘ʳ σ) r _ λ x →
-  trans (cong (lookupRow r) (ren-∘ ρ σ x))
-        (trans (pull-reads ρ r (ren σ x)) (pull-reads σ (pull ρ r) x))
+  trans (cong (lookupSource r) (ren-∘ ρ σ x))
+        (trans (reads-through (ren σ x)) (pull-reads σ (pull ρ r) x))
+  where
+    reads-through : ∀ {c} (x : Source _ c)
+                  → lookupSource r (through (ren ρ) x) ≡ lookupSource (pull ρ r) x
+    reads-through {val _}    x            = pull-reads ρ r x
+    reads-through {objs _ _} (within x p) = cong (loosen p) (pull-reads ρ r x)
 
 private
   lookup-toScalar : ∀ Γ (r : Row Γ) (x : Ref Γ (val τ))
                   → lookupRow (scalarRow Γ r) (toScalar Γ x) ≡ lookupRow r x
   lookup-toScalar (column _ (val _) ∷ Γ)  (v ∷ r) here      = refl
   lookup-toScalar (column _ (val _) ∷ Γ)  (v ∷ r) (there x) = lookup-toScalar Γ r x
-  lookup-toScalar (column _ (objs _) ∷ Γ) (v ∷ r) (there x) = lookup-toScalar Γ r x
+  lookup-toScalar (column _ (objs _ _) ∷ Γ) (v ∷ r) (there x) = lookup-toScalar Γ r x
 
   scalars-reads : ∀ {Γ} Δ (ρ : Ren Γ Δ) (r : Row Γ) (r′ : Row Δ) → Reads ρ r r′
                 → Reads (innerʳ [] ρ) (scalarRow Γ r) (scalarRow Δ r′)
   scalars-reads {Γ} (column _ (val σ) ∷ Δ) ρ₀@(y ∷ ρ) r (v ∷ r′) q here =
-    trans (cong (lookupRow (scalarRow Γ r)) (ren-inner-toScalar ρ₀ here))
+    trans (cong (lookupSource (scalarRow Γ r)) (ren-inner-toScalar ρ₀ here))
           (trans (lookup-toScalar Γ r y) (q here))
   scalars-reads {Γ} (column n (val σ) ∷ Δ) ρ₀@(y ∷ ρ) r (v ∷ r′) q (there x) =
-    trans (cong (lookupRow (scalarRow Γ r)) (tail x))
+    trans (cong (lookupSource (scalarRow Γ r)) (tail x))
           (scalars-reads Δ ρ r r′ (λ z → q (there z)) x)
     where
       tail : ∀ {c} (x : Ref (scalars Δ) c)
            → ren (innerʳ [] ρ₀) (there x) ≡ ren (innerʳ [] ρ) x
       tail x = trans (ren-inner-[] ρ₀ (there x)) (sym (ren-inner-[] ρ x))
-  scalars-reads {Γ} (column _ (objs _) ∷ Δ) ρ₀@(y ∷ ρ) r (v ∷ r′) q x =
-    trans (cong (lookupRow (scalarRow Γ r))
+  scalars-reads {Γ} (column _ (objs _ _) ∷ Δ) ρ₀@(y ∷ ρ) r (v ∷ r′) q x =
+    trans (cong (lookupSource (scalarRow Γ r))
                 (trans (ren-inner-[] ρ₀ x) (sym (ren-inner-[] ρ x))))
           (scalars-reads Δ ρ r r′ (λ z → q (there z)) x)
 
@@ -102,17 +114,17 @@ inner-reads : ∀ fs (ρ : Ren Γ Δ) r r′ → Reads ρ r r′ → (o : ORow f
 inner-reads []       ρ r r′ q [] x = scalars-reads _ ρ r r′ q x
 inner-reads (_ ∷ fs) ρ r r′ q (v ∷ o) here = refl
 inner-reads (_ ∷ fs) ρ r r′ q (v ∷ o) (there x) =
-  trans (cong (lookupRow (v ∷ innerRow o r)) (ren-inner-there fs ρ x))
-        (inner-reads fs ρ r r′ q o x)
+  trans (cong (lookupSource (v ∷ innerRow o r)) (ren-inner-there fs ρ x))
+        (trans (lookup-past₁ v (innerRow o r) (ren (innerʳ fs ρ) x)) (inner-reads fs ρ r r′ q o x))
 
 under-reads : ∀ vs (ρ : Ren Γ Δ) r r′ → Reads ρ r r′ → (w : ORow vs)
             → Reads (underʳ vs ρ) (bindRow w r) (bindRow w r′)
 under-reads [] ρ r r′ q [] x =
-  trans (cong (lookupRow r) (ren-under-[] ρ x)) (q x)
+  trans (cong (lookupSource r) (ren-under-[] ρ x)) (q x)
 under-reads (_ ∷ vs) ρ r r′ q (v ∷ w) here = refl
 under-reads (_ ∷ vs) ρ r r′ q (v ∷ w) (there x) =
-  trans (cong (lookupRow (v ∷ bindRow w r)) (ren-under-there vs ρ x))
-        (under-reads vs ρ r r′ q w x)
+  trans (cong (lookupSource (v ∷ bindRow w r)) (ren-under-there vs ρ x))
+        (trans (lookup-past₁ v (bindRow w r) (ren (underʳ vs ρ) x)) (under-reads vs ρ r r′ q w x))
 
 ------------------------------------------------------------------------
 -- Expressions
@@ -153,12 +165,12 @@ rename-eval u ρ r r′ q (varied v s a b) with active u v s
 ... | false = rename-eval u ρ r r′ q a
 rename-eval u ρ r r′ q (fold {fs} c items start step result) =
   cong (λ s → evalExpr u (asRow s) result)
-       (trans (cong (cata _) (q c))
+       (trans (cong (cata _) (reads-objects ρ r r′ q c))
               (cata-cong refl
                  (λ s o → cong (λ i → evalExprs u (stepRow s i) step)
                             (renames-eval u (innerʳ fs ρ) _ _
                                (inner-reads fs ρ r r′ q o) items))
-                 (lookupRow r′ c)))
+                 (objects r′ c)))
 
 renames-eval u ρ r r′ q done         = refl
 renames-eval u ρ r r′ q (n ≔ e ⨾ es) =
@@ -187,7 +199,7 @@ run-rename u ρ r r′ q w (define {vs} es a) =
         (run-rename u (underʳ vs ρ) _ _
            (under-reads vs ρ r r′ q (evalExprs u r′ es)) w a)
 run-rename u ρ r r′ q w (forObjects {fs} {vs} c es a) =
-  trans (cong (concatMap _) (q c))
+  trans (cong (concatMap _) (reads-objects ρ r r′ q c))
         (concatMap-cong
           (λ o → trans
              (cong (λ v → run u (innerRow o (bindRow v r)) w
@@ -197,4 +209,4 @@ run-rename u ρ r r′ q w (forObjects {fs} {vs} c es a) =
                 (inner-reads fs (underʳ vs ρ) _ _
                    (under-reads vs ρ r r′ q (evalExprs u r′ es)) o)
                 w a))
-          (lookupRow r′ c))
+          (objects r′ c))

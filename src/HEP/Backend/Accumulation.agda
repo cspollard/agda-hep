@@ -14,18 +14,16 @@
 --   * `slotted`:  every value has a slot for its cell, and the cells in the slots
 --                 are ended.
 --
--- The slots are a static number, because a collection has at most `m` objects.
--- Every collection has the same bound here; it will come with the collection.
--- The number of values an event keeps is then bounded by the syntax
--- (`atMost`): bags of bounded size are a monad graded by (ℕ, 1, ·), with sums
--- that add the bounds, and `atMost` is the bound of an analysis. It holds of
+-- The slots are a static number, because the schema gives the most objects of
+-- each collection. The number of values an event keeps is then bounded by the syntax
+-- (`valuesAtMost`): bags of bounded size are a monad graded by (ℕ, 1, ·), with sums
+-- that add the bounds, and `valuesAtMost` is the bound of an analysis. It holds of
 -- the meaning by `HEP.Semantics.Bounded.kept-atMost`.
-open import Data.Nat.Base using (ℕ; _+_; _*_; _≡ᵇ_; _≤ᵇ_)
-
-module HEP.Backend.Accumulation (m : ℕ) where
+module HEP.Backend.Accumulation where
 
 open import Data.Bool.Base using (Bool; true; false; if_then_else_)
 open import Data.List.Base using (List; []; _∷_; length; filterᵇ)
+open import Data.Nat.Base using (ℕ; _+_; _*_; _≡ᵇ_; _≤ᵇ_)
 open import Data.Product.Base using (_,_)
 open import Data.String.Base using (String)
 
@@ -76,20 +74,20 @@ keepsOnce : Kindᵒ → String → Analysis Γ → Bool
 keepsOnce k h a = fillsOnceAt h (counted k a)
 
 -- How many rows a generator gives for one, at most.
+boundᵏ : Kind Γ Δ → ℕ
+boundᵏ (filters _) = 1
+boundᵏ maps        = 1
+boundᵏ (repeats m) = m
+
 boundᵍ : Gen Γ Δ → ℕ
-boundᵍ g = rows (kindᵍ g)
-  where
-    rows : ∀ {Γ Δ} → Kind Γ Δ → ℕ
-    rows (filters _) = 1
-    rows maps        = 1
-    rows repeats     = m
+boundᵍ g = boundᵏ (kindᵍ g)
 
 -- How many values an event keeps for the output at path `h`, at most.
-atMost : String → String → Analysis Γ → ℕ
-atMost h p empty     = 0
-atMost h p (a ∥ b)   = atMost h p a + atMost h p b
-atMost h p (leaf l)  = length (filterᵇ (λ q → sameHist q h) (pathsˡ p l))
-atMost h p (act g a) = boundᵍ g * atMost h (belowᵍ p g) a
+valuesAtMost : String → String → Analysis Γ → ℕ
+valuesAtMost h p empty     = 0
+valuesAtMost h p (a ∥ b)   = valuesAtMost h p a + valuesAtMost h p b
+valuesAtMost h p (leaf l)  = length (filterᵇ (λ q → sameHist q h) (pathsˡ p l))
+valuesAtMost h p (act g a) = boundᵍ g * valuesAtMost h (belowᵍ p g) a
 
 -- Up to this many cells, a kernel ends all of them. On `coarse` in `exe/Emit.agda`,
 -- with 2, that is 15-40% faster than slots; with 20 cells it is slower.

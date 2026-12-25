@@ -8,8 +8,8 @@ open import Data.Bool.Base using (Bool; if_then_else_)
 open import Data.List.Base
   using (List; []; _∷_; _++_; map; concat; take; length; applyUpTo)
 open import Data.List.Properties using (length-++; ++-identityʳ; map-applyUpTo)
-open import Data.Nat.Base using (ℕ; zero; suc; _+_; _∸_)
-open import Data.Nat.Properties using ([m+n]∸[m+o]≡n∸o; +-assoc)
+open import Data.Nat.Base using (ℕ; zero; suc; _+_; _∸_; _⊓_)
+open import Data.Nat.Properties using ([m+n]∸[m+o]≡n∸o; +-assoc; m+n∸m≡n; ⊓-comm; ∸-distribʳ-⊓)
 open import Data.Product.Base using (_,_)
 open import Data.Rational.Base using (ℚ)
 open import Data.String.Base using (String)
@@ -28,6 +28,18 @@ objectAt []                nums bools j = []
 objectAt ((n , num)  ∷ fs) nums bools j = nums n j ∷ objectAt fs nums bools j
 objectAt ((n , bool) ∷ fs) nums bools j = bools n j ∷ objectAt fs nums bools j
 
+-- The first `m` of a range of indices is a range.
+range-take : ∀ m lo hi → take m (range lo hi) ≡ range lo (hi ⊓ (lo + m))
+range-take m lo hi =
+  trans (take-applyUpTo (lo +_) m (hi ∸ lo))
+        (cong (applyUpTo (lo +_)) (trans (sym (cong (_⊓ (hi ∸ lo)) (m+n∸m≡n lo m)))
+          (trans (⊓-comm (lo + m ∸ lo) (hi ∸ lo)) (sym (∸-distribʳ-⊓ lo hi (lo + m))))))
+  where
+    take-applyUpTo : ∀ {A : Set} (f : ℕ → A) m n → take m (applyUpTo f n) ≡ applyUpTo f (m ⊓ n)
+    take-applyUpTo f zero    n       = refl
+    take-applyUpTo f (suc m) zero    = refl
+    take-applyUpTo f (suc m) (suc n) = cong (f 0 ∷_) (take-applyUpTo (λ k → f (suc k)) m n)
+
 ------------------------------------------------------------------------
 -- Rows read from columns looked up by name
 ------------------------------------------------------------------------
@@ -36,7 +48,7 @@ scalarsFrom : (String → ℚ) → (String → Bool) → ∀ Γ → Row (scalars
 scalarsFrom nums bools []                        = []
 scalarsFrom nums bools (column n (val num)  ∷ Γ) = nums n ∷ scalarsFrom nums bools Γ
 scalarsFrom nums bools (column n (val bool) ∷ Γ) = bools n ∷ scalarsFrom nums bools Γ
-scalarsFrom nums bools (column _ (objs _)   ∷ Γ) = scalarsFrom nums bools Γ
+scalarsFrom nums bools (column _ (objs _ _)   ∷ Γ) = scalarsFrom nums bools Γ
 
 -- What the body of a `sum` reads: object fields by `ons`/`obools`, event
 -- columns by `nums`/`bools`.
@@ -70,7 +82,7 @@ scalarRow-from (column n (val num)  ∷ Γ) (x ∷ r) a =
   cong₂ _∷_ (sym (agreeNum a here)) (scalarRow-from Γ r (drop-head a))
 scalarRow-from (column n (val bool) ∷ Γ) (x ∷ r) a =
   cong₂ _∷_ (sym (agreeBool a here)) (scalarRow-from Γ r (drop-head a))
-scalarRow-from (column n (objs _)   ∷ Γ) (x ∷ r) a = scalarRow-from Γ r (drop-head a)
+scalarRow-from (column n (objs _ _)   ∷ Γ) (x ∷ r) a = scalarRow-from Γ r (drop-head a)
 
 innerRow-from : ∀ {nums bools} fs {Γ} (ons : String → ℕ → ℚ) obools j (r : Row Γ)
               → Agrees nums bools r
@@ -90,7 +102,7 @@ private
     lookup-scalarsNum nums bools Γ c
   lookup-scalarsNum nums bools (column n (val bool) ∷ Γ) (there c) =
     lookup-scalarsNum nums bools Γ c
-  lookup-scalarsNum nums bools (column _ (objs _)   ∷ Γ) c         =
+  lookup-scalarsNum nums bools (column _ (objs _ _)   ∷ Γ) c         =
     lookup-scalarsNum nums bools Γ c
 
   lookup-scalarsBool : ∀ nums bools Γ (c : Ref (scalars Γ) (val bool))
@@ -100,7 +112,7 @@ private
     lookup-scalarsBool nums bools Γ c
   lookup-scalarsBool nums bools (column n (val num)  ∷ Γ) (there c) =
     lookup-scalarsBool nums bools Γ c
-  lookup-scalarsBool nums bools (column _ (objs _)   ∷ Γ) c         =
+  lookup-scalarsBool nums bools (column _ (objs _ _)   ∷ Γ) c         =
     lookup-scalarsBool nums bools Γ c
 
 lookup-innerNum : ∀ ons obools nums bools fs Γ (c : Ref (inner fs Γ) (val num))
@@ -133,7 +145,7 @@ eventRow : (nums : String → ℚ) (bools : String → Bool) → ∀ Γ → Row 
 eventRow nums bools []                        = []
 eventRow nums bools (column n (val num)  ∷ Γ) = nums n ∷ eventRow nums bools Γ
 eventRow nums bools (column n (val bool) ∷ Γ) = bools n ∷ eventRow nums bools Γ
-eventRow nums bools (column _ (objs _)   ∷ Γ) = [] ∷ eventRow nums bools Γ
+eventRow nums bools (column _ (objs _ _)   ∷ Γ) = firsts _ [] ∷ eventRow nums bools Γ
 
 private
   eventRow-num : ∀ nums bools Γ (c : Ref Γ (val num))
@@ -141,14 +153,14 @@ private
   eventRow-num nums bools (column n (val num)  ∷ Γ) here      = refl
   eventRow-num nums bools (column n (val num)  ∷ Γ) (there c) = eventRow-num nums bools Γ c
   eventRow-num nums bools (column n (val bool) ∷ Γ) (there c) = eventRow-num nums bools Γ c
-  eventRow-num nums bools (column _ (objs _)   ∷ Γ) (there c) = eventRow-num nums bools Γ c
+  eventRow-num nums bools (column _ (objs _ _)   ∷ Γ) (there c) = eventRow-num nums bools Γ c
 
   eventRow-bool : ∀ nums bools Γ (c : Ref Γ (val bool))
                 → bools (refName c) ≡ lookupRow (eventRow nums bools Γ) c
   eventRow-bool nums bools (column n (val bool) ∷ Γ) here      = refl
   eventRow-bool nums bools (column n (val bool) ∷ Γ) (there c) = eventRow-bool nums bools Γ c
   eventRow-bool nums bools (column n (val num)  ∷ Γ) (there c) = eventRow-bool nums bools Γ c
-  eventRow-bool nums bools (column _ (objs _)   ∷ Γ) (there c) = eventRow-bool nums bools Γ c
+  eventRow-bool nums bools (column _ (objs _ _)   ∷ Γ) (there c) = eventRow-bool nums bools Γ c
 
 eventRow-agrees : ∀ nums bools Γ → Agrees nums bools (eventRow nums bools Γ)
 eventRow-agrees nums bools Γ = record

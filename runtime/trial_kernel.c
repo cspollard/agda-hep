@@ -1,5 +1,6 @@
 /* Differential test of the trial kernels (`HEP.MLIR.Trial`) on the events of
  * `expected.h`: every cell of the output against the specification (`trial.h`).
+ * Some events have more objects than the schemas allow.
  * This is testing on finitely many events, not a proof.
  *
  * With a number of events as argument, it instead times the kernels against
@@ -26,12 +27,14 @@ static flat flat_of(double *data, int64_t n) {
 
 /* The events, by schema. */
 static struct {
-  int64_t n, objects;
+  int64_t n, objects, muons;
   const double *pt, *njets, *toy_weight;
   const uint8_t *toy_trig, *barrel;
   const double *met, *jet_pt, *jet_weight;
   const int64_t *offsets;
   const uint8_t *btag, *jet_trig;
+  const int64_t *muon_offsets;
+  const double *muon_pt;
 } ev;
 
 #define TOY_TYPES hep_col_f64 *, hep_col_f64 *, hep_col_u8 *, hep_col_u8 *, hep_col_f64 *
@@ -49,6 +52,12 @@ static struct {
   hep_col_i64 c2 = hep_i64(ev.offsets, ev.n + 1);                            \
   hep_col_u8 c4 = hep_u8(ev.btag, ev.objects), c5 = hep_u8(ev.jet_trig, ev.n);
 #define JET_ARGS &c1, &c2, &c3, &c4, &c5, &w
+
+#define BOTH_TYPES hep_col_f64 *, hep_col_i64 *, hep_col_f64 *, hep_col_u8 *, hep_col_i64 *, hep_col_f64 *, hep_col_u8 *, hep_col_f64 *
+#define BOTH_COLUMNS                                                         \
+  JET_COLUMNS hep_col_i64 c6 = hep_i64(ev.muon_offsets, ev.n + 1);           \
+  hep_col_f64 c7 = hep_f64(ev.muon_pt, ev.muons);
+#define BOTH_ARGS &c1, &c2, &c3, &c4, &c6, &c7, &c5, &w
 
 typedef void kernel(int64_t, int64_t, double *, int64_t, const double *);
 typedef void finalizer(hep_hist *, hep_cutflow *);
@@ -121,6 +130,7 @@ int main(int argc, char **argv) {
   ev.toy_trig = ev_pass_trig, ev.barrel = ev_is_barrel;
   ev.met = jet_met, ev.jet_pt = jet_pt, ev.jet_weight = jet_weight;
   ev.offsets = jet_offsets, ev.btag = jet_btag, ev.jet_trig = jet_pass_trig;
+  ev.muons = N_MUONS, ev.muon_offsets = muon_offsets, ev.muon_pt = muon_pt;
   int fails = 0;
   for (size_t k = 0; k < sizeof trials / sizeof *trials; ++k) fails += check(&trials[k]);
   return fails != 0;

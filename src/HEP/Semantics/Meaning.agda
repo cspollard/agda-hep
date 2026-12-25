@@ -189,13 +189,13 @@ meaning-arr : ∀ u (f : Γ ⇒ Δ) (a : Analysis Δ) w r
          → meaning u (along f a) w r ≡ meaning u a w (⟦ f ⟧⇒ u r)
 meaning-arr u f a w r = trans (act-meaning u (arrᵍ f) a w r) (add-𝟏 (meaning u a) w (⟦ f ⟧⇒ u r))
 
-meaning-each : ∀ u (c : Ref Γ (objs fs)) (es : Exprs Γ vs) (a : Analysis (inner fs (vars vs ++ˡ Γ))) w r
+meaning-each : ∀ {m} u (c : Ref Γ (objs m fs)) (es : Exprs Γ vs) (a : Analysis (inner fs (vars vs ++ˡ Γ))) w r
           → meaning u (each c es a) w r
             ≡ concatMap (λ o → meaning u a w (innerRow o (bindRow (evalExprs u r es) r)))
-                        (lookupRow r c)
+                        (objects r c)
 meaning-each u c es a w r =
   trans (act-meaning u (eachᵍ c es) a w r)
-        (add-ones (meaning u a) (λ o → innerRow o (bindRow (evalExprs u r es) r)) w (lookupRow r c))
+        (add-ones (meaning u a) (λ o → innerRow o (bindRow (evalExprs u r es) r)) w (objects r c))
 
 meaning-bind : ∀ u (es : Exprs Γ vs) (a : Analysis (vars vs ++ˡ Γ)) w r
           → meaning u (bind es a) w r ≡ meaning u a w (bindRow (evalExprs u r es) r)

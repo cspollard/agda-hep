@@ -25,7 +25,7 @@ open import Codegen.Emit using (Names; module Emit)
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis using (Expr; Exprs; Analysis)
-open import HEP.DSL.Rename using (Ren; []; _∷_; idʳ; ren; rename; innerʳ)
+open import HEP.DSL.Rename using (Ren; []; _∷_; idʳ; ren; rename; innerʳ; source; module Within)
 open import HEP.DSL.Arrow using (wk)
 open import HEP.Core.Rename using (renameᵖ)
 open import HEP.DSL.Point using (Point; active; nominal)
@@ -82,8 +82,8 @@ lowerScalar {Γ} ws index bound u = go
     go (notB a)        = gen notI ∘ go a
     go (ite {τ} c t f) = select τ (go c) (go t) (go f)
     go (varied v s a b) = if active u v s then go b else go a
-    go (fold {fs} c items start step result) =
-      gen (foldOver (refName c) fs Γ ws (resolves u items) (resolves u start)
+    go (fold {fs} {m = m} c items start step result) =
+      gen (foldOver (refName c) m fs Γ ws (resolves u items) (resolves u start)
              (resolves u step) (resolve u result))
         ∘ ⟨ index , bound ⟩
 
@@ -140,19 +140,22 @@ lowerIn-root σ u e = lowerScalar (ws σ) (index σ) (bound σ) u (rename (ρ σ
 
 -- `each` becomes one `eachObj`, which carries its body, renamed to the input
 -- columns and the values bound so far. The body reads those values too.
-loopRoot : ∀ {Γ₀ Γ I fs vs} (p : Plan) (n : ℕ) (s : Scratch)
+loopRoot : ∀ {Γ₀ Γ I fs vs m} (p : Plan) (n : ℕ) (s : Scratch)
          → ((s : Summary) → Site s → Point → Bool)
-         → RootSc Γ₀ Γ I → Ref Γ (objs fs) → Exprs Γ vs
+         → RootSc Γ₀ Γ I → Ref Γ (objs m fs) → Exprs Γ vs
          → Program (inner fs (vars vs ++ˡ Γ))
          → KernelCtx I → KernelFn p n s I
 loopRoot {Γ₀} {fs = fs} {vs} p n s needed σ c es body ctx =
-  gen (eachObj p n s needed u (refName (ren (ρ σ) c)) fs Γ₀ (vs ++ˡ ws σ)
+  gen (eachObj p n s needed u (refName (source at)) (Within.bound at) fs Γ₀ (vs ++ˡ ws σ)
          (renameᵖ (innerʳ fs (joinʳ vs (ρ σ))) body))
     ∘ ⟨ π₂ , ⟨ ⟨ index σ ∘ π₁ ∘ π₁ , π₂ ∘ π₁ ⟩
               , ⟨ KernelCtx.kMask ctx ∘ π₁ ∘ π₁
                 , ⟨ KernelCtx.kWeight ctx ∘ π₁ ∘ π₁
                   , appendT vs (lowerAll (lowerIn-root σ) u es) (bound σ) ∘ π₁ ∘ π₁ ⟩ ⟩ ⟩ ⟩
-  where u = KernelCtx.kUniverse ctx
+  where
+    u  = KernelCtx.kUniverse ctx
+    -- The collection of the input, with its own maximum.
+    at = ren (ρ σ) c
 
 rootScope : (Γ₀ : Schema) (p : Plan) (n : ℕ) (s : Scratch)
           → ((s : Summary) → Site s → Point → Bool) → Scope p n s
@@ -224,7 +227,7 @@ fieldArgs c ((n , τ) ∷ fs) =
 columnArgs : Schema → String
 columnArgs []             = ""
 columnArgs ((n ∶ τ) ∷ Γ)  = "%col_" ++ n ++ ": " ++ memrefTy τ ++ ", " ++ columnArgs Γ
-columnArgs ((c ∶* fs) ∷ Γ) =
+columnArgs ((c ∶* fs atMost _) ∷ Γ) =
   "%off_" ++ c ++ ": memref<?xi64>, " ++ fieldArgs c fs ++ columnArgs Γ
 
 fieldNames : String → Fields → String
@@ -234,12 +237,12 @@ fieldNames c ((n , _) ∷ fs) = "%obj_" ++ c ++ "." ++ n ++ ", " ++ fieldNames c
 columnNames : Schema → String
 columnNames []              = ""
 columnNames ((n ∶ _) ∷ Γ)   = "%col_" ++ n ++ ", " ++ columnNames Γ
-columnNames ((c ∶* fs) ∷ Γ) = "%off_" ++ c ++ ", " ++ fieldNames c fs ++ columnNames Γ
+columnNames ((c ∶* fs atMost _) ∷ Γ) = "%off_" ++ c ++ ", " ++ fieldNames c fs ++ columnNames Γ
 
 columnTypes : Schema → String
 columnTypes []              = ""
 columnTypes ((_ ∶ τ) ∷ Γ)   = memrefTy τ ++ ", " ++ columnTypes Γ
-columnTypes ((_ ∶* fs) ∷ Γ) = "memref<?xi64>, " ++ fieldTypes fs ++ columnTypes Γ
+columnTypes ((_ ∶* fs atMost _) ∷ Γ) = "memref<?xi64>, " ++ fieldTypes fs ++ columnTypes Γ
   where
     fieldTypes : Fields → String
     fieldTypes []             = ""
@@ -342,7 +345,8 @@ private
 -- `@name(columns…, %weight, %begin, %end, %hist, %cutflow)`: a single fused
 -- `scf.for` over indices `[begin, end)` that ADDS its fills into `%hist` and its
 -- counts into `%cutflow` (so results from different calls merge, and the caller
--- zeroes both first; the two must not overlap). An index is an event.
+-- zeroes both first; the two must not overlap). An index is an event. Of a
+-- collection it reads the first objects, up to the maximum that `Γ` gives.
 --
 -- The update is a private function, `@name_body`, that the loop calls and that
 -- writes the buffers in place. With the tensors carried by the loop instead,

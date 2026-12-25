@@ -406,7 +406,7 @@ private
           same : ctxPath there′ ≡ p′
           same = cong (foldl joinPath (ctxPath ctx)) path
       go (_ ∷ _ ∷ _)         (s≤s ()) _
-  act-≤ h g a ctx ih repeats _ _ unfill =
+  act-≤ h g a ctx ih (repeats _) _ _ unfill =
     subst (λ l → length l ≤ 0) (sym (unfilled h (act g a) ctx unfill)) z≤n
 
   -- Outside loops, an event fills `h` no more often than it passes leaves of `h`.
@@ -494,13 +494,13 @@ private
   leavesᵏ-[] : ∀ {Δ} (k : Kind Γ Δ) → leavesᵏ k [] ≡ []
   leavesᵏ-[] (filters _) = refl
   leavesᵏ-[] maps        = refl
-  leavesᵏ-[] repeats     = refl
+  leavesᵏ-[] (repeats _) = refl
 
   loopsᵏ-false : ∀ {Δ} (k : Kind Γ Δ) {l f ls} → l ≡ false → f ≡ false → ls ≡ []
                → loopsᵏ k l f ls ≡ false
   loopsᵏ-false (filters _) e _ _       = e
   loopsᵏ-false maps        e _ refl    = cong₂ _∨_ e refl
-  loopsᵏ-false repeats     _ e _       = e
+  loopsᵏ-false (repeats _) _ e _       = e
 
   unfilled-leaves : ∀ h p (a : Analysis Γ) → fills h p a ≡ false → leaves h p a ≡ []
   unfilled-leaves h p empty     _ = refl

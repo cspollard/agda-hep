@@ -19,6 +19,7 @@ module HEP.DSL.Rename where
 
 open import Data.Bool.Base using (Bool; true; false; _∧_; not; if_then_else_; T)
 open import Data.Bool.ListAction using (any)
+import Data.Nat.Properties as ℕP
 open import Data.List.Base using (List; []; _∷_) renaming (_++_ to _++ˡ_; map to mapˡ)
 open import Data.Maybe.Base using (Maybe; just; nothing; is-just)
 open import Data.Product.Base using (_×_; _,_; proj₁; proj₂)
@@ -26,7 +27,7 @@ open import Data.String.Base using (String)
 import Data.String.Properties as StrP
 open import Relation.Binary.PropositionalEquality
   using (_≡_; refl; sym; trans; cong; cong₂)
-open import Relation.Nullary.Decidable.Core using (does)
+open import Relation.Nullary.Decidable.Core using (does; yes; no)
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
@@ -126,15 +127,24 @@ private
   usable ((a , _) ∷ ps) Δ =
     has a (mapˡ colName Δ) ∧ not (has a (mapˡ proj₁ ps)) ∧ usable ps Δ
 
+  -- The column called `name`, if it can stand for one of type `c`.
+  findSource : String → (c : CTy) (Γ : Schema) → Maybe (Source Γ c)
+  findSource name (val τ)     Γ = findRef name (val τ) Γ
+  findSource name (objs n fs) Γ with findColl name Γ
+  ... | nothing = nothing
+  ... | just (someColl {m} {gs} x) with gs ≟ᶠˢ fs | m ℕP.≤? n
+  ...   | yes refl | yes p = just (within x p)
+  ...   | _        | _     = nothing
+
   match : List (String × String) → ∀ Γ Δ → Maybe (Ren Γ Δ)
   match ps Γ []               = just []
-  match ps Γ (column n c ∷ Δ) with findRef (target ps n) c Γ | match ps Γ Δ
+  match ps Γ (column n c ∷ Δ) with findSource (target ps n) c Γ | match ps Γ Δ
   ... | just x  | just ρ  = just (x ∷ ρ)
   ... | just _  | nothing = nothing
   ... | nothing | _       = nothing
 
 -- `renaming? ps Γ Δ` takes each column of `Δ` to the column of `Γ` with the
--- same name and type, or, if `(name in Δ , name in Γ)` is in `ps`, with the name
+-- same name and type (for a collection, a maximum that is not larger), or, if `(name in Δ , name in Γ)` is in `ps`, with the name
 -- given there.
 renaming? : List (String × String) → ∀ Γ Δ → Maybe (Ren Γ Δ)
 renaming? ps Γ Δ = if usable ps Δ then match ps Γ Δ else nothing

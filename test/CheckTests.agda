@@ -66,7 +66,7 @@ private
   -- Names that would not print as distinct MLIR arguments.
   Odd : Schema
   Odd = "p t" ∶ num ∷ "x" ∶ num ∷ "x" ∶ bool
-        ∷ "o" ∶* (("a.b" , num) ∷ ("c" , num) ∷ ("c" , bool) ∷ []) ∷ []
+        ∷ "o" ∶* (("a.b" , num) ∷ ("c" , num) ∷ ("c" , bool) ∷ []) atMost 8 ∷ []
 
   _ : check {Odd} empty
       ≡ badName "p t" ∷ repeatedName "x" ∷ badName "a.b" ∷ repeatedName "c" ∷ []

@@ -23,6 +23,7 @@ module HEP.DSL.Generators where
 open import Data.Bool.Base using (Bool; false; true; if_then_else_)
 open import Data.List.Base using (List; []; _∷_; [_]; foldl) renaming (_++_ to _++ˡ_)
 open import Data.Maybe.Base using (Maybe; just; nothing)
+open import Data.Nat.Base using (ℕ)
 open import Data.Nat.Show using (show)
 open import Data.Quiver using (Quiver)
 open import Data.String.Base using (String; _++_)
@@ -55,7 +56,7 @@ data Gen (Γ : Schema) : Schema → Set where
   -- A pure map between schemas.
   arrᵍ    : ∀ {Δ} → Γ ⇒ Δ → Gen Γ Δ
   -- Once per object of a collection, with values computed once per event.
-  eachᵍ   : ∀ {fs vs} → Ref Γ (objs fs) → Exprs Γ vs → Gen Γ (inner fs (vars vs ++ˡ Γ))
+  eachᵍ   : ∀ {fs vs m} → Ref Γ (objs m fs) → Exprs Γ vs → Gen Γ (inner fs (vars vs ++ˡ Γ))
   -- New scalar columns, in front of the schema.
   bindᵍ   : ∀ {vs} → Exprs Γ vs → Gen Γ (vars vs ++ˡ Γ)
 
@@ -142,22 +143,23 @@ rescaleᵍ k c (arrᵍ f)     = arrᵍ f
 rescaleᵍ k c (eachᵍ r es) = eachᵍ r es
 rescaleᵍ k c (bindᵍ es)   = bindᵍ es
 
--- How many rows it gives. Say `repeats` if in doubt: `HEP.Backend.FillsOnce`
--- then keeps a total for each event.
+-- How many rows it gives, at most: a number that the syntax gives, as kernels
+-- need it. With `repeats`, even of 1, `HEP.Backend.FillsOnce` keeps a total for
+-- each event.
 data Kind (Γ : Schema) : Schema → Set where
   -- At most the row itself, and only if these cuts hold.
   filters : List (Expr Γ bool) → Kind Γ Γ
   -- At most one row, of any kind.
   maps    : ∀ {Δ} → Kind Γ Δ
-  -- Any number of rows.
-  repeats : ∀ {Δ} → Kind Γ Δ
+  -- At most this many rows.
+  repeats : ∀ {Δ} → ℕ → Kind Γ Δ
 
 kindᵍ : Gen Γ Δ → Kind Γ Δ
 kindᵍ (withinᵍ _)  = filters []
 kindᵍ (keepᵍ c)    = filters [ c ]
 kindᵍ (weighᵍ _ _) = filters []
 kindᵍ (arrᵍ _)     = maps
-kindᵍ (eachᵍ _ _)  = repeats
+kindᵍ (eachᵍ {m = m} _ _) = repeats m
 kindᵍ (bindᵍ _)    = maps
 
 -- The generators of plain steps (`HEP.DSL.Step`): cuts, weights and arrows.
@@ -208,7 +210,7 @@ renameᵍ ρ (weighᵍ k w) = renamed (weighᵍ k (rename ρ w)) ρ
 -- Only the arrow changes: what comes after it reads the same columns.
 renameᵍ ρ (arrᵍ f)     = renamed (arrᵍ (renameArr ρ f)) idʳ
 renameᵍ ρ (eachᵍ {fs} {vs} c es) =
-  renamed (eachᵍ (ren ρ c) (renames ρ es)) (innerʳ fs (underʳ vs ρ))
+  renamed (eachᵍ (source (ren ρ c)) (renames ρ es)) (innerʳ fs (underʳ vs ρ))
 renameᵍ ρ (bindᵍ {vs} es) = renamed (bindᵍ (renames ρ es)) (underʳ vs ρ)
 
 private
@@ -222,7 +224,7 @@ renameᵍ-id (keepᵍ c)    = cong (λ c → renamed (keepᵍ c) idʳ) (rename-i
 renameᵍ-id (weighᵍ k w) = cong (λ w → renamed (weighᵍ k w) idʳ) (rename-id w)
 renameᵍ-id (arrᵍ f)     = cong (λ f → renamed (arrᵍ f) idʳ) (renameArr-id f)
 renameᵍ-id (eachᵍ {fs} {vs} c es) =
-  cong₃ (λ c es σ → renamed (eachᵍ c es) σ) (ren-id c) (renames-id es)
+  cong₃ (λ c es σ → renamed (eachᵍ (source c) es) σ) (ren-id c) (renames-id es)
         (trans (cong (innerʳ fs) (underʳ-id vs)) (innerʳ-id fs))
 renameᵍ-id (bindᵍ {vs} es) =
   cong₂ (λ es σ → renamed (bindᵍ es) σ) (renames-id es) (underʳ-id vs)
@@ -230,7 +232,7 @@ renameᵍ-id (bindᵍ {vs} es) =
 private
   idʳ-∘ : idʳ {Γ} ≡ idʳ ∘ʳ idʳ
   idʳ-∘ = ren-ext _ _ λ x →
-    sym (trans (ren-∘ idʳ idʳ x) (cong (ren idʳ) (ren-id x)))
+    sym (trans (ren-∘ idʳ idʳ x) (through-id (ren idʳ x)))
 
 renameᵍ-∘ : (ρ : Ren Γ₀ Γ) (σ : Ren Γ Δ) (g : Gen Δ Θ)
           → let inner-σ = renameᵍ σ g
@@ -242,7 +244,7 @@ renameᵍ-∘ ρ σ (weighᵍ k w) = cong (λ w → renamed (weighᵍ k w) (ρ �
 renameᵍ-∘ ρ σ (arrᵍ f)     =
   cong₂ (λ f τ → renamed (arrᵍ f) τ) (renameArr-∘ ρ σ f) idʳ-∘
 renameᵍ-∘ ρ σ (eachᵍ {fs} {vs} c es) =
-  cong₃ (λ c es τ → renamed (eachᵍ c es) τ) (ren-∘ ρ σ c) (renames-∘ ρ σ es)
+  cong₃ (λ c es τ → renamed (eachᵍ (source c) es) τ) (ren-∘ ρ σ c) (renames-∘ ρ σ es)
         (trans (cong (innerʳ fs) (underʳ-∘ vs ρ σ))
                (innerʳ-∘ fs (underʳ vs ρ) (underʳ vs σ)))
 renameᵍ-∘ ρ σ (bindᵍ {vs} es) =

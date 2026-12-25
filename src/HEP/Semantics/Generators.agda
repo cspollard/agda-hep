@@ -64,7 +64,7 @@ gen u (keepᵍ c)    r = if evalExpr u r c then [ 𝟏 , r ] else []
 gen u (weighᵍ _ w) r = [ ([] , evalExpr u r w) , r ]
 gen u (arrᵍ f)     r = [ 𝟏 , ⟦ f ⟧⇒ u r ]
 gen u (eachᵍ {fs} c es) r =
-  map (λ o → 𝟏 , innerRow {fs} o (bindRow (evalExprs u r es) r)) (lookupRow r c)
+  map (λ o → 𝟏 , innerRow {fs} o (bindRow (evalExprs u r es) r)) (objects r c)
 gen u (bindᵍ es)   r = [ 𝟏 , bindRow (evalExprs u r es) r ]
 
 generators : Point → Morphism Gens (Underlying₀ 𝕂)

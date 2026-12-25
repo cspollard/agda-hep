@@ -50,7 +50,7 @@ select bool c t f = gen selectI ∘ ⟨ c , ⟨ t , f ⟩ ⟩
 -- `load` reads a column; there are no collections, so no folds.
 module Lower {A : Obj} {Δ : Schema}
              (load : ∀ {τ} → Ref Δ (val τ) → A ⇒ ValObj τ)
-             (flat : ∀ {gs} → Ref Δ (objs gs) → ⊥) where
+             (flat : ∀ {m gs} → Ref Δ (objs m gs) → ⊥) where
 
   lowerOne : ∀ {τ} → Expr Δ τ → A ⇒ ValObj τ
   lowerOne (col r)         = load r
@@ -153,7 +153,7 @@ eachLoad fs Γ vs coll =
 record BodySc (Γ : Schema) (A : Obj) : Set where
   field
     load : ∀ {τ} → Ref Γ (val τ) → A ⇒ ValObj τ
-    flat : ∀ {gs} → Ref Γ (objs gs) → ⊥
+    flat : ∀ {m gs} → Ref Γ (objs m gs) → ⊥
 
 open BodySc
 
@@ -170,8 +170,8 @@ boundLoad (_ ∷ us) get load here      = get here
 boundLoad (_ ∷ us) get load (there r) = boundLoad us (λ b → get (there b)) load r
 
 private
-  noBound : ∀ {Γ} us → (∀ {gs} → Ref Γ (objs gs) → ⊥)
-          → ∀ {gs} → Ref (vars us ++ˡ Γ) (objs gs) → ⊥
+  noBound : ∀ {Γ} us → (∀ {m gs} → Ref Γ (objs m gs) → ⊥)
+          → ∀ {m gs} → Ref (vars us ++ˡ Γ) (objs m gs) → ⊥
   noBound []       flat r         = flat r
   noBound (_ ∷ us) flat (there r) = noBound us flat r
 
@@ -207,8 +207,8 @@ lowerBody p n s needed u coll fs Γ vs body =
 private
   -- Bodies hold no loops of their own.
   printBody : PrintGen ΣHEP
-  printBody = printWith (λ _ _ _ _ _ _ _ _ _ _ _ → [])
-                        (λ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ → [])
+  printBody = printWith (λ _ _ _ _ _ _ _ _ _ _ _ _ → [])
+                        (λ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ → [])
 
   open Emit printBody using (printBlockWith)
 
@@ -247,15 +247,19 @@ private
   loopYield next []          = []
   loopYield next tys@(_ ∷ _) = ("  scf.yield " ++ commas next ++ " : " ++ commas tys) ∷ []
 
-  -- The bounds of the objects of the event at `i`, as `r_lo` and `r_hi`.
-  bounds : (coll r i : String) → List String
-  bounds coll r i =
+  -- The bounds of the objects of the event at `i`, the first `top` it owns, as
+  -- `r_lo` and `r_hi`.
+  bounds : (coll : String) (top : ℕ) (r i : String) → List String
+  bounds coll top r i =
       (r ++ "_one = arith.constant 1 : index")
     ∷ (r ++ "_i1 = arith.addi " ++ i ++ ", " ++ r ++ "_one : index")
     ∷ (r ++ "_o0 = memref.load %off_" ++ coll ++ "[" ++ i ++ "] : memref<?xi64>")
     ∷ (r ++ "_o1 = memref.load %off_" ++ coll ++ "[" ++ r ++ "_i1] : memref<?xi64>")
     ∷ (r ++ "_lo = arith.index_cast " ++ r ++ "_o0 : i64 to index")
-    ∷ (r ++ "_hi = arith.index_cast " ++ r ++ "_o1 : i64 to index")
+    ∷ (r ++ "_end = arith.index_cast " ++ r ++ "_o1 : i64 to index")
+    ∷ (r ++ "_top = arith.constant " ++ show top ++ " : index")
+    ∷ (r ++ "_max = arith.addi " ++ r ++ "_lo, " ++ r ++ "_top : index")
+    ∷ (r ++ "_hi = arith.minui " ++ r ++ "_end, " ++ r ++ "_max : index")
     ∷ []
 
   namesFrom : (fs : Fields) → List String → Names (TupObj fs)
@@ -266,7 +270,7 @@ private
   -- `r` = `result` of the fold over the objects of the event at `i`. The loop's
   -- results are read by the result's block; `r` then copies its value.
   loopLines : LoopPrinter
-  loopLines coll fs Γ ws {st = st} {τ = τ} items start step result bound r i
+  loopLines coll top fs Γ ws {st = st} {τ = τ} items start step result bound r i
     with printBlockWith (r ++ "_z") (cseC (emit (lowerStart start))) (ext ε ⟨⟩) 0
        | printBlockWith (r ++ "_e") (cseC (emit (lowerTurn fs Γ ws coll items step)))
                         (ext ε (((‵ i , ‵ (r ++ "_j")) , namesFrom ws bound)
@@ -275,7 +279,7 @@ private
                         (ext ε (stateNames (r ++ "_s") st 0)) 0
   ... | startLines , z | lines , next | resultLines , ‵ x =
       startLines
-      ++ˡ bounds coll r i
+      ++ˡ bounds coll top r i
       ++ˡ loopHead (r ++ "_j") (r ++ "_lo") (r ++ "_hi") (r ++ "_one")
         (names (stateNames (r ++ "_s") st 0)) (names (stateNames (r ++ "_acc") st 0))
         (names z) (types st)
@@ -309,7 +313,7 @@ private
   -- from `h`, `cf` to `hr`, `cr` and the scratch from `scr` to `scr′`. `t` is
   -- its stamp. `vals` names the body's event values. Names inside start with `hr`.
   eachLines : EachPrinter
-  eachLines p n s needed u coll fs Γ vs body h cf scr i t mask wgt vals r cr scr′
+  eachLines p n s needed u coll top fs Γ vs body h cf scr i t mask wgt vals r cr scr′
     with printBlockWith (r ++ "_b") (cseC (emit (lowerBody p n s needed u coll fs Γ vs body)))
            (ext ε (((((‵ i , ‵ (r ++ "_j")) , (‵ mask , ‵ wgt)) , namesFrom vs vals)
                     , ‵ t)
@@ -319,7 +323,7 @@ private
           cty = cutShapeStr (nVarSlots p) n
           also : List String → String
           also = foldr (λ x rest → ", " ++ x ++ rest) ""
-      in bounds coll r i
+      in bounds coll top r i
       ++ˡ (r ++ ", " ++ cr ++ also scr′ ++ " = scf.for " ++ r ++ "_j = " ++ r ++ "_lo to " ++ r ++ "_hi step "
              ++ r ++ "_one iter_args(" ++ r ++ "_ha = " ++ h ++ ", " ++ r ++ "_ca = " ++ cf
              ++ also (zipWith (λ a b → a ++ " = " ++ b) (scratchLike s r) scr)

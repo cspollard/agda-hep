@@ -16,7 +16,8 @@ open import Relation.Nullary.Decidable.Core using (does)
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis using (Expr; Exprs; col; lit; litB; add; mul; ge; eqN; andB; orB; notB; ite; varied; fold; done; _≔_⨾_)
-open import HEP.DSL.Arrow using (_⇒_; []; _∷ᵉ_; _∷ᶜ_; valuesOf)
+open import HEP.DSL.Arrow using (_⇒_; []; _∷ᵉ_; _∷≤_; valuesOf)
+open import HEP.DSL.Renaming using (lookupSource)
 open import HEP.DSL.Uses
 open import HEP.DSL.Param using (Param)
 open import HEP.DSL.Point
@@ -67,7 +68,7 @@ evalExpr-unused π r (fold c items start step result) p =
                             (evalExprs-unused π
                                (stepRow s (evalExprs nominal (innerRow o r) items)) step
                                (∨-false (usesAll π step) rest₂)))
-                         (lookupRow r c)))
+                         (objects r c)))
   where
     rest₁ : usesAll π start ∨ usesAll π step ∨ uses π result ≡ false
     rest₁ = ∨-falseʳ (usesAll π items) p
@@ -101,7 +102,7 @@ arr-unused π r []       _ = refl
 arr-unused π r (e ∷ᵉ f) p =
   cong₂ _∷_ (evalExpr-unused π r e (∨-false (uses π e) p))
             (arr-unused π r f (∨-falseʳ (uses π e) p))
-arr-unused π r (x ∷ᶜ f) p = cong (lookupRow r x ∷_) (arr-unused π r f p)
+arr-unused π r (x ∷≤ f) p = cong (lookupSource r x ∷_) (arr-unused π r f p)
 
 ------------------------------------------------------------------------
 -- Agreement on the parameters mentioned
@@ -166,7 +167,7 @@ evalExpr-agree π π′ r (fold c items start step result) n =
                             (evalExprs-agree π π′
                                (stepRow s (evalExprs π′ (innerRow o r) items)) step
                                (agreeˡ (exprsVars step) (exprVars result) n₂)))
-                         (lookupRow r c)))
+                         (objects r c)))
   where
     rest₁ = unionˢ (exprsVars step) (exprVars result)
     rest₀ = unionˢ (exprsVars start) rest₁
@@ -184,4 +185,4 @@ arr-agree π π′ r []       _ = refl
 arr-agree π π′ r (e ∷ᵉ f) a =
   cong₂ _∷_ (evalExpr-agree π π′ r e (agreeˡ (exprVars e) (exprsVars (valuesOf f)) a))
             (arr-agree π π′ r f (agreeʳ (exprVars e) (exprsVars (valuesOf f)) a))
-arr-agree π π′ r (x ∷ᶜ f) a = cong (lookupRow r x ∷_) (arr-agree π π′ r f a)
+arr-agree π π′ r (x ∷≤ f) a = cong (lookupSource r x ∷_) (arr-agree π π′ r f a)

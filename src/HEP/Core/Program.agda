@@ -71,7 +71,7 @@ data Program (Γ : Schema) : Set where
   onlyIf : Expr Γ bool → Program Γ → Program Γ
   scale : Expr Γ num → Program Γ → Program Γ
   put   : (s : Summary) → Site s → Expr Γ (Arg s) → Program Γ
-  forObjects  : ∀ {fs vs} → Ref Γ (objs fs) → Exprs Γ vs
+  forObjects  : ∀ {fs vs m} → Ref Γ (objs m fs) → Exprs Γ vs
         → Program (inner fs (vars vs ++ˡ Γ)) → Program Γ
   define  : ∀ {vs} → Exprs Γ vs → Program (vars vs ++ˡ Γ) → Program Γ
 
@@ -101,7 +101,7 @@ run u r w (put s k e) =
   let x = evalExpr u r e
   in emission s k (index s k x) (Reducer.act (reducer s) w (entry s x)) ∷ []
 run u r w (forObjects {fs} c es a) =
-  concatMap (λ o → run u (innerRow {fs} o (bindRow (evalExprs u r es) r)) w a) (lookupRow r c)
+  concatMap (λ o → run u (innerRow {fs} o (bindRow (evalExprs u r es) r)) w a) (objects r c)
 run u r w (define es a) = run u (bindRow (evalExprs u r es) r) w a
 
 runStream : Point → Program Γ → List (Event Γ) → List Emission
@@ -142,7 +142,7 @@ run-scale u r v w (put s k e) =
   cong (λ z → emission s k _ z ∷ [])
        (sym (Reducer.act-act (reducer s) v w _))
 run-scale u r v w (define es a) = run-scale u (bindRow (evalExprs u r es) r) v w a
-run-scale u r v w (forObjects {fs} c es a) = over (lookupRow r c)
+run-scale u r v w (forObjects {fs} c es a) = over (objects r c)
   where
     at : ORow fs → Row (inner fs _)
     at o = innerRow {fs} o (bindRow (evalExprs u r es) r)

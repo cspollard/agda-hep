@@ -1,7 +1,7 @@
 /* Differential test: run the compiled kernels on the events in `expected.h`
  * and compare every histogram cell with `binState` (`HEP.Core.Program`), whose
  * squares are of each event's total, and every cutflow cell with
- * `HEP.Backend.Cutflow`.
+ * `HEP.Backend.Cutflow`. Some events have more objects than the schemas allow.
  * This is testing on finitely many events, not a proof. */
 #include <math.h>
 #include <stdio.h>
@@ -43,6 +43,24 @@
                         cutflow);                                           \
   }
 
+#define BOTH_KERNEL(name)                                                   \
+  void _mlir_ciface_##name(hep_col_f64 *, hep_col_i64 *, hep_col_f64 *,     \
+                           hep_col_u8 *, hep_col_i64 *, hep_col_f64 *,      \
+                           hep_col_u8 *, hep_col_f64 *, int64_t, int64_t,   \
+                           hep_hist *, hep_cutflow *);                      \
+  static void run_##name(BUFFERS) {                                         \
+    hep_col_f64 met = hep_f64(jet_met, N_EVENTS),                           \
+                pt = hep_f64(jet_pt, N_JETS),                               \
+                mu = hep_f64(muon_pt, N_MUONS),                             \
+                w = hep_f64(jet_weight, N_EVENTS);                          \
+    hep_col_i64 off = hep_i64(jet_offsets, N_EVENTS + 1),                   \
+                mu_off = hep_i64(muon_offsets, N_EVENTS + 1);               \
+    hep_col_u8 btag = hep_u8(jet_btag, N_JETS),                             \
+               tr = hep_u8(jet_pass_trig, N_EVENTS);                        \
+    _mlir_ciface_##name(&met, &off, &pt, &btag, &mu_off, &mu, &tr, &w,      \
+                        begin, end, hist, cutflow);                         \
+  }
+
 #define ANALYSIS(name, KERNEL)                                              \
   KERNEL(name)                                                              \
   void _mlir_ciface_##name##_finalize(hep_hist *hist, hep_cutflow *cutflow)
@@ -57,6 +75,12 @@ ANALYSIS(calib, TOY_KERNEL);
 ANALYSIS(bound, JET_KERNEL);
 ANALYSIS(moved, JET_KERNEL);
 ANALYSIS(good, JET_KERNEL);
+ANALYSIS(jets3, JET_KERNEL);
+ANALYSIS(coarse3, JET_KERNEL);
+ANALYSIS(bound3, JET_KERNEL);
+ANALYSIS(good3, JET_KERNEL);
+ANALYSIS(good7, JET_KERNEL);
+ANALYSIS(both, BOTH_KERNEL);
 
 typedef void finalizer(hep_hist *, hep_cutflow *);
 
@@ -158,6 +182,16 @@ static int check(const analysis *a) {
   return fails;
 }
 
+/* The same analysis and columns with two maxima must give different results, or
+ * the comparisons above would not see a kernel that ignores the maximum. */
+static int maximum_matters(const char *name, const double *a, const double *b,
+                           size_t cells) {
+  size_t differ = differing(a, b, cells);
+  printf("%s %s: the maximum changes %zu cells\n", differ ? "ok  " : "FAIL",
+         name, differ);
+  return differ == 0;
+}
+
 int main(void) {
 #define ENTRY(name, NAME, CUTFLOW, PATHS, CONDS)                           \
   {#name, run_##name,                                                      \
@@ -170,10 +204,17 @@ int main(void) {
       WITH_CUTS(demo, DEMO), WITH_CUTS(edge, EDGE), WITH_CUTS(split, SPLIT),
       WITH_CUTS(jets, JETS), WITH_CUTS(coarse, COARSE),
       WITH_CUTS(calib, CALIB), WITH_CUTS(bound, BOUND), WITH_CUTS(moved, MOVED),
-      WITH_CUTS(good, GOOD),
+      WITH_CUTS(good, GOOD), WITH_CUTS(jets3, JETS3), WITH_CUTS(coarse3, COARSE3),
+      WITH_CUTS(bound3, BOUND3), WITH_CUTS(good3, GOOD3), WITH_CUTS(good7, GOOD7),
+      WITH_CUTS(both, BOTH),
       ENTRY(flat, FLAT, NULL, NULL, NULL), ENTRY(twice, TWICE, NULL, NULL, NULL)};
   int fails = 0;
   for (size_t k = 0; k < sizeof all / sizeof *all; ++k)
     fails += check(&all[k]);
+#define MATTERS(few, many) \
+  fails += maximum_matters(#few, few##_expected, many##_expected, \
+                           sizeof few##_expected / sizeof *few##_expected);
+  MATTERS(jets3, jets) MATTERS(coarse3, coarse) MATTERS(bound3, bound)
+  MATTERS(good3, good) MATTERS(good7, good)
   return fails != 0;
 }

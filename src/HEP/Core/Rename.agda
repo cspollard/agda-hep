@@ -19,5 +19,5 @@ renameᵖ ρ (scale v a) = scale (rename ρ v) (renameᵖ ρ a)
 renameᵖ ρ (put moments site e) = put moments site (rename ρ e)
 renameᵖ ρ (put counts k e)     = put counts k (rename ρ e)
 renameᵖ ρ (forObjects {fs} {vs} c es a) =
-  forObjects (ren ρ c) (renames ρ es) (renameᵖ (innerʳ fs (underʳ vs ρ)) a)
+  forObjects (source (ren ρ c)) (renames ρ es) (renameᵖ (innerʳ fs (underʳ vs ρ)) a)
 renameᵖ ρ (define {vs} es a) = define (renames ρ es) (renameᵖ (underʳ vs ρ) a)

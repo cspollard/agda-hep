@@ -12,18 +12,18 @@
 --   * in a scratch, for `scanned` and `slotted`. It is zero before and after
 --     each point, so all points share it.
 --
--- A collection has at most `m` objects: of an event with more, the first `m` in
--- the order of the input are its objects, in folds and in loops alike. So what
--- is lowered is the meaning of the analysis on `HEP.Semantics.Bounded.cut m`
--- of the event, and each site keeps at most as many values as it has slots.
+-- A collection has at most as many objects as the schema says: of an event with
+-- more, the first ones in the order of the input are its objects, in folds and in
+-- loops alike (`range`). So what is lowered is the meaning of the analysis on the
+-- event truncated (`HEP.DSL.Types.truncate`), and each site keeps at most as many
+-- values as it has slots.
 --
 -- A lowered analysis is a map `I × S → S`, with `I` what has been computed on
 -- the way (the event's index, bound values, the object's index) and `S` that
 -- state with the buffers.
+module HEP.MLIR.Trial.Lower where
+
 open import Data.Nat.Base using (ℕ; zero; suc; _+_; _*_; _≡ᵇ_)
-
-module HEP.MLIR.Trial.Lower (m : ℕ) where
-
 open import Data.Bool.Base using (Bool; true; false; _∧_; not; if_then_else_)
 open import Data.Empty using (⊥-elim)
 open import Data.List.Base using (List; []; _∷_; [_]; map; foldr; length; filterᵇ; deduplicateᵇ; upTo; zip) renaming (_++_ to _++ˡ_)
@@ -33,7 +33,7 @@ open import Data.String.Base using (String)
 
 open import Syntax.Ty using (Obj; 𝟙; Scalar; i1; f64; index; scalar; ‵_) renaming (_×_ to _×ₒ_)
 
-open import HEP.DSL.Types
+open import HEP.DSL.Types hiding (objects)
 open import HEP.DSL.Expr using (Expr; Exprs; col; lit; litB; add; mul; ge; eqN; andB; orB; notB; ite; varied; fold; done; _≔_⨾_)
 open import HEP.DSL.Analysis using (Analysis; empty; _∥_; module FreeAnalyses)
 open import HEP.DSL.Arrow using (valuesOf; columnsOf)
@@ -41,10 +41,10 @@ open import HEP.DSL.Dependence using (sameHist; reaches; selects)
 open import HEP.DSL.Generators
 open import HEP.DSL.Output using (Written; Outputˢ; foldᵒ; nums; Cells; inOne; inBins; _×ᶜ_; asWritten; histʷ; tallyʷ)
 open import HEP.DSL.Point using (Point; active; nominal)
-open import HEP.DSL.Rename using (Ren; ren)
+open import HEP.DSL.Rename using (Ren; ren; source)
 open import HEP.DSL.Sites using (cutSites)
 open import HEP.DSL.Variations using (universes)
-open import HEP.Backend.Accumulation m
+open import HEP.Backend.Accumulation
 open import HEP.Backend.Plan
 open import HEP.Semantics.Written using (size)
 open import HEP.MLIR.Sig
@@ -95,28 +95,29 @@ component {fs = _ ∷ _} (there r) = component r ∘ π₂
 record Scope (Γ : Schema) (I : Obj) : Set where
   field
     read  : ∀ {τ} → Ref Γ (val τ) → I ⇒ ValObj τ
-    name  : ∀ {fs} → Ref Γ (objs fs) → String
+    -- The collection of the input that is meant, and the most objects it has.
+    coll  : ∀ {m fs} → Ref Γ (objs m fs) → String ×ᵖ ℕ
     event : I ⇒ IDX
 
 open Scope
 
 _under_ : Scope Γ I → J ⇒ I → Scope Γ J
-σ under k = record { read = λ r → read σ r ∘ k ; name = name σ ; event = event σ ∘ k }
+σ under k = record { read = λ r → read σ r ∘ k ; coll = coll σ ; event = event σ ∘ k }
 
 moved : Ren Γ Δ → Scope Γ I → Scope Δ I
-moved ρ σ = record { read = λ r → read σ (ren ρ r) ; name = λ r → name σ (ren ρ r) ; event = event σ }
+moved ρ σ = record { read = λ r → read σ (ren ρ r) ; coll = λ r → coll σ (source (ren ρ r)) ; event = event σ }
 
 -- The columns of an event.
 columns : Scope Γ IDX
 columns = record
   { read  = λ { {num} r → prim (loadNum (refName r)) ; {bool} r → prim (loadMask (refName r)) }
-  ; name  = refName
+  ; coll  = λ { {m} r → refName r , m }
   ; event = id }
 
 -- Values computed already, ahead of the columns.
 binding : ∀ vs → I ⇒ TupObj vs → Scope Γ I → Scope (vars vs ++ˡ Γ) I
 binding {I = I} vs v σ = record
-  { read = λ r → at vs v (read σ) r ; name = names vs ; event = event σ }
+  { read = λ r → at vs v (read σ) r ; coll = colls vs ; event = event σ }
   where
     at : ∀ {Γ} us → I ⇒ TupObj us → (∀ {τ} → Ref Γ (val τ) → I ⇒ ValObj τ)
        → ∀ {τ} → Ref (vars us ++ˡ Γ) (val τ) → I ⇒ ValObj τ
@@ -124,20 +125,20 @@ binding {I = I} vs v σ = record
     at (_ ∷ us) v rest here      = π₁ ∘ v
     at (_ ∷ us) v rest (there r) = at us (π₂ ∘ v) rest r
 
-    names : ∀ us {fs} → Ref (vars us ++ˡ _) (objs fs) → String
-    names []       r         = name σ r
-    names (_ ∷ us) (there r) = names us r
+    colls : ∀ us {m fs} → Ref (vars us ++ˡ _) (objs m fs) → String ×ᵖ ℕ
+    colls []       r         = coll σ r
+    colls (_ ∷ us) (there r) = colls us r
 
 -- The fields of the object at the index `j` of collection `c`.
 object : ∀ fs → String → I ⇒ IDX → Scope Γ I → Scope (inner fs Γ) I
 object {I = I} fs c j σ = record
-  { read = at fs ; name = λ r → ⊥-elim (noColls fs r) ; event = event σ }
+  { read = at fs ; coll = λ r → ⊥-elim (noColls fs r) ; event = event σ }
   where
     ofEvent : ∀ Γ → (∀ {τ} → Ref Γ (val τ) → I ⇒ ValObj τ)
            → ∀ {τ} → Ref (scalars Γ) (val τ) → I ⇒ ValObj τ
     ofEvent (column _ (val _) ∷ Γ)  f here      = f here
     ofEvent (column _ (val _) ∷ Γ)  f (there r) = ofEvent Γ (λ x → f (there x)) r
-    ofEvent (column _ (objs _) ∷ Γ) f r         = ofEvent Γ (λ x → f (there x)) r
+    ofEvent (column _ (objs _ _) ∷ Γ) f r         = ofEvent Γ (λ x → f (there x)) r
 
     field′ : ∀ τ → String → I ⇒ ValObj τ
     field′ num  f = prim (loadObjNum c f) ∘ j
@@ -151,15 +152,15 @@ object {I = I} fs c j σ = record
 -- Values alone.
 values : ∀ vs → I ⇒ TupObj vs → Scope (vars vs) I
 values vs v = record
-  { read = λ r → component r ∘ v ; name = λ r → ⊥-elim (noCollsV vs r) ; event = idx 0 }
+  { read = λ r → component r ∘ v ; coll = λ r → ⊥-elim (noCollsV vs r) ; event = idx 0 }
 
 joined : ∀ fs {gs} → I ⇒ TupObj fs → I ⇒ TupObj gs → I ⇒ TupObj (fs ++ˡ gs)
 joined []       v w = w
 joined (_ ∷ fs) v w = ⟨ π₁ ∘ v , joined fs (π₂ ∘ v) w ⟩
 
--- The objects of the event, as a range of indices.
-objects : String → I ⇒ IDX → I ⇒ (IDX ×ₒ IDX)
-objects c i =
+-- The objects of the event, as a range of indices: the first `m` it owns.
+range : String ×ᵖ ℕ → I ⇒ IDX → I ⇒ (IDX ×ₒ IDX)
+range (c , m) i =
   ⟨ first , gen minI ∘ ⟨ gen (offset c) ∘ (i +ᵢ 1) , gen addI ∘ ⟨ first , idx m ⟩ ⟩ ⟩
   where first = gen (offset c) ∘ i
 
@@ -182,13 +183,13 @@ module _ (u : Point) where
     expr {I = I} σ (fold {fs} {it} {st} c items start step result) =
       expr (values st id) result
         ∘ gen (loop turn)
-        ∘ ⟨ objects (name σ c) (event σ) , ⟨ id , exprs (values [] !) start ⟩ ⟩
+        ∘ ⟨ range (coll σ c) (event σ) , ⟨ id , exprs (values [] !) start ⟩ ⟩
       where
         turn : ((I ×ₒ IDX) ×ₒ TupObj st) ⇒ TupObj st
         turn = exprs (values (st ++ˡ it) id) step ∘ joined st π₂ (exprs onObject items ∘ π₁)
           where
             onObject : Scope (inner fs _) (I ×ₒ IDX)
-            onObject = object fs (name σ c) π₂ (σ under π₁)
+            onObject = object fs (proj₁ (coll σ c)) π₂ (σ under π₁)
 
     exprs : ∀ {fs} → Scope Γ I → Exprs Γ fs → I ⇒ TupObj fs
     exprs σ done         = !
@@ -200,7 +201,7 @@ module _ (u : Point) where
 
 -- The inputs `θ` of an output, from place `k` on.
 given : ∀ fs → ℕ → Scope (vars fs) I
-given fs k = record { read = at fs k ; name = λ r → ⊥-elim (noCollsV fs r) ; event = idx 0 }
+given fs k = record { read = at fs k ; coll = λ r → ⊥-elim (noCollsV fs r) ; event = idx 0 }
   where
     at : ∀ fs → ℕ → Ref (vars fs) (val τ) → I ⇒ ValObj τ
     at ((_ , num)  ∷ fs) k here      = gen (input k) ∘ !
@@ -554,9 +555,9 @@ module AtPoint (z : Sizes) (slots n : ℕ) (u : Point) (vᵘ : ℕ) (live : List
           ∘ ⟨ ⟨ π₁ , exprs u σ (valuesOf f) ∘ π₁ ⟩ , π₂ ⟩
       -- The objects of an event that did not get here are not looped over, so in
       -- the loop it did.
-      go (act (eachᵍ {fs} {vs} r es) a) =
+      go (act (eachᵍ {fs} {vs} {m} r es) a) =
         provided (c ∘ π₁)
-          (⟨ objects (name σ r) (event σ) , ⟨ w , ⟨ id , exprs u σ es ⟩ ⟩ ⟩ ∘ π₁)
+          (⟨ range (coll σ r) (event σ) , ⟨ w , ⟨ id , exprs u σ es ⟩ ⟩ ⟩ ∘ π₁)
           (gen (loop body) ∘ ⟨ π₁ ∘ π₁ , ⟨ ⟨ π₁ ∘ π₁ ∘ π₁ , π₂ ∘ π₁ ⟩ , π₂ ⟩ ⟩) π₂
         where
           -- It reads the first object's index, the weight, what was computed
@@ -572,7 +573,7 @@ module AtPoint (z : Sizes) (slots n : ℕ) (u : Point) (vᵘ : ℕ) (live : List
             (record { site = site k ; slot₀ = slot₀ k ; rows = rows k * m
                     ; turn = gen addI ∘ ⟨ times m (turn k ∘ before)
                                        , gen subI ∘ ⟨ π₂ , π₁ ∘ π₁ ⟩ ⟩ })
-            (object fs (name σ r) π₂ (binding vs (π₂ ∘ π₂ ∘ π₂ ∘ π₁) (σ under before)))
+            (object fs (proj₁ (coll σ r)) π₂ (binding vs (π₂ ∘ π₂ ∘ π₂ ∘ π₁) (σ under before)))
             (prim (constB true) ∘ !) (π₁ ∘ π₂ ∘ π₁) a
 
   -- The cell `i` of `o` is ended: `end` of its sums goes to the output, and the

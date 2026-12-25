@@ -182,13 +182,13 @@ channel-withSF s k w {a} = exact λ ctx →
 -- Loops over a collection
 ------------------------------------------------------------------------
 
-each-empty : ∀ {fs vs} (c : Ref Γ (objs fs)) (es : Exprs Γ vs)
+each-empty : ∀ {fs vs m} (c : Ref Γ (objs m fs)) (es : Exprs Γ vs)
            → each c es empty ≋ empty
 each-empty c es = exact λ (mkCtx r p w u) →
-  trans (eval-each c es empty r p w u) (concatMap-[] (lookupRow r c))
+  trans (eval-each c es empty r p w u) (concatMap-[] (objects r c))
 
 -- Two loops over one collection are one loop.
-each-∥ : ∀ {fs vs} (c : Ref Γ (objs fs)) (es : Exprs Γ vs)
+each-∥ : ∀ {fs vs m} (c : Ref Γ (objs m fs)) (es : Exprs Γ vs)
            {a b : Analysis (inner fs (vars vs ++ˡ Γ))}
        → each c es (a ∥ b) ≋ (each c es a ∥ each c es b)
 each-∥ c es {a} {b} = ≈ᵗ-≋ (act-⊕ (eachᵍ c es) a b)
@@ -206,12 +206,12 @@ bind-∥ es {a} {b} = exact λ (mkCtx r p w u) →
         (sym (cong₂ _++_ (eval-bind es a r p w u) (eval-bind es b r p w u)))
 
 -- The values of an `each` are a binding around it.
-each-bind : ∀ {fs vs} (c : Ref Γ (objs fs)) (es : Exprs Γ vs)
+each-bind : ∀ {fs vs m} (c : Ref Γ (objs m fs)) (es : Exprs Γ vs)
               (a : Analysis (inner fs (vars vs ++ˡ Γ)))
           → each c es a ≋ bind es (each (past vs c) done a)
 each-bind {vs = vs} c es a = exact λ (mkCtx r p w u) →
   trans (eval-each c es a r p w u)
-    (trans (cong (concatMap _) (sym (lookup-past vs _ r c)))
+    (trans (cong (concatMap _) (sym (objects-past vs _ r c)))
       (sym (trans (eval-bind es (each (past vs c) done a) r p w u)
                   (eval-each (past vs c) done a
                              (bindRow (evalExprs u r es) r) p w u))))

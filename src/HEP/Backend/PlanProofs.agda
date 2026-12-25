@@ -33,7 +33,7 @@ open import Relation.Binary.PropositionalEquality
 open import Relation.Nullary.Decidable.Core using (yes; no; T?; proof; does)
 open import Relation.Nullary.Reflects using (Reflects; invert)
 
-open import HEP.DSL.Types using (Schema; Axis; Row; innerRow; lookupRow; bindRow)
+open import HEP.DSL.Types using (Schema; Axis; Row; innerRow; lookupRow; bindRow; objects)
 open import HEP.DSL.Analysis
 open import HEP.DSL.Arrow using (valuesOf)
 open import HEP.DSL.Generators using (varsˡ; varsᵍ)
@@ -187,7 +187,7 @@ run-sites (define es a) u r w = run-sites a u _ w
 run-sites (forObjects {fs} c es a) u r w =
   AllP.concat⁺ (AllP.map⁺
     (All.universal (λ o → run-sites a u (innerRow {fs} o (bindRow (evalExprs u r es) r)) w)
-                   (lookupRow r c)))
+                   (objects r c)))
 
 sites-planned : ∀ (prog : Program Γ) {s} → s ∈ histSites prog
               → MemHist (proj₁ s) (programHists prog)

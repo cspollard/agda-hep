@@ -4,7 +4,7 @@
 -- (ℕ , ≤ , · , 1). A map `A → Atmost n B` gives at most `n` values, one after
 -- another they multiply (`ext`), and their sums add (`_⊕_`).
 --
--- The bound of an analysis (`HEP.Backend.Accumulation.atMost`) is this grade: 1
+-- The bound of an analysis (`HEP.Backend.Accumulation.valuesAtMost`) is this grade: 1
 -- at a leaf, `m` for a loop over a collection of at most `m` objects.
 -- `HEP.Semantics.Bounded.kept-atMost` proves that it holds of the meaning.
 module HEP.Semantics.Graded where

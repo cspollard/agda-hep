@@ -7,6 +7,9 @@
 --                     arithmetic: every histogram bin and the cutflow.
 -- The C harness `runtime/test_kernel.c` runs the compiled kernels on the same
 -- events and compares. So the expected values are never copied by hand.
+--
+-- The input has events with more objects than the schemas allow. The specification
+-- is given for them truncated.
 module Emit where
 
 open import IO hiding (when)
@@ -30,8 +33,8 @@ open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.DSL.Arrow using (_⇒_; []; _∷ᵉ_; _∷ᶜ_)
 open import HEP.DSL.Step using (along; arrˢ; letˢ; whereˢ; weighˢ; _⨾_)
-open import HEP.DSL.Rename using (renameᵃ; byNameWith)
-open import HEP.DSL.Fold using (sumOver)
+open import HEP.DSL.Rename using (renameᵃ; byName; byNameWith)
+open import HEP.DSL.Fold using (sumOver; countOf)
 open import HEP.DSL.Collection
   using (Coll; from; select; refine; countIn; sumIn; leadingIn; forEachIn
         ; countObjects; weighAll)
@@ -139,7 +142,7 @@ calibratedAnalysis = along calibration
 -- Two arrows, one after the other, on `Jets`. The first hides `met` and adds
 -- `ht` and a condition on it. The second's fold reads all three.
 WithHt Relative : Schema
-WithHt   = "met" ∶ num ∷ "ht" ∶ num ∷ "hard" ∶ bool ∷ "jets" ∶* JetFields
+WithHt   = "met" ∶ num ∷ "ht" ∶ num ∷ "hard" ∶ bool ∷ "jets" ∶* JetFields atMost 20
          ∷ "pass_trig" ∶ bool ∷ []
 Relative = "rel" ∶ num ∷ WithHt
 
@@ -183,7 +186,7 @@ boundAnalysis =
 
 -- Written on a smaller schema with other names, and moved to `Jets`.
 Small : Schema
-Small = "clusters" ∶* JetFields ∷ "energy" ∶ num ∷ []
+Small = "clusters" ∶* JetFields atMost 20 ∷ "energy" ∶ num ∷ []
 
 smallAnalysis : Analysis Small
 smallAnalysis =
@@ -259,6 +262,54 @@ goodAnalysis =
     relJets = select "jets" (ge (# "pt") (# "soft")) ("pt" ≔ # "pt" ⨾ done)
 
 ------------------------------------------------------------------------
+-- Other maxima
+------------------------------------------------------------------------
+
+-- `Jets`, with at most `m` jets. An analysis on `Jets` moves to it for `m ≤ 20`,
+-- and then means the analysis on the first `m` jets.
+JetsUpTo : ℕ → Schema
+JetsUpTo m = "met" ∶ num ∷ "jets" ∶* JetFields atMost m ∷ "pass_trig" ∶ bool ∷ []
+
+upTo3 : Analysis Jets → Analysis (JetsUpTo 3)
+upTo3 = renameᵃ byName
+
+upTo7 : Analysis Jets → Analysis (JetsUpTo 7)
+upTo7 = renameᵃ byName
+
+-- Two collections with maxima of their own.
+MuonFields : Fields
+MuonFields = ("pt" , num) ∷ []
+
+Both : Schema
+Both = "met" ∶ num ∷ "jets" ∶* JetFields atMost 3 ∷ "muons" ∶* MuonFields atMost 2
+     ∷ "pass_trig" ∶ bool ∷ []
+
+-- Folds and loops over each, a fold over one in a loop over the other, a histogram
+-- that both fill with several values of an event in a bin, and a selection: a hard
+-- jet or muon after the maximum does not count.
+bothAnalysis : Analysis Both
+bothAnalysis =
+    hist1D "njets" countAxis (countOf "jets")
+  ∥ hist1D "nmuons" countAxis (countOf "muons")
+  ∥ channel "hard"
+      (when (ge (countIn hardJets) (litN 1))
+        (  hist1D "nmuons" countAxis (countOf "muons")
+         ∥ hist1D "lead" htAxis (leadingIn hardJets (# "pt") (# "pt") (negD 1 0))))
+  ∥ channel "all"
+      (  forEach "jets" (hist1D "pt" wide (varied jes up (# "pt") (mul (# "pt") (lit (dec 125 2)))))
+       ∥ forEach "muons" (withSF "id" (varied wgt up (litN 1) (litN 2)) (hist1D "pt" wide (# "pt"))))
+  ∥ channel "near"
+      (forEachWith "muons" ("ht" ≔ sumOver "jets" (# "pt") ⨾ done)
+        (when (ge (# "ht") (mul (# "pt") (litN 2)))
+          (hist1D "ht" htAxis (add (# "ht") (# "pt")))))
+  where
+    wide : Axis
+    wide = axis 8 0 200
+
+    hardJets : Coll Both (("pt" , num) ∷ [])
+    hardJets = select "jets" (ge (# "pt") (litN 150)) ("pt" ≔ # "pt" ⨾ done)
+
+------------------------------------------------------------------------
 -- Pseudo-random events. All values are multiples of 0.25, so exact in f64,
 -- and many fall exactly on bin edges.
 ------------------------------------------------------------------------
@@ -292,7 +343,7 @@ events (suc k) s₀ =
 nEvents : ℕ
 nEvents = 1003
 
--- Jet events: up to 7 jets each, so there are events with none.
+-- Jets of an event.
 jetsOf : ℕ → ℕ → List (ORow JetFields) × ℕ
 jetsOf zero    s = [] , s
 jetsOf (suc k) s =
@@ -301,20 +352,43 @@ jetsOf (suc k) s =
       rest , s₃ = jetsOf k s₂
   in (quarter pt ∷ (b ≡ᵇ 0) ∷ []) ∷ rest , s₃
 
-jetEvents′ : ℕ → ℕ → List (Event Jets)
+-- The input: 0 to 7 jets in an event, and 19 to 22 in some, so that every maximum
+-- used here is met exactly and passed.
+jetEvents′ : ∀ {m} → ℕ → ℕ → List (RawEvent (JetsUpTo m))
 jetEvents′ zero    _  = []
 jetEvents′ (suc k) s₀ =
   let w   , s₁ = draw s₀ 8
       met , s₂ = draw s₁ 800
-      n   , s₃ = draw s₂ 8
+      n   , s₃ = if k % 50 ≡ᵇ 0 then many (draw s₂ 4) else draw s₂ 8
       js  , s₄ = jetsOf n s₃
       tr  , s₅ = draw s₄ 4
-  in mkEvent (quarter (suc w))
+  in mkRaw (quarter (suc w))
        (quarter met ∷ js ∷ (if tr ≡ᵇ 0 then false else true) ∷ [])
      ∷ jetEvents′ k s₅
+  where
+    many : ℕ × ℕ → ℕ × ℕ
+    many (n , s) = 19 + n , s
 
--- Where each event's jets start, and where the last one's end.
-offsets : ℕ → List (List (ORow JetFields)) → List ℕ
+-- The same events with 0 to 4 muons each.
+bothEvents : List (RawEvent Both)
+bothEvents = go (jetEvents′ {3} nEvents 511) 77
+  where
+    muonsOf : ℕ → ℕ → List (ORow MuonFields) × ℕ
+    muonsOf zero    s = [] , s
+    muonsOf (suc k) s =
+      let pt , s₁ = draw s 800
+          rest , s₂ = muonsOf k s₁
+      in (quarter pt ∷ []) ∷ rest , s₂
+
+    go : List (RawEvent (JetsUpTo 3)) → ℕ → List (RawEvent Both)
+    go []                                    _  = []
+    go (mkRaw w (met ∷ js ∷ trig ∷ []) ∷ es) s₀ =
+      let n  , s₁ = draw s₀ 5
+          ms , s₂ = muonsOf n s₁
+      in mkRaw w (met ∷ js ∷ ms ∷ trig ∷ []) ∷ go es s₂
+
+-- Where each event's objects start, and where the last one's end.
+offsets : ∀ {fs} → ℕ → List (List (ORow fs)) → List ℕ
 offsets n []         = n ∷ []
 offsets n (js ∷ jss) = n ∷ offsets (n + length js) jss
 
@@ -422,34 +496,50 @@ toyData =
   ++ cutArray "edge" edgeAnalysis es
   ++ cutArray "split" splitAnalysis es
 
+-- One analysis: its shape and what the specification gives, on the events
+-- truncated.
+results : ∀ {Γ} → String → String → Analysis Γ → List (RawEvent Γ) → String
+results name NAME a input =
+     cShape NAME a
+  ++ cArray "double" (name ++ "_expected") (map cNum (reference a es))
+  ++ cutArray name a es
+  where es = map truncate input
+
+muonData : String
+muonData =
+  let mss = map (λ e → lookupRaw (rowʳ e) (there (there here))) bothEvents
+      ms  = concatMap (λ x → x) mss
+  in cArray "int64_t" "muon_offsets" (map show (offsets 0 mss))
+  ++ cArray "double" "muon_pt" (map (λ { (pt ∷ []) → cNum pt }) ms)
+  ++ "#define N_MUONS " ++ show (length ms) ++ "\n"
+  ++ results "both" "BOTH" bothAnalysis bothEvents
+
 jetData : String
 jetData =
-  let es = jetEvents′ nEvents 511
-      jss = map (λ e → lookupRow (row e) (there here)) es
+  let es = jetEvents′ {20} nEvents 511
+      jss = map (λ e → lookupRaw (rowʳ e) (there here)) es
       js  = concatMap (λ x → x) jss
-  in cArray "double" "jet_met" (map (λ e → cNum (lookupRow (row e) here)) es)
+  in cArray "double" "jet_met" (map (λ e → cNum (lookupRaw (rowʳ e) here)) es)
   ++ cArray "uint8_t" "jet_pass_trig"
-       (map (λ e → cBool (lookupRow (row e) (there (there here)))) es)
-  ++ cArray "double" "jet_weight" (map (λ e → cNum (weight e)) es)
+       (map (λ e → cBool (lookupRaw (rowʳ e) (there (there here)))) es)
+  ++ cArray "double" "jet_weight" (map (λ e → cNum (weightʳ e)) es)
   ++ cArray "int64_t" "jet_offsets" (map show (offsets 0 jss))
   ++ cArray "double" "jet_pt" (map (λ { (pt ∷ _ ∷ []) → cNum pt }) js)
   ++ cArray "uint8_t" "jet_btag" (map (λ { (_ ∷ b ∷ []) → cBool b }) js)
   ++ "#define N_JETS " ++ show (length js) ++ "\n"
-  ++ cShape "JETS" jetAnalysis
-  ++ cArray "double" "jets_expected" (map cNum (reference jetAnalysis es))
-  ++ cutArray "jets" jetAnalysis es
-  ++ cShape "COARSE" coarseAnalysis
-  ++ cArray "double" "coarse_expected" (map cNum (reference coarseAnalysis es))
-  ++ cutArray "coarse" coarseAnalysis es
-  ++ cShape "BOUND" boundAnalysis
-  ++ cArray "double" "bound_expected" (map cNum (reference boundAnalysis es))
-  ++ cutArray "bound" boundAnalysis es
-  ++ cShape "MOVED" movedAnalysis
-  ++ cArray "double" "moved_expected" (map cNum (reference movedAnalysis es))
-  ++ cutArray "moved" movedAnalysis es
-  ++ cShape "GOOD" goodAnalysis
-  ++ cArray "double" "good_expected" (map cNum (reference goodAnalysis es))
-  ++ cutArray "good" goodAnalysis es
+  ++ results "jets" "JETS" jetAnalysis es
+  ++ results "coarse" "COARSE" coarseAnalysis es
+  ++ results "bound" "BOUND" boundAnalysis es
+  ++ results "moved" "MOVED" movedAnalysis es
+  ++ results "good" "GOOD" goodAnalysis es
+  ++ results "jets3" "JETS3" (upTo3 jetAnalysis) es3
+  ++ results "coarse3" "COARSE3" (upTo3 coarseAnalysis) es3
+  ++ results "bound3" "BOUND3" (upTo3 boundAnalysis) es3
+  ++ results "good3" "GOOD3" (upTo3 goodAnalysis) es3
+  ++ results "good7" "GOOD7" (upTo7 goodAnalysis) es7
+  where
+    es3 = jetEvents′ {3} nEvents 511
+    es7 = jetEvents′ {7} nEvents 511
 
 header : String
 header =
@@ -457,6 +547,7 @@ header =
   ++ "#define N_EVENTS " ++ show nEvents ++ "\n"
   ++ toyData
   ++ jetData
+  ++ muonData
 
 -- Each analysis goes through `compile`, so one that fails a check stops the
 -- run.
@@ -481,6 +572,12 @@ kernels =
   and compile "bound" boundAnalysis
   and compile "moved" movedAnalysis
   and compile "good" goodAnalysis
+  and compile "jets3" (upTo3 jetAnalysis)
+  and compile "coarse3" (upTo3 coarseAnalysis)
+  and compile "bound3" (upTo3 boundAnalysis)
+  and compile "good3" (upTo3 goodAnalysis)
+  and compile "good7" (upTo7 goodAnalysis)
+  and compile "both" bothAnalysis
 
 main : Main
 main = run (write kernels)

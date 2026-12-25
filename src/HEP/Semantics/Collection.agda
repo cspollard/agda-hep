@@ -5,6 +5,7 @@
 -- universe, so a variation in the cut changes which objects there are, and one
 -- in a field their values. Each law holds at every point.
 --
+--   * `elems-≤`: a selection has at most as many objects as its source may have.
 --   * `select-id`: keeping every object with its own fields is the collection.
 --   * `select-fuse`: a selection of a selection is one pass
 --     (without weights).
@@ -16,14 +17,17 @@
 module HEP.Semantics.Collection where
 
 open import Data.Bool.Base using (Bool; true; false; _∧_; _∨_; not; if_then_else_)
-open import Data.List.Base using (List; []; _∷_; _++_; map; filterᵇ; concatMap; foldl; foldr)
+open import Data.List.Base using (List; []; _∷_; _++_; map; filterᵇ; concatMap; foldl; foldr; length)
 import Data.List.Properties as LP
+open import Data.Bool.Properties using (T?)
+open import Data.Nat.Base using (_≤_)
+import Data.Nat.Properties as ℕP
 open import Data.Product.Base using (_,_)
 open import Data.Empty using (⊥)
 open import Data.Rational.Base using (ℚ; 1ℚ; _+_; _*_; _≤ᵇ_)
 import Data.Rational.Properties as ℚP
 open import Relation.Binary.PropositionalEquality
-  using (_≡_; refl; sym; trans; cong; cong₂)
+  using (_≡_; refl; sym; trans; cong; cong₂; subst)
 open import Relation.Nullary.Decidable.Core using (does)
 
 open import HEP.DSL.Types
@@ -52,17 +56,25 @@ private variable
 ------------------------------------------------------------------------
 
 elems : Point → Row Γ → Coll Γ gs → List (ORow gs)
-elems u r (whole c)                = lookupRow r c
+elems u r (whole c)                = objects r c
 elems u r (selectRef c keep fields) =
   map (λ o → evalExprs u (innerRow o r) fields)
-      (filterᵇ (λ o → evalExpr u (innerRow o r) keep) (lookupRow r c))
+      (filterᵇ (λ o → evalExpr u (innerRow o r) keep) (objects r c))
+
+-- No more objects than the source may have.
+elems-≤ : ∀ u (r : Row Γ) (C : Coll Γ gs) → length (elems u r C) ≤ mostOf C
+elems-≤ u r (whole c)                 = objects-≤ r c
+elems-≤ u r (selectRef c keep fields) =
+  subst (_≤ _) (sym (LP.length-map _ (filterᵇ passes (objects r c))))
+    (ℕP.≤-trans (LP.length-filter (λ o → T? (passes o)) (objects r c)) (objects-≤ r c))
+  where passes = λ o → evalExpr u (innerRow o r) keep
 
 ------------------------------------------------------------------------
 -- Substitution
 ------------------------------------------------------------------------
 
 private
-  module _ (flat : ∀ {hs} → Ref Δ (objs hs) → ⊥) (σ : ∀ {τ} → Ref Δ (val τ) → Expr Γ τ)
+  module _ (flat : ∀ {hs m} → Ref Δ (objs m hs) → ⊥) (σ : ∀ {τ} → Ref Δ (val τ) → Expr Γ τ)
            (u : Point) (r : Row Γ) (r′ : Row Δ)
            (ok : ∀ {τ} (x : Ref Δ (val τ)) → evalExpr u r (σ x) ≡ lookupRow r′ x) where
     sub-eval  : (e : Expr Δ τ) → evalExpr u r (sub flat σ e) ≡ evalExpr u r′ e
@@ -90,13 +102,13 @@ private
                     → lookupRow (scalarRow Γ r) x ≡ lookupRow r (fromScalar Γ x)
   lookup-fromScalar (column _ (val _) ∷ Γ)  (v ∷ r) here      = refl
   lookup-fromScalar (column _ (val _) ∷ Γ)  (v ∷ r) (there x) = lookup-fromScalar Γ r x
-  lookup-fromScalar (column _ (objs _) ∷ Γ) (v ∷ r) x         = lookup-fromScalar Γ r x
+  lookup-fromScalar (column _ (objs _ _) ∷ Γ) (v ∷ r) x         = lookup-fromScalar Γ r x
 
   lookup-toScalar : ∀ Γ (r : Row Γ) (x : Ref Γ (val τ))
                   → lookupRow (scalarRow Γ r) (toScalar Γ x) ≡ lookupRow r x
   lookup-toScalar (column _ (val _) ∷ Γ)  (v ∷ r) here      = refl
   lookup-toScalar (column _ (val _) ∷ Γ)  (v ∷ r) (there x) = lookup-toScalar Γ r x
-  lookup-toScalar (column _ (objs _) ∷ Γ) (v ∷ r) (there x) = lookup-toScalar Γ r x
+  lookup-toScalar (column _ (objs _ _) ∷ Γ) (v ∷ r) (there x) = lookup-toScalar Γ r x
 
   lookup-event : ∀ fs {Γ} (o : ORow fs) (r : Row Γ) (x : Ref Γ (val τ))
                → lookupRow (innerRow o r) (eventRef fs x) ≡ lookupRow r x
@@ -163,12 +175,12 @@ private
   ... | true  = cong (k (f x) ++_) (concatMap-select p f k xs)
   ... | false = concatMap-select p f k xs
 
-select-id : ∀ u (r : Row Γ) (c : Ref Γ (objs fs))
+select-id : ∀ {m} u (r : Row Γ) (c : Ref Γ (objs m fs))
           → elems u r (selectRef c (litB true) (allFields fs)) ≡ elems u r (whole c)
 select-id u r c =
-  trans (cong (map _) (filter-true (lookupRow r c)))
-        (trans (LP.map-cong (λ o → allFields-eval u o r) (lookupRow r c))
-               (LP.map-id (lookupRow r c)))
+  trans (cong (map _) (filter-true (objects r c)))
+        (trans (LP.map-cong (λ o → allFields-eval u o r) (objects r c))
+               (LP.map-id (objects r c)))
 
 select-fuse : ∀ u (r : Row Γ) (C : Coll Γ fs) (k : Expr (inner fs Γ) bool)
                 (f : Exprs (inner fs Γ) gs)
@@ -183,7 +195,7 @@ select-fuse {Γ} {fs} u r (selectRef {fs = es} c k₁ f₁) k₂ f₂ =
       (trans (LP.map-∘ {g = g₂} {f = g₁} kept)
              (cong (map g₂) (sym (filter-map-filter p₁ g₁ p₂ os)))))
   where
-    os = lookupRow r c
+    os = objects r c
     p₁ = λ o → evalExpr u (innerRow o r) k₁
     g₁ = λ o → evalExprs u (innerRow o r) f₁
     p₂ = λ o → evalExpr u (innerRow o r) k₂
@@ -240,7 +252,7 @@ foldᶜ-eval {Γ} {gs} u r (selectRef {fs = es} c keep fields) items f =
                             (filterᵇ p os))
                (LP.map-∘ {g = λ o → evalExprs u (innerRow o r) items} {f = g} (filterᵇ p os)))))
   where
-    os = lookupRow r c
+    os = objects r c
     p  = λ o → evalExpr u (innerRow o r) keep
     g  = λ o → evalExprs u (innerRow o r) fields
 
@@ -259,7 +271,7 @@ foldᶜ-eval {Γ} {gs} u r (selectRef {fs = es} c keep fields) items f =
 private
   through-reads : ∀ gs fs (v : ORow gs) (o : ORow fs) (r : Row Γ)
                 → Reads (throughʳ gs fs) (bindRow v (innerRow o r)) (innerRow v r)
-  through-reads {Γ} gs fs v o r {objs _} x with () ← noColls gs x
+  through-reads {Γ} gs fs v o r {objs _ _} x with () ← noColls gs x
   through-reads {Γ} gs fs v o r {val _}  x =
     trans (cong (lookupRow (bindRow v (innerRow o r)))
                 (R.ren-tabulate (inner gs Γ) (through gs fs) x))
@@ -278,8 +290,8 @@ forEachIn-meaning : ∀ u (C : Coll Γ gs) (a : Analysis (inner gs Γ)) w r
 forEachIn-meaning u (whole c) a w r = meaning-each u c done a w r
 forEachIn-meaning {gs = gs} u (selectRef {fs = es} c keep fields) a w r =
   trans (meaning-each u c done _ w r)
-    (trans (LP.concatMap-cong one (lookupRow r c))
-           (concatMap-select _ _ (λ o → meaning u a w (innerRow o r)) (lookupRow r c)))
+    (trans (LP.concatMap-cong one (objects r c))
+           (concatMap-select _ _ (λ o → meaning u a w (innerRow o r)) (objects r c)))
   where
     one : ∀ o → meaning u (guard keep (bind fields (renameᵃ (throughʳ gs es) a))) w (innerRow o r)
                 ≡ (if evalExpr u (innerRow o r) keep
@@ -297,15 +309,15 @@ forEachIn-meaning {gs = gs} u (selectRef {fs = es} c keep fields) a w r =
 
 elems-rename : ∀ u (ρ : Ren Γ Δ) r r′ → Reads ρ r r′ → (C : Coll Δ gs)
              → elems u r (renameᶜ ρ C) ≡ elems u r′ C
-elems-rename u ρ r r′ q (whole c) = q c
+elems-rename u ρ r r′ q (whole c) = reads-objects ρ r r′ q c
 elems-rename u ρ r r′ q (selectRef {fs} c k f) =
-  trans (cong (λ xs → map _ (filterᵇ _ xs)) (q c))
+  trans (cong (λ xs → map _ (filterᵇ _ xs)) (reads-objects ρ r r′ q c))
     (trans (cong (map _)
              (filter-cong {q = λ o → evalExpr u (innerRow o r′) k}
                (λ o → rename-eval u (innerʳ fs ρ) _ _ (inner-reads fs ρ r r′ q o) k)
-               (lookupRow r′ c)))
+               (objects r′ c)))
            (LP.map-cong (λ o → renames-eval u (innerʳ fs ρ) _ _ (inner-reads fs ρ r r′ q o) f)
-                        (filterᵇ (λ o → evalExpr u (innerRow o r′) k) (lookupRow r′ c))))
+                        (filterᵇ (λ o → evalExpr u (innerRow o r′) k) (objects r′ c))))
 
 ------------------------------------------------------------------------
 -- Weights

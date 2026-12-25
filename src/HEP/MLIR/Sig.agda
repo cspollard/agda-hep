@@ -165,11 +165,11 @@ data ΣHEP : Sig where
   -- A field of object `j`: collection, field
   loadObjNum  : String → String → ΣHEP IDX F64
   loadObjMask : String → String → ΣHEP IDX I1
-  -- The fold over the objects each event owns, by a loop: collection, items,
-  -- start, step and the result read from the final state. It gets the event
+  -- The fold over the objects of an event, by a loop: collection, the most objects
+  -- it has, items, start, step and the result read from the final state. It gets the event
   -- index and the values bound ahead of the columns, `ws`, which the
   -- items may read. `varied` has been decided already.
-  foldOver    : String → (fs : Fields) (Γ : Schema) (ws : Fields)
+  foldOver    : String → (top : ℕ) → (fs : Fields) (Γ : Schema) (ws : Fields)
                 {it st : Fields} {τ : BTy}
               → Exprs (inner fs (vars ws ++ˡ Γ)) it → Exprs [] st
               → Exprs (vars (st ++ˡ it)) st → Expr (vars st) τ
@@ -180,7 +180,7 @@ data ΣHEP : Sig where
   -- for the body. The body is lowered when it is printed, for one point.
   eachObj     : (p : Plan) (n : ℕ) (s : Scratch)
                 (needed : (s : Summary) → Site s → Point → Bool) (u : Point)
-              → String → (fs : Fields) (Γ : Schema) (vs : Fields)
+              → String → (top : ℕ) → (fs : Fields) (Γ : Schema) (vs : Fields)
               → Program (inner fs (vars vs ++ˡ Γ))
               → ΣHEP (StateObj p n s
                        × ((IDX × Here) × (I1 × (F64 × TupObj vs))))
@@ -358,7 +358,7 @@ private
 -- parameter because the body is lowered and printed with this same printer
 -- (`HEP.MLIR.Body`).
 LoopPrinter : Set
-LoopPrinter = String → (fs : Fields) (Γ : Schema) (ws : Fields)
+LoopPrinter = String → (top : ℕ) → (fs : Fields) (Γ : Schema) (ws : Fields)
               {it st : Fields} {τ : BTy}
             → Exprs (inner fs (vars ws ++ˡ Γ)) it → Exprs [] st
             → Exprs (vars (st ++ˡ it)) st → Expr (vars st) τ
@@ -369,7 +369,7 @@ LoopPrinter = String → (fs : Fields) (Γ : Schema) (ws : Fields)
 EachPrinter : Set
 EachPrinter = (p : Plan) (n : ℕ) (s : Scratch)
               (needed : (s : Summary) → Site s → Point → Bool) (u : Point)
-            → String → (fs : Fields) (Γ : Schema) (vs : Fields)
+            → String → (top : ℕ) → (fs : Fields) (Γ : Schema) (vs : Fields)
             → Program (inner fs (vars vs ++ˡ Γ))
             → (h cf : String) → List String → (i t mask wgt : String) → List String
             → (hr cr : String) → List String → List String
@@ -401,12 +401,12 @@ printWith loop each (loadMask name) (‵ i) (‵ r) = loadBool r (column name) i
 printWith loop each loadWeight    (‵ i) (‵ r) = loadF64 r "%weight" i
 printWith loop each (loadObjNum c f)  (‵ j) (‵ r) = loadF64 r (objColumn c f) j
 printWith loop each (loadObjMask c f) (‵ j) (‵ r) = loadBool r (objColumn c f) j
-printWith loop each (foldOver c fs Γ ws items start step out) (‵ i , bound) (‵ r) =
-  loop c fs Γ ws items start step out (names bound) r i
-printWith loop each (eachObj p n s needed u c fs Γ vs body)
+printWith loop each (foldOver c top fs Γ ws items start step out) (‵ i , bound) (‵ r) =
+  loop c top fs Γ ws items start step out (names bound) r i
+printWith loop each (eachObj p n s needed u c top fs Γ vs body)
                     (((‵ h , ‵ cf) , scr) , (‵ i , ‵ t) , ‵ m , ‵ x , bound)
                     ((‵ hr , ‵ cr) , scr′) =
-  each p n s needed u c fs Γ vs body h cf (names scr) i t m x (names bound) hr cr (names scr′)
+  each p n s needed u c top fs Γ vs body h cf (names scr) i t m x (names bound) hr cr (names scr′)
 printWith loop each (binIndex ax) (‵ obs) (‵ r) =
   binConsts r ax ++ˡ binLines r obs (r ++ "_n") (r ++ "_lo") (r ++ "_hi")
 printWith loop each (histAccum nv nh nb) (‵ h , ‵ v , ‵ hi , ‵ b , ‵ m , ‵ w , ‵ x) (‵ r) =
@@ -469,16 +469,16 @@ eqHEP (loadObjNum c f) (loadObjNum d g) with c StrP.≟ d | f StrP.≟ g
 eqHEP (loadObjMask c f) (loadObjMask d g) with c StrP.≟ d | f StrP.≟ g
 ... | yes refl | yes refl = yes!
 ... | _        | _        = nothing
-eqHEP (foldOver c fs Γ us {τ = σ} i z k o) (foldOver d gs Δ vs {τ = τ} j y l p)
-  with c StrP.≟ d | fs ≟ᶠˢ gs | Γ ≟ˢ Δ | us ≟ᶠˢ vs | σ ≟ᵇᵗ τ
-... | yes refl | yes refl | yes refl | yes refl | yes refl with i ≟ᴱˢ j
+eqHEP (foldOver c m fs Γ us {τ = σ} i z k o) (foldOver d n gs Δ vs {τ = τ} j y l p)
+  with c StrP.≟ d | m ℕP.≟ n | fs ≟ᶠˢ gs | Γ ≟ˢ Δ | us ≟ᶠˢ vs | σ ≟ᵇᵗ τ
+... | yes refl | yes refl | yes refl | yes refl | yes refl | yes refl with i ≟ᴱˢ j
 ...   | nothing   = nothing
 ...   | just refl with z ≟ᴱˢ y
 ...     | nothing   = nothing
 ...     | just refl with k ≟ᵗ l | o ≟ᴱ p
 ...       | just refl | just refl = yes!
 ...       | _         | _         = nothing
-eqHEP (foldOver c fs Γ us i z k o) (foldOver d gs Δ vs j y l p) | _ | _ | _ | _ | _ = nothing
+eqHEP (foldOver c m fs Γ us i z k o) (foldOver d n gs Δ vs j y l p) | _ | _ | _ | _ | _ | _ = nothing
 eqHEP (binIndex x) (binIndex y) with x ≟ˣ y
 ... | just refl = yes!
 ... | nothing   = nothing

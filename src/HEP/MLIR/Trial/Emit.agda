@@ -2,10 +2,9 @@
 
 -- MLIR for the update of `HEP.MLIR.Trial.Lower` (on trial: `docs/roadmap.md`),
 -- as `HEP.MLIR.LowerAnalysis.emitKernel` prints today's.
+module HEP.MLIR.Trial.Emit where
+
 open import Data.Nat.Base using (ℕ)
-
-module HEP.MLIR.Trial.Emit (m : ℕ) where
-
 open import Data.List.Base using (List; []; _∷_; map; concatMap) renaming (_++_ to _++ˡ_)
 open import Data.Nat.Show using (show)
 open import Data.Product.Base using (_×_; _,_; proj₁; proj₂)
@@ -15,10 +14,10 @@ open import Syntax.Ty using (‵_; _,_)
 open import Codegen.Emit using (module Emit)
 
 open import HEP.DSL.Analysis using (Analysis)
-open import HEP.Backend.Accumulation m
+open import HEP.Backend.Accumulation
 open import HEP.MLIR.LowerAnalysis using (columnArgs; columnNames; columnTypes)
 open import HEP.MLIR.Trial.Sig using (Op; eqOp; printOp)
-open import HEP.MLIR.Trial.Lower m
+open import HEP.MLIR.Trial.Lower
 open import Codegen.Block Op using (ext; ε)
 open import Codegen.Functor Op using (emit)
 open import Codegen.CSE Op eqOp using (cseC)
@@ -36,7 +35,7 @@ private
 
 -- `@name(columns…, %weight, %begin, %end, %out, %inputs)` adds the events from
 -- `%begin` up to `%end` into the cells `%out`, laid out as `Layout` says, with
--- the first `m` objects of each collection of an event.
+-- the first objects of each collection of an event, up to its maximum.
 -- `%inputs` are those of the written outputs, one after the other. The scratch
 -- is zero before each event, and allocated once in a call.
 emitTrial : ∀ {Γ} → String → Analysis Γ → String

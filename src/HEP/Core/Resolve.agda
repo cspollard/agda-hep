@@ -72,7 +72,7 @@ resolve-correct u r (fold c items start step result) =
                             (cong (λ i → evalExprs nominal (stepRow s i) (resolves u step))
                                   (resolves-correct u (innerRow o r) items))
                             (resolves-correct u (stepRow s (evalExprs u (innerRow o r) items)) step))
-                         (lookupRow r c)))
+                         (objects r c)))
 
 resolves-correct u r done         = refl
 resolves-correct u r (n ≔ e ⨾ es) =

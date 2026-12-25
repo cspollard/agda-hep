@@ -74,7 +74,7 @@ private
   blank []                       = []
   blank (column _ (val num) ∷ Γ) = 0ℚ ∷ blank Γ
   blank (column _ (val bool) ∷ Γ) = false ∷ blank Γ
-  blank (column _ (objs _) ∷ Γ)  = [] ∷ blank Γ
+  blank (column _ (objs _ _) ∷ Γ)  = firsts _ [] ∷ blank Γ
 
   ticks-unreached : ∀ u p w m
                   → concatMap (tickEntry u p w false) m

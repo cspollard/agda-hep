@@ -82,8 +82,9 @@ private
 
 private
   WithHt Rel : Schema
-  WithHt = "ht" ∶ num ∷ "jets" ∶* JetFields ∷ []
-  Rel    = "rel" ∶ num ∷ "ht" ∶ num ∷ "jets" ∶* JetFields ∷ []
+  WithHt = "ht" ∶ num ∷ "jets" ∶* JetFields atMost 20 ∷ []
+  -- A larger maximum is allowed.
+  Rel    = "rel" ∶ num ∷ "ht" ∶ num ∷ "jets" ∶* JetFields atMost 30 ∷ []
 
   addHt : Jets ⇒ WithHt
   addHt = sumOver "jets" (# "pt") ∷ᵉ #* "jets" ∷ᶜ []

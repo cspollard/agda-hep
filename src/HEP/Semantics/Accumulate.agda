@@ -40,8 +40,8 @@ open import Relation.Nullary.Negation.Core using (contradiction)
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis using (Analysis)
 open import HEP.DSL.Output using (Written; inputs; sums; keeps; cells)
-import HEP.Backend.Accumulation as Accumulation
-open import HEP.Semantics.Bounded using (cut; kept-atMost)
+open import HEP.Backend.Accumulation using (valuesAtMost; counted; foldᵏ)
+open import HEP.Semantics.Bounded using (kept-atMost)
 open import HEP.Semantics.Specification using (observed; meaningEvent; keptAt)
 open import HEP.Semantics.Written
 
@@ -326,24 +326,23 @@ module _ {ys} (W : Written ys) (θ : ORow (inputs W)) where
   total-sumsOf (e ∷ bag) c = cong (zipWith _+ℚ_ (inCell W θ c e)) (total-sumsOf bag c)
 
   -- With slots, the events of a sample add to the cells of the output what the
-  -- specification says, for the first `m` objects of each collection, if the
-  -- turns that keep a value keep what the meaning does.
+  -- specification says, if the turns that keep a value keep what the meaning does.
   slotted-observed
-    : ∀ m u (a : Analysis Γ) h (turns : Event Γ → List (Turn end′ (cong end′) ε′))
+    : ∀ u (a : Analysis Γ) h (turns : Event Γ → List (Turn end′ (cong end′) ε′))
     → (∀ e → keptOf end′ (cong end′) ε′ (turns e)
-             ≡ map item (concatMap (keptAt h ys) (meaningEvent u a (cut m e))))
+             ≡ map item (concatMap (keptAt h ys) (meaningEvent u a e)))
     → ∀ es o t → Clean end′ (cong end′) ε′ t
     → ∀ c → proj₁ (foldl (λ ot e → slotted end′ (cong end′) ε′ (turns e) ot) (o , t) es) c
-            ≡ zipWith _+ℚ_ (o c) (observed u a h W θ (map (cut m) es) c)
-  slotted-observed m u a h turns keeps-it es o t clean c =
+            ≡ zipWith _+ℚ_ (o c) (observed u a h W θ es c)
+  slotted-observed u a h turns keeps-it es o t clean c =
     trans (slotted-events end′ (cong end′) ε′ turns es o t clean c)
           (cong (zipWith _+ℚ_ (o c)) (same es))
     where
       bag : Event _ → List (ℚ × ORow ys)
-      bag e = concatMap (keptAt h ys) (meaningEvent u a (cut m e))
+      bag e = concatMap (keptAt h ys) (meaningEvent u a e)
 
       same : ∀ es → runs end′ (cong end′) ε′ (λ e → keptOf end′ (cong end′) ε′ (turns e)) es c
-                  ≡ observed u a h W θ (map (cut m) es) c
+                  ≡ observed u a h W θ es c
       same []       = refl
       same (e ∷ es) =
         cong₂ (zipWith _+ℚ_)
@@ -352,10 +351,9 @@ module _ {ys} (W : Written ys) (θ : ORow (inputs W)) where
           (same es)
 
   -- An event keeps no more values than the syntax has slots.
-  slots-suffice : ∀ m u (a : Analysis Γ) h e
-    → let open Accumulation m in
-      length (map item (concatMap (keptAt h ys) (meaningEvent u a (cut m e))))
-        ≤ atMost h "" (counted foldᵏ a)
-  slots-suffice m u a h e =
-    subst (_≤ _) (sym (LP.length-map item (concatMap (keptAt h ys) (meaningEvent u a (cut m e)))))
-          (kept-atMost m h ys u a e)
+  slots-suffice : ∀ u (a : Analysis Γ) h e
+    → length (map item (concatMap (keptAt h ys) (meaningEvent u a e)))
+        ≤ valuesAtMost h "" (counted foldᵏ a)
+  slots-suffice u a h e =
+    subst (_≤ _) (sym (LP.length-map item (concatMap (keptAt h ys) (meaningEvent u a e))))
+          (kept-atMost h ys u a e)

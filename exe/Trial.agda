@@ -3,9 +3,8 @@
 -- Writes what `make trial` needs into `_build/rt/` (on trial: `docs/roadmap.md`):
 --   * `trial.mlir`: the kernels of `HEP.MLIR.Trial` for the analyses of `Emit`
 --                   and for some with written outputs;
---   * `trial.h`:    what the specification gives for each on the events of `Emit`
---                   with at most `m` objects in a collection
---                   (`HEP.Semantics.Bounded.cut`), in the kernels' layout.
+--   * `trial.h`:    what the specification gives for each on the input of `Emit`,
+--                   truncated to the maxima of its schema, in the kernels' layout.
 -- It prints how each output is accumulated.
 module Trial where
 
@@ -32,7 +31,6 @@ open import HEP.Examples.Jets
 open import HEP.MLIR.LowerAnalysis using (emitFinalize; nCuts)
 open import HEP.MLIR.Trial.Emit
 open import HEP.MLIR.Trial.Lower using (module Layout; module Kernel; module Sizes)
-open import HEP.Semantics.Bounded using (cut)
 open import HEP.Semantics.Specification using (observed)
 open import HEP.Semantics.Written using (size)
 
@@ -96,11 +94,9 @@ jetLossAnalysis = guard (# "pass_trig") (each (#* "jets") done
 record Trial : Set where
   field
     name columns : String
-    -- The most objects a collection has.
-    most         : ℕ
     {Γ}          : Schema
     analysis     : Analysis Γ
-    events′      : List (Event Γ)
+    input        : List (RawEvent Γ)
     inputs′      : List ℚ
 
 open Trial
@@ -117,8 +113,8 @@ expected t =
     ++ˡ concatMap (λ u → outputs u (inputs′ t) L.written′) (universes (planVars (planOf a)))
   where
     a  = analysis t
-    es = map (cut (most t)) (events′ t)
-    module L = Layout (most t) a
+    es = map truncate (input t)
+    module L = Layout a
 
     outputs : Point → List ℚ → List L.Found → List ℚ
     outputs u θ []                 = []
@@ -126,8 +122,9 @@ expected t =
       concatMap (λ c → toList (observed u a h W (inputsRow (inputs W) θ) es c)) (upTo (size (cells W)))
         ++ˡ outputs u (drop (length (inputs W)) θ) fs
 
--- The jet events have 0 to 7 jets, so a bound of 3 leaves some out, 7 is met
--- exactly, and 20 is not.
+-- Those on `Jets` have at most 20 jets; the others are the same analyses with at
+-- most 3 and 7. Of each maximum, some events of the input have fewer, some as many
+-- and some more.
 trials : List Trial
 trials =
     toy "demo" demoAnalysis []
@@ -137,28 +134,33 @@ trials =
   ∷ toy "twice" twiceAnalysis []
   ∷ toy "calib" calibratedAnalysis []
   ∷ toy "fit" fitAnalysis (toℚ (dec 5 1) ∷ toℚ (dec 25 2) ∷ toℚ (negD 1 0) ∷ toℚ (dec 5 1) ∷ [])
-  ∷ concatMap (λ m →
-        jet′ m "jets" jetAnalysis []
-      ∷ jet′ m "coarse" coarseAnalysis []
-      ∷ jet′ m "bound" boundAnalysis []
-      ∷ jet′ m "moved" movedAnalysis []
-      ∷ jet′ m "good" goodAnalysis []
-      ∷ jet′ m "jetloss" jetLossAnalysis (toℚ (dec 5 1) ∷ toℚ (dec 25 2) ∷ [])
-      ∷ []) (3 ∷ 7 ∷ 20 ∷ [])
+  ∷ record { name = "both" ; columns = "BOTH" ; analysis = bothAnalysis
+           ; input = bothEvents ; inputs′ = [] }
+  ∷ onJets "" (λ a → a) ++ˡ onJets "3" upTo3 ++ˡ onJets "7" upTo7
   where
     toy : String → Analysis Toy → List ℚ → Trial
     toy n a θ = record
-      { name = n ; columns = "TOY" ; most = 1 ; analysis = a
-      ; events′ = events nEvents 2026 ; inputs′ = θ }
+      { name = n ; columns = "TOY" ; analysis = a
+      ; input = map raw (events nEvents 2026) ; inputs′ = θ }
 
-    jet′ : ℕ → String → Analysis Jets → List ℚ → Trial
-    jet′ m n a θ = record
-      { name = n ++ show m ; columns = "JET" ; most = m ; analysis = a
-      ; events′ = jetEvents′ nEvents 511 ; inputs′ = θ }
+    onJets : ∀ {m} → String → (Analysis Jets → Analysis (JetsUpTo m)) → List Trial
+    onJets {m} suffix upTo =
+        jet′ "jets" jetAnalysis []
+      ∷ jet′ "coarse" coarseAnalysis []
+      ∷ jet′ "bound" boundAnalysis []
+      ∷ jet′ "moved" movedAnalysis []
+      ∷ jet′ "good" goodAnalysis []
+      ∷ jet′ "jetloss" jetLossAnalysis (toℚ (dec 5 1) ∷ toℚ (dec 25 2) ∷ [])
+      ∷ []
+      where
+        jet′ : String → Analysis Jets → List ℚ → Trial
+        jet′ n a θ = record
+          { name = n ++ suffix ; columns = "JET" ; analysis = upTo a
+          ; input = jetEvents′ {m} nEvents 511 ; inputs′ = θ }
 
 code : Trial → String
 code t =
-  emitTrial (most t) ("trial_" ++ name t) (analysis t)
+  emitTrial ("trial_" ++ name t) (analysis t)
     ++ emitFinalize ("trial_" ++ name t ++ "_finalize") (analysis t)
 
 table : Trial → String
@@ -170,12 +172,12 @@ entry : Trial → String
 entry t = "  X(" ++ intersperse ", "
   ( name t ∷ columns t ∷ show (nVarSlots p) ∷ show (nHistSlots p) ∷ show (nBinSlots p)
   ∷ show (nCuts (analysis t))
-  ∷ show (Sizes.outs (Kernel.sizes (most t) (analysis t))) ∷ []) ++ ") \\"
+  ∷ show (Sizes.outs (Kernel.sizes (analysis t))) ∷ []) ++ ") \\"
   where p = planOf (analysis t)
 
 accumulated : Trial → String
 accumulated t = name t ++ ": " ++ intersperse ", "
-  (map (λ (h , w) → h ++ " " ++ showWay (most t) w) (ways (most t) (analysis t)))
+  (map (λ (h , w) → h ++ " " ++ showWay w) (ways (analysis t)))
 
 main : Main
 main = run do

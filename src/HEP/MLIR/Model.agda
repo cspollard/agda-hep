@@ -16,7 +16,7 @@ module HEP.MLIR.Model where
 open import Data.Bool.Base using (Bool; true; false; _∧_; _∨_; not; if_then_else_)
 open import Data.Fin.Base using (Fin; zero; suc; toℕ)
 open import Data.List.Base using (List; []; _∷_) renaming (_++_ to _++ˡ_)
-open import Data.Nat.Base using (ℕ; zero; suc; _≡ᵇ_; _≤_) renaming (_+_ to _+ℕ_; _*_ to _*ℕ_)
+open import Data.Nat.Base as ℕ using (ℕ; zero; suc; _≡ᵇ_; _≤_; _⊓_) renaming (_+_ to _+ℕ_; _*_ to _*ℕ_)
 open import Data.Product.Base using (_×_; _,_; proj₁; proj₂)
 open import Data.Rational.Base using (ℚ; 0ℚ; 1ℚ; _+_; _*_; _-_; _≤ᵇ_)
 import Data.Rational.Properties as ℚP
@@ -163,9 +163,11 @@ addTensor t d c = t c + d c
 -- Folds over the objects of an event
 ------------------------------------------------------------------------
 
--- The objects of event `i`.
-objectsOf : Env → String → ℕ → List ℕ
-objectsOf env c i = range (Env.offCol env c i) (Env.offCol env c (suc i))
+-- The objects of event `i` in a collection that has at most `top`: the first of
+-- those it owns.
+objectsOf : Env → String → (top : ℕ) → ℕ → List ℕ
+objectsOf env c top i = range lo (Env.offCol env c (suc i) ⊓ (lo +ℕ top))
+  where lo = Env.offCol env c i
 
 -- A value of type `τ` in the model is one.
 asVal : ∀ τ → ⟦ ValObj τ ⟧ₒ → ⟦ τ ⟧ᵀ
@@ -189,16 +191,16 @@ eachRow env c fs Γ b i j =
 
 -- `result` of the fold over the objects of event `i`, given the values `b` bound
 -- ahead of the columns.
-foldAt : Env → String → ∀ fs Γ ws {it st τ}
+foldAt : Env → String → (top : ℕ) → ∀ fs Γ ws {it st τ}
        → Exprs (inner fs (vars ws ++ˡ Γ)) it → Exprs [] st → Exprs (vars (st ++ˡ it)) st
        → Expr (vars st) τ → ORow ws → ℕ → ⟦ τ ⟧ᵀ
-foldAt env c fs Γ ws items start step result b i =
+foldAt env c top fs Γ ws items start step result b i =
   evalExpr nominal
     (asRow (cata (algebra (evalExprs nominal [] start)
                           (λ s j → evalExprs nominal
                                      (stepRow s (evalExprs nominal (eachRow env c fs Γ b i j) items))
                                      step))
-                 (objectsOf env c i)))
+                 (objectsOf env c top i)))
     result
 
 ------------------------------------------------------------------------
@@ -305,13 +307,13 @@ module _ {p : Plan} {n : ℕ} (s : Scratch) (needed : (s : Summary) → Site s �
 -- the event got this far.
 eachAdds : Env → (p : Plan) (n : ℕ) (s : Scratch)
          → ((s : Summary) → Site s → Point → Bool)
-         → Point → String → ∀ fs Γ vs → Program (inner fs (vars vs ++ˡ Γ))
+         → Point → String → (top : ℕ) → ∀ fs Γ vs → Program (inner fs (vars vs ++ˡ Γ))
          → ℕ → Bool → ℚ → ⟦ TupObj vs ⟧ₒ → Part p n s → ℚ
-eachAdds env p n s needed u c fs Γ vs body i m x b part =
+eachAdds env p n s needed u c top fs Γ vs body i m x b part =
   if m
   then Sum.reduce
          (λ j → adds s needed u part (run u (eachRow env c fs Γ (tupVal vs b) i j) x body))
-         (objectsOf env c i)
+         (objectsOf env c top i)
   else 0ℚ
 
 -- The state after additions `d` during the iteration stamped `t`: every part,
@@ -355,10 +357,10 @@ gens env (loadMask x)    i           = Env.boolCol env x i
 gens env loadWeight      i           = Env.wgtCol env i
 gens env (loadObjNum c f)  j         = Env.objNum env c f j
 gens env (loadObjMask c f) j         = Env.objBool env c f j
-gens env (foldOver c fs Γ ws {τ = τ} items start step result) (i , b) =
-  ofVal τ (foldAt env c fs Γ ws items start step result (tupVal ws b) i)
-gens env (eachObj p n s needed u c fs Γ vs body) (σ , ((i , t) , m , x , b)) =
-  gain s t (eachAdds env p n s needed u c fs Γ vs body i m x b) σ
+gens env (foldOver c top fs Γ ws {τ = τ} items start step result) (i , b) =
+  ofVal τ (foldAt env c top fs Γ ws items start step result (tupVal ws b) i)
+gens env (eachObj p n s needed u c top fs Γ vs body) (σ , ((i , t) , m , x , b)) =
+  gain s t (eachAdds env p n s needed u c top fs Γ vs body i m x b) σ
 gens env (binIndex x)    v           = binOf x v
 gens env (histAccum nv nh nb) (t , v , h , b , m , w , x) =
   addTensor t (fillDelta v h b m w x)

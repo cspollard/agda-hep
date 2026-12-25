@@ -110,7 +110,7 @@ bind-cong es = act-cong (bindᵍ es)
 along-cong : ∀ {Δ} (f : Γ ⇒ Δ) {a b : Analysis Δ} → a ≋ b → along f a ≋ along f b
 along-cong f = act-cong (arrᵍ f)
 
-each-cong : ∀ {fs vs} (c : Ref Γ (objs fs)) (es : Exprs Γ vs)
+each-cong : ∀ {fs vs m} (c : Ref Γ (objs m fs)) (es : Exprs Γ vs)
               {a b : Analysis (inner fs (vars vs ++ˡ Γ))}
           → a ≋ b → each c es a ≋ each c es b
 each-cong c es = act-cong (eachᵍ c es)
@@ -152,17 +152,17 @@ eval-bind : ∀ {vs} (es : Exprs Γ vs) a r p w u
             ≡ ⟦ a ⟧ (mkCtx (bindRow (evalExprs u r es) r) p w u)
 eval-bind es a r p w u = one-row a (bindRow (evalExprs u r es) r) p w u
 
-eval-each : ∀ {fs vs} (c : Ref Γ (objs fs)) (es : Exprs Γ vs)
+eval-each : ∀ {fs vs m} (c : Ref Γ (objs m fs)) (es : Exprs Γ vs)
               (a : Analysis (inner fs (vars vs ++ˡ Γ))) r p w u
           → ⟦ each c es a ⟧ (mkCtx r p w u)
             ≡ concatMap (λ o → ⟦ a ⟧ (mkCtx (innerRow o (bindRow (evalExprs u r es) r)) p w u))
-                        (lookupRow r c)
+                        (objects r c)
 eval-each c es a r p w u =
-  ≡-trans (Data.List.Properties.concatMap-map _ _ (lookupRow r c))
+  ≡-trans (Data.List.Properties.concatMap-map _ _ (objects r c))
     (Data.List.Properties.concatMap-cong
        (λ o → cong (λ v → ⟦ a ⟧ (mkCtx (innerRow o (bindRow (evalExprs u r es) r)) p v u))
                    (ℚP.*-identityʳ w))
-       (lookupRow r c))
+       (objects r c))
 
 ------------------------------------------------------------------------
 -- Streams
