@@ -23,10 +23,9 @@ The meaning and the language are built ([`Language.md`](Language.md), “The mea
 
 The stages, each ending with `rt-test` agreeing with the specification:
 
-1. *Batched kernels.* They duplicate most operations. Measure them against the scalar ones, and remove them unless they are clearly faster.
-2. *Loops and cells.* General loops, whose meaning in `HEP.MLIR.Model` is a fold of the meaning of their body, and cell accumulation. One scheme for every written output: a value is added to its cell in a scratch for the event; when the event ends, `end` of each touched cell is added to the output. `end` sends 0 to 0, so the other cells need nothing. Histograms and cutflows are rebuilt on it, and `compile` accepts written outputs, with their inputs `Θ` as inputs of the kernel. The loops of `agda-mlir` have a fixed length, so loops over an event's objects are added here.
-3. *Nested loops and functions.* Two objects in scope, which changes the core too, and the scalar functions for masses and angles. These do not exist over `ℚ`, so the meaning is over an abstract ordered field that has them, as in `agda-mlir`. **Open:** what division by zero and square roots of negative numbers mean. And NaN: `a > b` is `¬ (b ≥ a)`, so today it passes a cut.
-4. *Tensors and `append`.* Networks in an output, for learned ratios (item 3 below). `append` may run twice, to count rows and then to write them; in the layout of the input, one analysis can read what another wrote.
+1. *Loops and cells.* General loops, whose meaning in `HEP.MLIR.Model` is a fold of the meaning of their body, and cell accumulation. One scheme for every written output: a value is added to its cell in a scratch for the event; when the event ends, `end` of each touched cell is added to the output. `end` sends 0 to 0, so the other cells need nothing. Histograms and cutflows are rebuilt on it, and `compile` accepts written outputs, with their inputs `Θ` as inputs of the kernel. The loops of `agda-mlir` have a fixed length, so loops over an event's objects are added here.
+2. *Nested loops and functions.* Two objects in scope, which changes the core too, and the scalar functions for masses and angles. These do not exist over `ℚ`, so the meaning is over an abstract ordered field that has them, as in `agda-mlir`. **Open:** what division by zero and square roots of negative numbers mean. And NaN: `a > b` is `¬ (b ≥ a)`, so today it passes a cut.
+3. *Tensors and `append`.* Networks in an output, for learned ratios (item 3 below). `append` may run twice, to count rows and then to write them; in the layout of the input, one analysis can read what another wrote.
 
 Outside the class: unbounded iteration within an event, such as clustering jets, which is a named external function whose meaning is a hypothesis; what is not a sum over independent events, such as mixing events or removing duplicates; and what is done after a run, such as fits, quantiles and the steps of a training.
 
@@ -51,7 +50,7 @@ Outside the class: unbounded iteration within an event, such as clustering jets,
 
 - a manifest from `compile` and one runner that reads it, with input from Parquet, Arrow or ROOT through existing Python libraries;
 - under- and overflow, and bins of any width;
-- masses, angles and pairs of objects (stage 3 above);
+- masses, angles and pairs of objects (stage 2 above);
 - an export to `pyhf`, which does the binned fit.
 
 ## Later
@@ -59,6 +58,7 @@ Outside the class: unbounded iteration within an event, such as clustering jets,
 - **HistFactory-like likelihoods:** channels that share parameters, modifiers as values, Gaussian constraints (after general spaces), the standard interpolations.
 - **Finite simulation** as a term of the likelihood, with a bound on the error of its approximation, and yields estimated as zero or negative.
 - **Typed results:** counts, rates and estimates, and maps between them such as merging bins. Bins that share events need covariances.
+- **Batched kernels**, several events per iteration. We had them and removed them, as they duplicated most operations. With 8 events, on an M2 Pro, they were 14–26% faster on four analyses that read only event columns, and took 50–60% more time on the two heaviest jet analyses. If they come back, better as a pass that vectorises the finished kernel than as operations of their own.
 - **Collections:** a selection inside an arrow, so that an existing analysis runs on good jets. Integer and category columns.
 - **Data and simulation** told apart: a run on data must leave out scale factors and variations. Rows that belong to one event, such as NLO counter-events, must be grouped or refused.
 - **Testing:** random analyses against the specification, and a benchmark.

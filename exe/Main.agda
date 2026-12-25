@@ -7,7 +7,6 @@ open import Data.List.Base as List using (List; []; _∷_)
 open import Data.Nat.Show using (show)
 open import Data.Integer.Show renaming (show to showℤ)
 open import Data.Product using (_×_; _,_; proj₁; proj₂)
-open import Data.Maybe.Base using (nothing)
 open import Data.String.Base using (String; _++_; intersperse; unlines)
 open import Data.Sum.Base using (_⊎_; inj₁; inj₂)
 
@@ -67,5 +66,5 @@ main = run do
   putStrLn ""
   putStrLn "=== Analysis ==="
   putStrLn (showAnalysis demoAnalysis)
-  putStrLn "=== Scalar MLIR kernel and finalize ==="
-  putStrLn (showCompiled (compile nothing "hep_demo" demoAnalysis))
+  putStrLn "=== MLIR kernel and finalize ==="
+  putStrLn (showCompiled (compile "hep_demo" demoAnalysis))

@@ -19,7 +19,7 @@ LAGDA_MODULES := $(basename $(basename $(notdir $(wildcard docs/*.lagda.md))))
 # (tested with LLVM 23; MLIR syntax is not stable across releases).
 LLVM_BIN ?= $(shell brew --prefix llvm 2>/dev/null)/bin
 MLIR_PIPELINE := --one-shot-bufferize=bufferize-function-boundaries --canonicalize \
-  --convert-scf-to-cf --convert-vector-to-llvm --finalize-memref-to-llvm \
+  --convert-scf-to-cf --finalize-memref-to-llvm \
   --convert-arith-to-llvm --convert-func-to-llvm --convert-cf-to-llvm \
   --convert-index-to-llvm --reconcile-unrealized-casts
 

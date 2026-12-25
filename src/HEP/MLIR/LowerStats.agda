@@ -18,7 +18,7 @@ open import Codegen.Emit using (module Emit)
 
 open import HEP.Physics.Kinematics using (RingOps)
 open import HEP.Stats.Model using (LikelihoodOps; StatTemplate; NuisanceParams; linearTemplate; profileNLL)
-open import HEP.MLIR.Sig using (ΣHEP; F64; one; constF; addF; subF; mulF; negLogPois; negLogGauss)
+open import HEP.MLIR.Sig using (ΣHEP; F64; constF; addF; subF; mulF; negLogPois; negLogGauss)
 open import HEP.DSL.Types using (natD)
 open import Syntax.Free ΣHEP using (_⇒_; id; _∘_; gen; !; π₁; π₂; ⟨_,_⟩)
 
@@ -31,12 +31,12 @@ open Emit printHEP using (func; render)
 -- `HEP.Stats.Model` to generate real MLIR!
 ringMLIR : ∀ {Γ : Obj} → RingOps (Γ ⇒ F64)
 ringMLIR = record
-  { 0#   = gen (constF one (natD 0)) ∘ !
-  ; 1#   = gen (constF one (natD 1)) ∘ !
-  ; _+R_ = λ a b → gen (addF one) ∘ ⟨ a , b ⟩
-  ; _-R_ = λ a b → gen (subF one) ∘ ⟨ a , b ⟩
-  ; _*R_ = λ a b → gen (mulF one) ∘ ⟨ a , b ⟩
-  ; negR = λ a → gen (subF one) ∘ ⟨ gen (constF one (natD 0)) ∘ ! , a ⟩
+  { 0#   = gen (constF (natD 0)) ∘ !
+  ; 1#   = gen (constF (natD 1)) ∘ !
+  ; _+R_ = λ a b → gen addF ∘ ⟨ a , b ⟩
+  ; _-R_ = λ a b → gen subF ∘ ⟨ a , b ⟩
+  ; _*R_ = λ a b → gen mulF ∘ ⟨ a , b ⟩
+  ; negR = λ a → gen subF ∘ ⟨ gen (constF (natD 0)) ∘ ! , a ⟩
   }
 
 likelihoodMLIR : ∀ {Γ : Obj} → LikelihoodOps (Γ ⇒ F64)
@@ -71,7 +71,7 @@ exampleProfileNLL =
       θ₀   = π₂ ∘ π₂ ∘ π₂
       r    = ringMLIR {ExampleStatsIn}
       c    : ℕ → ExampleStatsIn ⇒ F64
-      c    = λ n → gen (constF one (natD n)) ∘ !
+      c    = λ n → gen (constF (natD n)) ∘ !
       sig  = variation (c 10 ∷ c 20 ∷ []) ((c 12 ∷ c 18 ∷ []) ∷ [])
       bkg  = variation (c 5  ∷ c 5  ∷ []) ((c 5  ∷ c 5  ∷ []) ∷ [])
   in profileNLL likelihoodMLIR (obs₀ ∷ obs₁ ∷ []) μ sig bkg (θ₀ ∷ [])

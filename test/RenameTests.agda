@@ -119,10 +119,7 @@ private
   accepted (inj₁ _) = false
   accepted (inj₂ _) = true
 
-  _ : accepted (compile nothing "renamed" large) ≡ true
-  _ = refl
-
-  _ : accepted (compile (just 4) "renamed" large) ≡ true
+  _ : accepted (compile "renamed" large) ≡ true
   _ = refl
 
 ------------------------------------------------------------------------
@@ -155,7 +152,7 @@ private
              ≡ evalStream jetAnalysis (map (readEvent σ) es)
   _ = rename-evalStream σ jetAnalysis
 
-  _ : accepted (compile nothing "jets_recorded" (renameᵃ σ jetAnalysis)) ≡ true
+  _ : accepted (compile "jets_recorded" (renameᵃ σ jetAnalysis)) ≡ true
   _ = refl
 
 ------------------------------------------------------------------------

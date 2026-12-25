@@ -46,8 +46,8 @@ make rt-test             # compile kernels with LLVM/MLIR 23 and compare with th
 - Harnesses get MLIR from `compile`. A new way for an analysis to be unrunnable needs a `Problem` in `HEP.Backend.Check` and a case in `test/CheckTests.agda`.
 - Kernels take two output buffers, histograms and cutflow. The cutflow rows must stay in `cutSites` order.
 - Kernels leave variation slots they do not reach empty; `emitFinalize` fills them. A new backend or harness must call it.
-- MLIR text: a scalar boolean constant is `arith.constant true` with no type. Batched values print as `vector<Bxt>` although their `agda-mlir` object type says `tensor`.
-- A bound value has no input buffer and may hide a column of the same name, so loops take it as an operand, by position. Only `rt-test` checks the printed text: exercise bound values in folds and `each`, scalar and batched.
+- MLIR text: a scalar boolean constant is `arith.constant true` with no type.
+- A bound value has no input buffer and may hide a column of the same name, so loops take it as an operand, by position. Only `rt-test` checks the printed text: exercise bound values in folds and `each`.
 - The DSL's `bind` clashes with the monad's in `HEP.Variation`, which `HEP` exports as `bindᵛ`. Pattern synonyms cannot be overloaded with constructors, so the core's are `onlyIf`, `forObjects` and `define`; nor do they take the schema as `{Γ}`.
 - Laws of steps: `⨾-cong` holds of every step; `empty` and `∥` need a `Silent` one (records nothing); laws for cutflows need a `Plain` one (one path of cuts, weights, arrows). The notation of `HEP.DSL.Analysis` builds steps too, so its `empty` and `∥` have an implicit leaf family: write `Analysis Γ ∋ empty`, not `empty {Γ}`.
 - Kernels are printed by `emitKernel` using `agda-mlir`'s block printer and CSE, not `Codegen.Prog`, which cannot take function arguments.

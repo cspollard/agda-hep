@@ -5,11 +5,9 @@
 -- MLIR. An analysis is elaborated (`HEP.Core.Elaborate`) and then lowered by
 -- one fold, which fills histograms and cutflow together.
 --
--- One lowering serves both kernels: it is parameterized by the lane `Width`
--- (`one` event per iteration, or a `batch B` of them). The output tensor shape
--- and all histogram/variation indices come from `HEP.Backend.Plan`. The update
--- is printed with `agda-mlir`'s CSE and block printer inside our own function
--- header and loop.
+-- The output tensor shape and all histogram/variation indices come from
+-- `HEP.Backend.Plan`. The update is printed with `agda-mlir`'s CSE and block
+-- printer inside our own function header and loop.
 module HEP.MLIR.LowerAnalysis where
 
 open import Data.Bool.Base using (Bool; true; not; if_then_else_)
@@ -40,7 +38,7 @@ open import HEP.Core.Program using (Summary; moments; counts; Site; Program)
 open import HEP.Core.Elaborate using (elaborate)
 open import HEP.Core.Resolve using (resolve; resolves)
 open import HEP.MLIR.Sig
-open import HEP.MLIR.Body using (loadCol; select; printHEP)
+open import HEP.MLIR.Body using (loadCol; select; proj; printHEP)
 open import HEP.MLIR.Update
 open import Syntax.Free ΣHEP using (_⇒_; id; _∘_; gen; !; π₁; π₂; ⟨_,_⟩)
 open import Codegen.Block ΣHEP using (ext; ε)
@@ -50,7 +48,7 @@ open import Codegen.CSE ΣHEP eqHEP using (cseC)
 open Emit printHEP using (func; render; printBlockWith)
 
 ------------------------------------------------------------------------
--- Expressions: functions of the event (or chunk) index
+-- Expressions: functions of the event index
 ------------------------------------------------------------------------
 
 -- A column of a schema with bound values ahead of the input columns: one of the
@@ -61,47 +59,41 @@ splitRef []       r         bound input = input r
 splitRef (_ ∷ ws) here      bound input = bound here
 splitRef (_ ∷ ws) (there r) bound input = splitRef ws r (λ b → bound (there b)) input
 
--- One component of a tuple of values of width `w`.
-projAt : ∀ {w ws τ} → Ref (vars ws) (val τ) → TupObjAt w ws ⇒ ValObj w τ
-projAt {ws = []}    ()
-projAt {ws = _ ∷ _} here      = π₁
-projAt {ws = _ ∷ _} (there r) = projAt r ∘ π₂
-
 -- An expression over the input columns of `Γ` and the values `ws`, both read
 -- from `I`. The point is known at lowering time, so `varied` picks a side
 -- here and costs nothing at run time.
-lowerScalar : ∀ {Γ I τ} (w : Width) (ws : Fields)
-            → I ⇒ IDX → I ⇒ TupObjAt w ws
-            → Point → Expr (vars ws ++ˡ Γ) τ → I ⇒ ValObj w τ
-lowerScalar {Γ} w ws index bound u = go
+lowerScalar : ∀ {Γ I τ} (ws : Fields)
+            → I ⇒ IDX → I ⇒ TupObj ws
+            → Point → Expr (vars ws ++ˡ Γ) τ → I ⇒ ValObj τ
+lowerScalar {Γ} ws index bound u = go
   where
     open Expr
-    go : ∀ {τ} → Expr (vars ws ++ˡ Γ) τ → _ ⇒ ValObj w τ
+    go : ∀ {τ} → Expr (vars ws ++ˡ Γ) τ → _ ⇒ ValObj τ
     go (col {τ} r)     =
-      splitRef ws r (λ b → projAt b ∘ bound) (λ x → loadCol w τ (refName x) ∘ index)
-    go (lit d)         = gen (constF w d) ∘ !
-    go (litB b)        = gen (constB w b) ∘ !
-    go (add a b)       = gen (addF w) ∘ ⟨ go a , go b ⟩
-    go (mul a b)       = gen (mulF w) ∘ ⟨ go a , go b ⟩
-    go (ge a b)        = gen (cmpGeF w) ∘ ⟨ go a , go b ⟩
-    go (eqN a b)       = gen (cmpEqF w) ∘ ⟨ go a , go b ⟩
-    go (andB a b)      = gen (andI w) ∘ ⟨ go a , go b ⟩
-    go (orB a b)       = gen (orI w) ∘ ⟨ go a , go b ⟩
-    go (notB a)        = gen (notI w) ∘ go a
-    go (ite {τ} c t f) = select w τ (go c) (go t) (go f)
+      splitRef ws r (λ b → proj b ∘ bound) (λ x → loadCol τ (refName x) ∘ index)
+    go (lit d)         = gen (constF d) ∘ !
+    go (litB b)        = gen (constB b) ∘ !
+    go (add a b)       = gen addF ∘ ⟨ go a , go b ⟩
+    go (mul a b)       = gen mulF ∘ ⟨ go a , go b ⟩
+    go (ge a b)        = gen cmpGeF ∘ ⟨ go a , go b ⟩
+    go (eqN a b)       = gen cmpEqF ∘ ⟨ go a , go b ⟩
+    go (andB a b)      = gen andI ∘ ⟨ go a , go b ⟩
+    go (orB a b)       = gen orI ∘ ⟨ go a , go b ⟩
+    go (notB a)        = gen notI ∘ go a
+    go (ite {τ} c t f) = select τ (go c) (go t) (go f)
     go (varied v s a b) = if active u v s then go b else go a
     go (fold {fs} c items start step result) =
-      gen (foldOver w (refName c) fs Γ ws (resolves u items) (resolves u start)
+      gen (foldOver (refName c) fs Γ ws (resolves u items) (resolves u start)
              (resolves u step) (resolve u result))
         ∘ ⟨ index , bound ⟩
 
 -- An expression over the input columns alone.
-lowerExpr : ∀ {Γ τ} (w : Width) → Point → Expr Γ τ → IDX ⇒ ValObj w τ
-lowerExpr w = lowerScalar w [] id !
+lowerExpr : ∀ {Γ τ} → Point → Expr Γ τ → IDX ⇒ ValObj τ
+lowerExpr = lowerScalar [] id !
 
 -- A scalar expression as a function of the event index.
 emitExprMLIR : ∀ {Γ} → String → Expr Γ num → String
-emitExprMLIR name e = render (func name IDX F64 (lowerExpr one nominal e) ∷ [])
+emitExprMLIR name e = render (func name IDX F64 (lowerExpr nominal e) ∷ [])
 
 ------------------------------------------------------------------------
 -- Programs: masked, branchless updates of the output tensors
@@ -109,12 +101,12 @@ emitExprMLIR name e = render (func name IDX F64 (lowerExpr one nominal e) ∷ []
 
 -- How the columns of `Γ` are read in a kernel on the input schema `Γ₀`: each
 -- is a column of the input or one of the values `ws` computed on the way here.
-record RootSc (w : Width) (Γ₀ Γ : Schema) (I : Obj) : Set where
+record RootSc (Γ₀ Γ : Schema) (I : Obj) : Set where
   field
     ws    : Fields
     ρ     : Ren (vars ws ++ˡ Γ₀) Γ
     index : I ⇒ IDX
-    bound : I ⇒ TupObjAt w ws
+    bound : I ⇒ TupObj ws
 
 open RootSc
 
@@ -124,58 +116,58 @@ joinʳ : ∀ vs {ws Γ₀ Γ} → Ren (vars ws ++ˡ Γ₀) Γ
 joinʳ []       ρ = ρ
 joinʳ (_ ∷ vs) ρ = here ∷ wk (joinʳ vs ρ)
 
-appendT : ∀ {I} w vs {ws} → I ⇒ TupObjAt w vs → I ⇒ TupObjAt w ws
-        → I ⇒ TupObjAt w (vs ++ˡ ws)
-appendT w []       a b = b
-appendT w (_ ∷ vs) a b = ⟨ π₁ ∘ a , appendT w vs (π₂ ∘ a) b ⟩
+appendT : ∀ {I} vs {ws} → I ⇒ TupObj vs → I ⇒ TupObj ws
+        → I ⇒ TupObj (vs ++ˡ ws)
+appendT []       a b = b
+appendT (_ ∷ vs) a b = ⟨ π₁ ∘ a , appendT vs (π₂ ∘ a) b ⟩
 
-extendRoot : ∀ {w Γ₀ Γ I} vs → RootSc w Γ₀ Γ I
-           → RootSc w Γ₀ (vars vs ++ˡ Γ) (I ×ₒ TupObjAt w vs)
-extendRoot {w} vs σ = record
+extendRoot : ∀ {Γ₀ Γ I} vs → RootSc Γ₀ Γ I
+           → RootSc Γ₀ (vars vs ++ˡ Γ) (I ×ₒ TupObj vs)
+extendRoot vs σ = record
   { ws    = vs ++ˡ ws σ
   ; ρ     = joinʳ vs (ρ σ)
   ; index = index σ ∘ π₁
-  ; bound = appendT w vs π₂ (bound σ ∘ π₁)
+  ; bound = appendT vs π₂ (bound σ ∘ π₁)
   }
 
 -- The input columns themselves.
-rootSc : ∀ {w Γ₀} → RootSc w Γ₀ Γ₀ IDX
+rootSc : ∀ {Γ₀} → RootSc Γ₀ Γ₀ IDX
 rootSc = record { ws = [] ; ρ = idʳ ; index = id ; bound = ! }
 
-lowerIn-root : ∀ {Γ₀ Γ I} w → RootSc w Γ₀ Γ I → Point
-             → ∀ {τ} → Expr Γ τ → I ⇒ ValObj w τ
-lowerIn-root w σ u e = lowerScalar w (ws σ) (index σ) (bound σ) u (rename (ρ σ) e)
+lowerIn-root : ∀ {Γ₀ Γ I} → RootSc Γ₀ Γ I → Point
+             → ∀ {τ} → Expr Γ τ → I ⇒ ValObj τ
+lowerIn-root σ u e = lowerScalar (ws σ) (index σ) (bound σ) u (rename (ρ σ) e)
 
 -- `each` becomes one `eachObj`, which carries its body, renamed to the input
 -- columns and the values bound so far. The body reads those values too.
-loopRoot : ∀ {Γ₀ Γ I fs vs} (w : Width) (p : Plan) (n : ℕ) (s : Scratch)
+loopRoot : ∀ {Γ₀ Γ I fs vs} (p : Plan) (n : ℕ) (s : Scratch)
          → ((s : Summary) → Site s → Point → Bool)
-         → RootSc w Γ₀ Γ I → Ref Γ (objs fs) → Exprs Γ vs
+         → RootSc Γ₀ Γ I → Ref Γ (objs fs) → Exprs Γ vs
          → Program (inner fs (vars vs ++ˡ Γ))
-         → KernelCtx w I → KernelFn p n s I
-loopRoot {Γ₀} {fs = fs} {vs} w p n s needed σ c es body ctx =
-  gen (eachObj w p n s needed u (refName (ren (ρ σ) c)) fs Γ₀ (vs ++ˡ ws σ)
+         → KernelCtx I → KernelFn p n s I
+loopRoot {Γ₀} {fs = fs} {vs} p n s needed σ c es body ctx =
+  gen (eachObj p n s needed u (refName (ren (ρ σ) c)) fs Γ₀ (vs ++ˡ ws σ)
          (renameᵖ (innerʳ fs (joinʳ vs (ρ σ))) body))
     ∘ ⟨ π₂ , ⟨ ⟨ index σ ∘ π₁ ∘ π₁ , π₂ ∘ π₁ ⟩
               , ⟨ KernelCtx.kMask ctx ∘ π₁ ∘ π₁
                 , ⟨ KernelCtx.kWeight ctx ∘ π₁ ∘ π₁
-                  , appendT w vs (lowerAll (lowerIn-root w σ) u es) (bound σ) ∘ π₁ ∘ π₁ ⟩ ⟩ ⟩ ⟩
+                  , appendT vs (lowerAll (lowerIn-root σ) u es) (bound σ) ∘ π₁ ∘ π₁ ⟩ ⟩ ⟩ ⟩
   where u = KernelCtx.kUniverse ctx
 
-rootScope : (Γ₀ : Schema) (w : Width) (p : Plan) (n : ℕ) (s : Scratch)
-          → ((s : Summary) → Site s → Point → Bool) → Scope w p n s
-rootScope Γ₀ w p n s needed = record
-  { Cols   = RootSc w Γ₀
-  ; lower  = lowerIn-root w
-  ; loop   = loopRoot w p n s needed
+rootScope : (Γ₀ : Schema) (p : Plan) (n : ℕ) (s : Scratch)
+          → ((s : Summary) → Site s → Point → Bool) → Scope p n s
+rootScope Γ₀ p n s needed = record
+  { Cols   = RootSc Γ₀
+  ; lower  = lowerIn-root
+  ; loop   = loopRoot p n s needed
   ; extend = extendRoot
   }
 
--- A program as a term on the event (or chunk) index.
-lowerProgram : ∀ {Γ} (w : Width) (p : Plan) (n : ℕ) (s : Scratch)
+-- A program as a term on the event index.
+lowerProgram : ∀ {Γ} (p : Plan) (n : ℕ) (s : Scratch)
              → ((s : Summary) → Site s → Point → Bool)
-             → Program Γ → KernelCtx w IDX → KernelFn p n s IDX
-lowerProgram {Γ} w p n s needed = lowerIn needed (rootScope Γ w p n s needed) rootSc
+             → Program Γ → KernelCtx IDX → KernelFn p n s IDX
+lowerProgram {Γ} p n s needed = lowerIn needed (rootScope Γ p n s needed) rootSc
 
 ------------------------------------------------------------------------
 -- The kernel function
@@ -195,28 +187,27 @@ neededBy a counts  _          π@(_ ∷ _) = selects π a
 
 -- The scratch of a kernel: totals per event for the histograms one event may
 -- fill twice (`HEP.Backend.FillsOnce.refilled`), and nothing if there are none.
-scratchOf : ∀ {Γ} → Width → Analysis Γ → Scratch
-scratchOf w a =
-  if fillsOnce a then none else perEvent (lanes w) (λ h → not (fillsOnceAt h a))
+scratchOf : ∀ {Γ} → Analysis Γ → Scratch
+scratchOf a = if fillsOnce a then none else perEvent (λ h → not (fillsOnceAt h a))
 
-rootCtx : (w : Width) → Point → KernelCtx w IDX
-rootCtx w u = mkKCtx u (gen (constB w true) ∘ !) (gen (loadWeight w))
+rootCtx : Point → KernelCtx IDX
+rootCtx u = mkKCtx u (gen (constB true) ∘ !) (gen loadWeight)
 
 -- One update per point, threading the outputs through them. CSE shares the
 -- column loads, cuts and weights that do not vary.
-lowerUniverses : ∀ {Γ} (w : Width) (p : Plan) (n : ℕ) (s : Scratch)
+lowerUniverses : ∀ {Γ} (p : Plan) (n : ℕ) (s : Scratch)
                → ((s : Summary) → Site s → Point → Bool)
                → Program Γ → List Point → KernelFn p n s IDX
-lowerUniverses w p n s needed prog []       = π₂
-lowerUniverses w p n s needed prog (u ∷ us) =
-  lowerUniverses w p n s needed prog us
-    ∘ ⟨ π₁ , lowerProgram w p n s needed prog (rootCtx w u) ⟩
+lowerUniverses p n s needed prog []       = π₂
+lowerUniverses p n s needed prog (u ∷ us) =
+  lowerUniverses p n s needed prog us
+    ∘ ⟨ π₁ , lowerProgram p n s needed prog (rootCtx u) ⟩
 
--- The per-event (or per-chunk) update of both outputs for analysis `a`.
-updateOf : ∀ {Γ} (w : Width) (a : Analysis Γ)
-         → KernelFn (planOf a) (nCuts a) (scratchOf w a) IDX
-updateOf w a =
-  lowerUniverses w (planOf a) (nCuts a) (scratchOf w a) (neededBy a) (elaborate a)
+-- The per-event update of both outputs for analysis `a`.
+updateOf : ∀ {Γ} (a : Analysis Γ)
+         → KernelFn (planOf a) (nCuts a) (scratchOf a) IDX
+updateOf a =
+  lowerUniverses (planOf a) (nCuts a) (scratchOf a) (neededBy a) (elaborate a)
                  (universes (planVars (planOf a)))
 
 private
@@ -266,66 +257,62 @@ private
   -- the body, their names and types where it is called, and the lines around
   -- the body and the loop.
   module ScratchText (p : Plan) where
-    totalRef stampRef : ℕ → String
-    totalRef L =
-      "memref<" ++ scratchShapeStr "f64" L (nVarSlots p) (nHistSlots p) (nBinSlots p) ++ ">"
-    stampRef L =
-      "memref<" ++ scratchShapeStr "index" L (nVarSlots p) (nHistSlots p) (nBinSlots p) ++ ">"
+    totalRef stampRef : String
+    totalRef =
+      "memref<" ++ scratchShapeStr "f64" (nVarSlots p) (nHistSlots p) (nBinSlots p) ++ ">"
+    stampRef =
+      "memref<" ++ scratchShapeStr "index" (nVarSlots p) (nHistSlots p) (nBinSlots p) ++ ">"
 
-    totalTy stampTy : ℕ → String
-    totalTy L = totalStr L (nVarSlots p) (nHistSlots p) (nBinSlots p)
-    stampTy L = stampStr L (nVarSlots p) (nHistSlots p) (nBinSlots p)
+    totalTy stampTy : String
+    totalTy = totalStr (nVarSlots p) (nHistSlots p) (nBinSlots p)
+    stampTy = stampStr (nVarSlots p) (nHistSlots p) (nBinSlots p)
 
     params args types : Scratch → String
-    params none           = ""
-    params (perEvent L _) =
-      ", %total: " ++ totalRef L ++ ", %stamp: " ++ stampRef L ++ ", %tick: index"
-    args none           = ""
-    args (perEvent _ _) = ", %total, %stamp, %tick"
-    types none           = ""
-    types (perEvent L _) = ", " ++ totalRef L ++ ", " ++ stampRef L ++ ", index"
+    params none         = ""
+    params (perEvent _) =
+      ", %total: " ++ totalRef ++ ", %stamp: " ++ stampRef ++ ", %tick: index"
+    args none         = ""
+    args (perEvent _) = ", %total, %stamp, %tick"
+    types none         = ""
+    types (perEvent _) = ", " ++ totalRef ++ ", " ++ stampRef ++ ", index"
 
     inputs : ∀ s → Names (ScratchObj p s)
-    inputs none           = ⟨⟩
-    inputs (perEvent _ _) = ‵ "%tot" , ‵ "%st"
+    inputs none         = ⟨⟩
+    inputs (perEvent _) = ‵ "%tot" , ‵ "%st"
 
     enter : Scratch → List String
-    enter none           = []
-    enter (perEvent L _) =
-        "  %lane = arith.constant 0 : index"
-      ∷ ("  %tot = bufferization.to_tensor %total restrict writable : "
-           ++ totalRef L ++ " to " ++ totalTy L)
+    enter none         = []
+    enter (perEvent _) =
+        ("  %tot = bufferization.to_tensor %total restrict writable : "
+           ++ totalRef ++ " to " ++ totalTy)
       ∷ ("  %st = bufferization.to_tensor %stamp restrict writable : "
-           ++ stampRef L ++ " to " ++ stampTy L)
+           ++ stampRef ++ " to " ++ stampTy)
       ∷ []
 
     leave : ∀ s → Names (ScratchObj p s) → List String
-    leave none           _               = []
-    leave (perEvent L _) (‵ tot , ‵ st) =
+    leave none         _               = []
+    leave (perEvent _) (‵ tot , ‵ st) =
         ("  bufferization.materialize_in_destination " ++ tot
-           ++ " in restrict writable %total : (" ++ totalTy L ++ ", " ++ totalRef L ++ ") -> ()")
+           ++ " in restrict writable %total : (" ++ totalTy ++ ", " ++ totalRef ++ ") -> ()")
       ∷ ("  bufferization.materialize_in_destination " ++ st
-           ++ " in restrict writable %stamp : (" ++ stampTy L ++ ", " ++ stampRef L ++ ") -> ()")
+           ++ " in restrict writable %stamp : (" ++ stampTy ++ ", " ++ stampRef ++ ") -> ()")
       ∷ []
 
     allocate : Scratch → List String
-    allocate none           = []
-    allocate (perEvent L _) =
-        ("  %total = memref.alloc() : " ++ totalRef L)
-      ∷ ("  %stamp = memref.alloc() : " ++ stampRef L)
+    allocate none         = []
+    allocate (perEvent _) =
+        ("  %total = memref.alloc() : " ++ totalRef)
+      ∷ ("  %stamp = memref.alloc() : " ++ stampRef)
       ∷ "  %none = arith.constant 0.0 : f64"
       ∷ "  %zero = arith.constant 0 : index"
-      ∷ ("  %lanes = arith.constant " ++ show L ++ " : index")
       ∷ ("  %vars = arith.constant " ++ show (nVarSlots p) ++ " : index")
       ∷ ("  %hists = arith.constant " ++ show (nHistSlots p) ++ " : index")
       ∷ ("  %bins = arith.constant " ++ show (nBinSlots p) ++ " : index")
-      ∷ "  scf.for %l = %zero to %lanes step %step {"
-      ∷ "    scf.for %v = %zero to %vars step %step {"
-      ∷ "      scf.for %h = %zero to %hists step %step {"
-      ∷ "        scf.for %b = %zero to %bins step %step {"
-      ∷ ("          memref.store %none, %total[%l, %v, %h, %b] : " ++ totalRef L)
-      ∷ ("          memref.store %zero, %stamp[%l, %v, %h, %b] : " ++ stampRef L)
-      ∷ "        }"
+      ∷ "  scf.for %v = %zero to %vars step %step {"
+      ∷ "    scf.for %h = %zero to %hists step %step {"
+      ∷ "      scf.for %b = %zero to %bins step %step {"
+      ∷ ("        memref.store %none, %total[%v, %h, %b] : " ++ totalRef)
+      ∷ ("        memref.store %zero, %stamp[%v, %h, %b] : " ++ stampRef)
       ∷ "      }"
       ∷ "    }"
       ∷ "  }"
@@ -333,29 +320,28 @@ private
 
     -- The loop over events, counting its iterations from 1 if they are stamped.
     loopHead : Scratch → String
-    loopHead none           = "  scf.for %i = %begin to %end step %step {"
-    loopHead (perEvent _ _) =
+    loopHead none         = "  scf.for %i = %begin to %end step %step {"
+    loopHead (perEvent _) =
       "  %ticks = scf.for %i = %begin to %end step %step iter_args(%tick = %step) -> (index) {"
 
     loopTail : Scratch → List String
-    loopTail none           = []
-    loopTail (perEvent _ _) =
+    loopTail none         = []
+    loopTail (perEvent _) =
         "    %next = arith.addi %tick, %step : index"
       ∷ "    scf.yield %next : index"
       ∷ []
 
     release : Scratch → List String
-    release none           = []
-    release (perEvent L _) =
-        ("  memref.dealloc %total : " ++ totalRef L)
-      ∷ ("  memref.dealloc %stamp : " ++ stampRef L)
+    release none         = []
+    release (perEvent _) =
+        ("  memref.dealloc %total : " ++ totalRef)
+      ∷ ("  memref.dealloc %stamp : " ++ stampRef)
       ∷ []
 
 -- `@name(columns…, %weight, %begin, %end, %hist, %cutflow)`: a single fused
 -- `scf.for` over indices `[begin, end)` that ADDS its fills into `%hist` and its
 -- counts into `%cutflow` (so results from different calls merge, and the caller
--- zeroes both first; the two must not overlap). An index is an event for
--- `w = one` and a chunk of `B` events for `w = batch B`.
+-- zeroes both first; the two must not overlap). An index is an event.
 --
 -- The update is a private function, `@name_body`, that the loop calls and that
 -- writes the buffers in place. With the tensors carried by the loop instead,
@@ -367,17 +353,17 @@ private
 -- caller need not know. The scratch starts at zero and the iterations are
 -- stamped from 1, so no total is taken for a current one by mistake.
 -- Column names must be valid MLIR identifiers.
-emitKernel : ∀ {Γ} → Width → String → Analysis Γ → String
-emitKernel {Γ} w name a =
+emitKernel : ∀ {Γ} → String → Analysis Γ → String
+emitKernel {Γ} name a =
   let p   = planOf a
-      s   = scratchOf w a
+      s   = scratchOf a
       ty  = histShapeStr (nVarSlots p) (nHistSlots p) (nBinSlots p)
       mr  = histMemref p
       cty = cutShapeStr (nVarSlots p) (nCuts a)
       cmr = cutMemref p (nCuts a)
       input : Names ((IDX ×ₒ Here) ×ₒ StateObj p (nCuts a) s)
-      input = (‵ "%i" , (‵ "%tick" , ‵ "%lane")) , ((‵ "%h" , ‵ "%cf") , ScratchText.inputs p s)
-  in case printBlockWith "%v" (cseC (emit (updateOf w a))) (ext ε input) 0 of λ where
+      input = (‵ "%i" , ‵ "%tick") , ((‵ "%h" , ‵ "%cf") , ScratchText.inputs p s)
+  in case printBlockWith "%v" (cseC (emit (updateOf a))) (ext ε input) 0 of λ where
        (body , ((‵ hres , ‵ cres) , scr)) → let open ScratchText p in unlines
          ( ("func.func private @" ++ name ++ "_body(" ++ columnArgs Γ
               ++ "%weight: memref<?xf64>, %i: index, %hist: " ++ mr
@@ -499,9 +485,3 @@ emitCutNames name a =
     array what xs =
       "static const char *const " ++ name ++ "_cut_" ++ what ++ "[] = {"
         ++ foldr (λ x rest → quoted x ++ rest) "0};\n" xs
-
-emitAnalysisKernelMLIR : ∀ {Γ} → String → Analysis Γ → String
-emitAnalysisKernelMLIR = emitKernel one
-
-emitBatchKernelMLIR : ∀ {Γ} → (B : ℕ) → String → Analysis Γ → String
-emitBatchKernelMLIR B = emitKernel (batch B)

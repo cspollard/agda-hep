@@ -11,7 +11,6 @@ module Tutorial where
 
 open import Data.Bool.Base using (true; false)
 open import Data.List.Base using (List; []; _∷_)
-open import Data.Maybe.Base using (just)
 open import Data.Product using (_,_)
 open import Data.String.Base using (String)
 open import Data.Sum.Base using (_⊎_)
@@ -154,14 +153,14 @@ _ = refl
 
 ## 4. Lower to MLIR
 
-A harness gets its MLIR from [`compile`](../src/HEP/MLIR/Compile.agda). It returns the scalar kernel, the batched one (here 8 events wide) and `finalize`, or the reasons it will not. `demo` passes:
+A harness gets its MLIR from [`compile`](../src/HEP/MLIR/Compile.agda). It returns the kernel and `finalize`, or the reasons it will not. `demo` passes:
 
 ```agda
 demo-passes : check demo ≡ []
 demo-passes = refl
 
 kernels : List Problem ⊎ String
-kernels = compile (just 8) "demo" demo
+kernels = compile "demo" demo
 ```
 
 ## 5. Compile and run

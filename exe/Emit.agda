@@ -1,7 +1,7 @@
 {-# OPTIONS --guardedness #-}
 
 -- Writes what `make rt-test` needs into `_build/rt/`:
---   * `kernels.mlir`: scalar, batched and finalize functions for each analysis,
+--   * `kernels.mlir`: the kernel and the finalize function of each analysis,
 --   * `expected.h`:   pseudo-random events, and what the specification
 --                     (`HEP.Semantics.Specification`) gives on them in exact
 --                     arithmetic: every histogram bin and the cutflow.
@@ -99,8 +99,8 @@ twiceAnalysis =
   ∥ channel "cancel" (nJetsH ∥ withSF "trig" (lit (negD 1 0)) nJetsH)
   ∥ channel "once" ptH
 
--- Few bins, so most events have several jets in one, and the lanes of a batch
--- fill the same bins. Two loops and an event-level fill share a path.
+-- Few bins, so most events have several jets in one. Two loops and an event-level
+-- fill share a path.
 coarseAnalysis : Analysis Jets
 coarseAnalysis =
   channel "all"
@@ -291,7 +291,7 @@ private
       not0 _    = true
 
   nEvents : ℕ
-  nEvents = 1003      -- not a multiple of 8: the batched run has a scalar tail
+  nEvents = 1003
 
   -- Jet events: up to 7 jets each, so there are events with none.
   jetsOf : ℕ → ℕ → List (ORow JetFields) × ℕ
@@ -473,17 +473,17 @@ private
 
   kernels : List Problem ⊎ String
   kernels =
-        compile (just 8) "demo" demoAnalysis
-    and compile (just 8) "edge" edgeAnalysis
-    and compile (just 8) "split" splitAnalysis
-    and compile (just 8) "flat" flatAnalysis
-    and compile (just 8) "twice" twiceAnalysis
-    and compile (just 8) "jets" jetAnalysis
-    and compile (just 8) "coarse" coarseAnalysis
-    and compile (just 8) "calib" calibratedAnalysis
-    and compile (just 8) "bound" boundAnalysis
-    and compile (just 8) "moved" movedAnalysis
-    and compile (just 8) "good" goodAnalysis
+        compile "demo" demoAnalysis
+    and compile "edge" edgeAnalysis
+    and compile "split" splitAnalysis
+    and compile "flat" flatAnalysis
+    and compile "twice" twiceAnalysis
+    and compile "jets" jetAnalysis
+    and compile "coarse" coarseAnalysis
+    and compile "calib" calibratedAnalysis
+    and compile "bound" boundAnalysis
+    and compile "moved" movedAnalysis
+    and compile "good" goodAnalysis
 
 main : Main
 main = run (write kernels)

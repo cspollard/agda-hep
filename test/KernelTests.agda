@@ -16,7 +16,6 @@ open import Relation.Binary.PropositionalEquality using (_≡_; refl; sym; trans
 
 open import HEP.DSL.Types
 open import HEP.Examples.Toy
-open import HEP.MLIR.Sig using (one; batch)
 open import HEP.Backend.FillsOnce using (fillsOnceAt)
 open import HEP.MLIR.Model using (Env; objectsOf)
 open import HEP.Core.Ragged using (objectAt; offset; nthOr; nthOr-map; slice-flat)
@@ -75,12 +74,12 @@ private
   nonempty : NonEmptyAxes demoAnalysis
   nonempty = refl ∷ refl ∷ refl ∷ refl ∷ []
 
--- So the theorem applies to it: scalar or batched, any range of iterations, any
--- zeroed buffers.
-demo-bin  = kernel-bin env stores (batch 8) demoAnalysis nonempty
-demo-cut  = kernel-cut env stores (batch 8) demoAnalysis nonempty
+-- So the theorem applies to it: any range of iterations, any zeroed
+-- buffers.
+demo-bin  = kernel-bin env stores demoAnalysis nonempty
+demo-cut  = kernel-cut env stores demoAnalysis nonempty
 -- And where it is the sum over fills.
-demo-hist = kernel-hist env stores (batch 8) demoAnalysis nonempty
+demo-hist = kernel-hist env stores demoAnalysis nonempty
 
 ------------------------------------------------------------------------
 -- Collections: any list of jet events, flattened into ragged arrays
@@ -179,12 +178,12 @@ module Columnar (es : List (Event Jets)) where
 
   -- So the kernel theorems apply to the jet analysis. Its loop over jets fills
   -- one histogram many times per event, and the bin is right all the same.
-  jets-bin = kernel-bin columns holds (batch 8) jetAnalysis nonemptyJets
+  jets-bin = kernel-bin columns holds jetAnalysis nonemptyJets
 
   _ : fillsOnceAt "jet/pt" jetAnalysis ≡ false
   _ = refl
 
-  -- Batches and then a scalar tail, on one pair of buffers.
-  jets-split = kernel-bin-split columns holds jetAnalysis nonemptyJets (batch 8) one
+  -- Two runs on one pair of buffers.
+  jets-split = kernel-bin-split columns holds jetAnalysis nonemptyJets
 
-  jets-cut  = kernel-cut columns holds (batch 8) jetAnalysis
+  jets-cut  = kernel-cut columns holds jetAnalysis

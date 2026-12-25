@@ -37,7 +37,6 @@ data Problem : Set where
   badName       : (name : String) → Problem    -- column, collection or field
   repeatedName  : (name : String) → Problem
   badKernelName : (name : String) → Problem
-  emptyBatch    : Problem
   repeatedRow   : (path name : String) → Problem   -- two cutflow rows
   notLowered    : (path : String) → Problem    -- a written output
 
@@ -51,7 +50,6 @@ showProblem (badName n)        =
     ++ˢ n ++ˢ "\""
 showProblem (repeatedName n)   = "name used twice in one schema or collection: " ++ˢ n
 showProblem (badKernelName n)  = "not a valid kernel name: \"" ++ˢ n ++ˢ "\""
-showProblem emptyBatch         = "the batch size is zero"
 showProblem (repeatedRow p n)  =
   "cutflow row name used twice in channel \"" ++ˢ p ++ˢ "\": " ++ˢ n
 showProblem (notLowered h)     = "kernels cannot compute the written output " ++ˢ h ++ˢ " yet"

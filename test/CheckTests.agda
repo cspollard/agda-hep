@@ -6,7 +6,6 @@ module CheckTests where
 
 open import Data.Bool.Base using (Bool; true; false)
 open import Data.List.Base using (List; []; _∷_)
-open import Data.Maybe.Base using (just; nothing)
 open import Data.Product.Base using (_,_)
 open import Data.Sum.Base using (inj₁)
 open import Relation.Binary.PropositionalEquality using (_≡_; refl)
@@ -90,22 +89,22 @@ private
                                   ∥ whenAs "again" (# "pass_trig") nJetsH)) ≡ []
   _ = refl
 
-  -- A rejected analysis, kernel name or batch size gives no MLIR.
-  _ : compile nothing "k" (hist1D "none" (axis 0 0 1) (#_ {Toy} "pt"))
+  -- A rejected analysis or kernel name gives no MLIR.
+  _ : compile "k" (hist1D "none" (axis 0 0 1) (#_ {Toy} "pt"))
       ≡ inj₁ (emptyAxis "none" ∷ [])
   _ = refl
 
-  _ : compile (just 0) "2x" demoAnalysis
-      ≡ inj₁ (badKernelName "2x" ∷ emptyBatch ∷ [])
+  _ : compile "2x" demoAnalysis
+      ≡ inj₁ (badKernelName "2x" ∷ [])
   _ = refl
 
-  _ : compile nothing "k" (when (# "pass_trig") ptH ∥ when (# "pass_trig") nJetsH)
+  _ : compile "k" (when (# "pass_trig") ptH ∥ when (# "pass_trig") nJetsH)
       ≡ inj₁ (repeatedRow "" "pass_trig" ∷ [])
   _ = refl
 
   -- A written output, which the kernels cannot compute yet. That it writes a
   -- histogram's bins does not matter.
-  _ : compile nothing "k"
+  _ : compile "k"
         (channel "c" (keepAs "v" (foldᵒ (histʷ (axis 1 0 1))) ("x" ≔ #_ {Toy} "pt" ⨾ done)))
       ≡ inj₁ (notLowered "c/v" ∷ [])
   _ = refl

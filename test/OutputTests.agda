@@ -9,7 +9,6 @@ module OutputTests where
 open import Data.Bool.Base using (true; false)
 open import Data.List.Base using (List; []; _∷_; concatMap; head)
 open import Data.List.Relation.Unary.All using ([]; _∷_)
-open import Data.Maybe.Base using (just; nothing)
 open import Data.Nat.Base using (ℕ)
 open import Data.Product.Base using (_,_)
 open import Data.Rational.Base using (ℚ; _*_; _-_)
@@ -171,7 +170,7 @@ opaque
 ------------------------------------------------------------------------
 
 -- Kernels cannot compute a written output yet.
-_ : compile nothing "k" fit ≡ inj₁ (notLowered "loss" ∷ [])
+_ : compile "k" fit ≡ inj₁ (notLowered "loss" ∷ [])
 _ = refl
 
 -- `end` must send zero sums to zero, for every input: not a constant added, and

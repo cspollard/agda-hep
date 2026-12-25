@@ -18,15 +18,12 @@ module HEP.MLIR.Kernel where
 open import Data.Bool.Base using (Bool; true; false; _∧_; not; if_then_else_)
 open import Data.Empty using (⊥-elim)
 open import Data.Fin.Base using (Fin; zero; toℕ)
-open import Data.List.Base using (List; []; _∷_; _++_; foldl; map; concatMap; allFin)
+open import Data.List.Base using (List; []; _∷_; _++_; map; concatMap)
 open import Data.List.Membership.Propositional using (_∈_)
 open import Data.List.Properties using (++-identityʳ)
 open import Data.List.Relation.Unary.All as All using (All; []; _∷_)
 import Data.List.Relation.Unary.All.Properties as AllP
 import Data.List.Membership.DecPropositional as DecMembership
-open import Data.List.Membership.Propositional.Properties using (∈-allFin)
-import Data.List.Relation.Unary.Unique.Propositional.Properties as UniqueP
-import Data.Fin.Properties as FinP
 import Data.Rational.Solver as ℚS
 open import Data.Nat.Base using (ℕ; zero; suc; _≡ᵇ_; _≤_; z≤n; s≤s)
 import Data.Nat.Properties as ℕP
@@ -166,23 +163,13 @@ private
 
 -- As `@name` leaves it before the loop.
 blank : ∀ p s → ⟦ ScratchObj p s ⟧ₒ
-blank p none           = lift tt
-blank p (perEvent _ _) = (λ _ → 0ℚ) , (λ _ → 0)
-
--- The scratch has a lane for each event of an iteration.
-data Fits (w : Width) : Scratch → Set where
-  no-scratch : Fits w none
-  own-lanes  : ∀ {f} → Fits w (perEvent (lanes w) f)
-
-scratch-fits : ∀ {Γ} w (a : Analysis Γ) → Fits w (scratchOf w a)
-scratch-fits w a with fillsOnce a
-... | true  = no-scratch
-... | false = own-lanes
+blank p none         = lift tt
+blank p (perEvent _) = (λ _ → 0ℚ) , (λ _ → 0)
 
 -- A histogram that squares each fill is one that no event fills twice.
-unmarked-once : ∀ {Γ} w (a : Analysis Γ) h
-              → marks (scratchOf w a) h ≡ false → fillsOnceAt h a ≡ true
-unmarked-once w a h q with fillsOnce a in eq
+unmarked-once : ∀ {Γ} (a : Analysis Γ) h
+              → marks (scratchOf a) h ≡ false → fillsOnceAt h a ≡ true
+unmarked-once a h q with fillsOnce a in eq
 ... | true  = fillsOnce-at a eq h
 ... | false = not-false (fillsOnceAt h a) q
   where
@@ -204,55 +191,43 @@ private
                 → ∀ c → readAt s (suc t) σ (out c) ≡ read (proj₁ σ) c
   settled-start none t σ past (histCell _) = refl
   settled-start none t σ past (cutCell _)  = refl
-  settled-start (perEvent L f) t σ past (cutCell _) = refl
-  settled-start (perEvent L f) t ((h , c) , (y , st)) past (histCell (vh , (b , k))) =
+  settled-start (perEvent f) t σ past (cutCell _) = refl
+  settled-start (perEvent f) t ((h , c) , (y , st)) past (histCell (vh , (b , k))) =
     trans (cong (λ q → h (vh , (b , k)) - atSquare k q)
-                (Sum.reduce-zero (λ l → cong (λ z → z * z) (old-total (y (l , (vh , b)))
-                                                             (past (l , (vh , b)))))
-                                 (allFin L)))
+                (cong (λ z → z * z) (old-total (y (vh , b)) (past (vh , b)))))
       (trans (cong (λ q → h (vh , (b , k)) - q) (atSquare-0 k)) (ℚP.+-identityʳ _))
 
-  total-start : ∀ {p n L f} t (σ : ⟦ StateObj p n (perEvent L f) ⟧ₒ)
-              → Past {p} {n} (perEvent L f) t σ
-              → ∀ ix → readAt {p} {n} (perEvent L f) (suc t) σ (total ix) ≡ 0ℚ
+  total-start : ∀ {p n f} t (σ : ⟦ StateObj p n (perEvent f) ⟧ₒ)
+              → Past {p} {n} (perEvent f) t σ
+              → ∀ ix → readAt {p} {n} (perEvent f) (suc t) σ (total ix) ≡ 0ℚ
   total-start t (o , (y , st)) past ix = old-total (y ix) (past ix)
 
-  -- The squares that `readAt` leaves out.
+  -- The square that `readAt` leaves out.
   owed : ∀ {p n} s → ℕ → ⟦ ScratchObj p s ⟧ₒ → Cell p n → ℚ
-  owed none           t scr      c                          = 0ℚ
-  owed (perEvent L f) t (y , st) (histCell (vh , (b , k))) =
-    atSquare k (squares (running t y st) (vh , b))
-  owed (perEvent L f) t (y , st) (cutCell _)                = 0ℚ
+  owed none         t scr      c                        = 0ℚ
+  owed (perEvent f) t (y , st) (histCell (vh , (b , k))) =
+    atSquare k (square (running t y st) (vh , b))
+  owed (perEvent f) t (y , st) (cutCell _)              = 0ℚ
 
   settle : ∀ {p n} s t (σ : ⟦ StateObj p n s ⟧ₒ) c
          → read (proj₁ σ) c ≡ readAt s t σ (out c) + owed {p} {n} s t (proj₂ σ) c
-  settle none           t σ (histCell _) = sym (ℚP.+-identityʳ _)
-  settle none           t σ (cutCell _)  = sym (ℚP.+-identityʳ _)
-  settle (perEvent L f) t σ (cutCell _)  = sym (ℚP.+-identityʳ _)
-  settle (perEvent L f) t ((h , c) , (y , st)) (histCell (vh , (b , k))) =
-    back (h (vh , (b , k))) (atSquare k (squares (running t y st) (vh , b)))
+  settle none         t σ (histCell _) = sym (ℚP.+-identityʳ _)
+  settle none         t σ (cutCell _)  = sym (ℚP.+-identityʳ _)
+  settle (perEvent f) t σ (cutCell _)  = sym (ℚP.+-identityʳ _)
+  settle (perEvent f) t ((h , c) , (y , st)) (histCell (vh , (b , k))) =
+    back (h (vh , (b , k))) (atSquare k (square (running t y st) (vh , b)))
     where
       back : ∀ x q → x ≡ (x - q) + q
       back = solve 2 (λ x q → x := (x :- q) :+ q) refl
         where open ℚS.+-*-Solver
 
   Past-suc : ∀ {p n} s t (σ : ⟦ StateObj p n s ⟧ₒ) → Past {p} {n} s t σ → Past {p} {n} s (suc t) σ
-  Past-suc none           t σ past    = tt
-  Past-suc (perEvent _ _) t σ past ix = ℕP.m≤n⇒m≤1+n (past ix)
+  Past-suc none         t σ past    = tt
+  Past-suc (perEvent _) t σ past ix = ℕP.m≤n⇒m≤1+n (past ix)
 
   blank-past : ∀ {p n} s (o : ⟦ OutObj p n ⟧ₒ) → Past {p} {n} s 0 (o , blank p s)
-  blank-past none           o    = tt
-  blank-past (perEvent _ _) o ix = z≤n
-
-  own-lane : ∀ w l → laneOf w 0 l ≡ toℕ l
-  own-lane one       zero = refl
-  own-lane (batch B) l    = refl
-
-  atSquare-reduce : ∀ {A : Set} k (f : A → ℚ) xs
-                  → atSquare k (Sum.reduce f xs) ≡ Sum.reduce (λ x → atSquare k (f x)) xs
-  atSquare-reduce zero                     f xs = sym (Sum.reduce-zero (λ _ → refl) xs)
-  atSquare-reduce (Fin.suc zero)           f xs = refl
-  atSquare-reduce (Fin.suc (Fin.suc zero)) f xs = sym (Sum.reduce-zero (λ _ → refl) xs)
+  blank-past none         o    = tt
+  blank-past (perEvent _) o ix = z≤n
 
 -- What the emissions `es` of one event add to a cell of the outputs: what each
 -- fill adds, and, for a histogram summed per event, the square of the total.
@@ -272,48 +247,12 @@ module _ {p : Plan} {n : ℕ} (needed : (s : Summary) → Site s → Point → B
     Sum.reduce (λ u → Sum.reduce (contribOut s needed u c) (es u)) us
     + squareOf c (λ b → totalOf s b es)
 
-  -- An iteration that adds to every part what the emissions of its lanes come
-  -- to leaves each output with what every lane's event adds.
-  module _ (w : Width) (es : Point → Fin (lanes w) → List Emission) where
+  -- An iteration that adds to every part what the emissions `es` of its event
+  -- come to leaves each output with what the event adds.
+  module _ (es : Point → List Emission) where
     private
-      Ls : List (Fin (lanes w))
-      Ls = allFin (lanes w)
-
-      added-lanes : ∀ s → Part p n s → ℚ
-      added-lanes s c =
-        Sum.reduce (λ u → Sum.reduce (λ l → adds s needed u (laneOf w 0 l) c (es u l)) Ls) us
-
-      -- The totals of a lane are those of its own event.
-      own-total : ∀ {f} l b
-                → added-lanes (perEvent (lanes w) f) (total (l , b))
-                  ≡ totalOf (perEvent (lanes w) f) b (λ u → es u l)
-      own-total {f} l b = Sum.reduce-cong each-universe us
-        where
-          s = perEvent (lanes w) f
-
-          part : Point → Fin (lanes w) → ℚ
-          part u l′ = adds {p} {n} s needed u (laneOf w 0 l′) (total (l , b)) (es u l′)
-
-          mine : ∀ u → part u l ≡ Sum.reduce (contribTotal {p} {n} s needed u b) (es u l)
-          mine u =
-            cong (λ x → Sum.reduce (λ e → if x then contribTotal {p} {n} s needed u b e else 0ℚ)
-                                   (es u l))
-                 (trans (cong (toℕ l ≡ᵇ_) (own-lane w l)) (≡ᵇ-refl (toℕ l)))
-
-          others : ∀ u l′ → l′ ≢ l → part u l′ ≡ 0ℚ
-          others u l′ d =
-            trans (cong (λ x → Sum.reduce (λ e → if x then contribTotal {p} {n} s needed u b e
-                                                else 0ℚ) (es u l′))
-                        (trans (cong (toℕ l ≡ᵇ_) (own-lane w l′))
-                               (≡ᵇ-≢ (toℕ l) (toℕ l′) (λ e → d (sym (FinP.toℕ-injective e))))))
-                  (Sum.reduce-zero (λ _ → refl) (es u l′))
-
-          each-universe : ∀ u → Sum.reduce (part u) Ls
-                              ≡ Sum.reduce (contribTotal {p} {n} s needed u b) (es u l)
-          each-universe u =
-            trans (Sum.reduce-only (part u) (UniqueP.allFin⁺ (lanes w)) (∈-allFin l)
-                                   (λ l′ _ → others u l′))
-                  (mine u)
+      added-here : ∀ s → Part p n s → ℚ
+      added-here s c = Sum.reduce (λ u → adds s needed u c (es u)) us
 
     -- Nothing is summed per event if no histogram is marked.
     total-none : ∀ b es′ → totalOf none b es′ ≡ 0ℚ
@@ -329,76 +268,38 @@ module _ {p : Plan} {n : ℕ} (needed : (s : Summary) → Site s → Point → B
         nothing-to b u (emission counts _ _ _)  = refl
 
     end-iteration
-      : ∀ {s} → Fits w s → ∀ t (σ₀ σ : ⟦ StateObj p n s ⟧ₒ) → Past {p} {n} s t σ₀
-      → (∀ c → readAt s (suc t) σ c ≡ readAt s (suc t) σ₀ c + added-lanes s c)
-      → ∀ c → read (proj₁ σ) c
-              ≡ read (proj₁ σ₀) c + Sum.reduce (λ l → gainedFrom s c (λ u → es u l)) Ls
-    end-iteration {s} fit t σ₀ σ past added c =
+      : ∀ s t (σ₀ σ : ⟦ StateObj p n s ⟧ₒ) → Past {p} {n} s t σ₀
+      → (∀ c → readAt s (suc t) σ c ≡ readAt s (suc t) σ₀ c + added-here s c)
+      → ∀ c → read (proj₁ σ) c ≡ read (proj₁ σ₀) c + gainedFrom s c es
+    end-iteration s t σ₀ σ past added c =
       trans (settle s (suc t) σ c)
         (trans (cong₂ _+_
-                  (trans (added (out c)) (cong₂ _+_ (settled-start s t σ₀ past c)
-                                                    (Sum.reduce-swap fills us Ls)))
-                  (squared fit σ₀ σ past added c))
-          (trans (ℚP.+-assoc (read (proj₁ σ₀) c) _ _)
-                 (cong (read (proj₁ σ₀) c +_)
-                       (sym (Sum.reduce-∙ (λ l → Sum.reduce (λ u → fills u l) us)
-                                          (λ l → squareOf c (λ b → totalOf s b (λ u → es u l)))
-                                          Ls)))))
+                  (trans (added (out c)) (cong (_+ added-here s (out c)) (settled-start s t σ₀ past c)))
+                  (squared s σ₀ σ past added c))
+               (ℚP.+-assoc (read (proj₁ σ₀) c) _ _))
       where
-        fills : Point → Fin (lanes w) → ℚ
-        fills u l = Sum.reduce (contribOut s needed u c) (es u l)
-
         squared
-          : ∀ {s} → Fits w s → (σ₀ σ : ⟦ StateObj p n s ⟧ₒ) → Past {p} {n} s t σ₀
-          → (∀ c → readAt s (suc t) σ c ≡ readAt s (suc t) σ₀ c + added-lanes s c)
-          → ∀ c → owed {p} {n} s (suc t) (proj₂ σ) c
-                  ≡ Sum.reduce (λ l → squareOf c (λ b → totalOf s b (λ u → es u l))) Ls
-        squared no-scratch σ₀ σ past added (cutCell _) = sym (Sum.reduce-zero (λ _ → refl) Ls)
-        squared own-lanes σ₀ σ past added (cutCell _) = sym (Sum.reduce-zero (λ _ → refl) Ls)
-        squared no-scratch σ₀ σ past added (histCell (vh , (b , k))) =
-          sym (Sum.reduce-zero
-                 (λ l → trans (cong (λ y → atSquare k (y * y)) (total-none (vh , b) (λ u → es u l)))
-                              (atSquare-0 k)) Ls)
-        squared (own-lanes {f}) σ₀ σ past added (histCell (vh , (b , k))) =
-          trans (cong (atSquare k) (Sum.reduce-cong (λ l → cong (λ y → y * y) (lane-total l)) Ls))
-                (atSquare-reduce k _ Ls)
+          : ∀ s (σ₀ σ : ⟦ StateObj p n s ⟧ₒ) → Past {p} {n} s t σ₀
+          → (∀ c → readAt s (suc t) σ c ≡ readAt s (suc t) σ₀ c + added-here s c)
+          → ∀ c → owed {p} {n} s (suc t) (proj₂ σ) c ≡ squareOf c (λ b → totalOf s b es)
+        squared none         σ₀ σ past added (cutCell _) = refl
+        squared (perEvent _) σ₀ σ past added (cutCell _) = refl
+        squared none σ₀ σ past added (histCell (vh , (b , k))) =
+          sym (trans (cong (λ y → atSquare k (y * y)) (total-none (vh , b) es)) (atSquare-0 k))
+        squared (perEvent f) σ₀ σ past added (histCell (vh , (b , k))) =
+          cong (λ y → atSquare k (y * y)) event-total
           where
-            S = perEvent (lanes w) f
+            S = perEvent f
 
-            lane-total : ∀ l → readAt {p} {n} S (suc t) σ (total (l , (vh , b)))
-                               ≡ totalOf S (vh , b) (λ u → es u l)
-            lane-total l =
-              trans (added (total (l , (vh , b))))
-                (trans (cong₂ _+_ (total-start {p} {n} {lanes w} {f} t σ₀ past (l , (vh , b)))
-                                  (own-total l (vh , b)))
+            event-total : readAt {p} {n} S (suc t) σ (total (vh , b)) ≡ totalOf S (vh , b) es
+            event-total =
+              trans (added (total (vh , b)))
+                (trans (cong (_+ added-here S (total (vh , b)))
+                             (total-start {p} {n} {f} t σ₀ past (vh , b)))
                        (ℚP.+-identityˡ _))
 
--- What an event adds does not depend on how many lanes the scratch has.
-module _ {p : Plan} {n : ℕ} (needed : (s : Summary) → Site s → Point → Bool)
-         (us : List Point) {L L′ : ℕ} {f : String → Bool} where
-
-  lanes-irrelevant
-    : ∀ (c : Cell p n) es
-    → gainedFrom needed us (perEvent L f) c es ≡ gainedFrom needed us (perEvent L′ f) c es
-  lanes-irrelevant (cutCell c) es =
-    cong (_+ 0ℚ) (Sum.reduce-cong (λ u → Sum.reduce-cong (same u) (es u)) us)
-    where
-      same : ∀ u e → contribOut {p} {n} (perEvent L f) needed u (cutCell c) e
-                     ≡ contribOut {p} {n} (perEvent L′ f) needed u (cutCell c) e
-      same u (emission counts _ _ _)  = refl
-      same u (emission moments _ _ _) = refl
-  lanes-irrelevant (histCell (vh , (b , k))) es =
-    cong₂ (λ x y → x + atSquare k (y * y))
-      (Sum.reduce-cong (λ u → Sum.reduce-cong (same (λ m x → momentAt k (perFill m x)) u) (es u)) us)
-      (Sum.reduce-cong (λ u → Sum.reduce-cong (same toTotal u) (es u)) us)
-    where
-      same : ∀ g u e → atBin {p} {n} (perEvent L f) needed u g (vh , b) e
-                       ≡ atBin {p} {n} (perEvent L′ f) needed u g (vh , b) e
-      same g u (emission counts _ _ _)  = refl
-      same g u (emission moments _ _ _) = refl
-
 module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env event)
-         (w : Width) (a : Analysis Γ) where
+         (a : Analysis Γ) where
   open Interpret (gens env) using () renaming (⟦_⟧ to sem)
   open Stores st
 
@@ -413,13 +314,10 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
     vs = planVars p
 
     s : Scratch
-    s = scratchOf w a
+    s = scratchOf a
 
     program : Program Γ
     program = elaborate a
-
-    Ls : List (Fin (lanes w))
-    Ls = allFin (lanes w)
 
     Out : Set
     Out = ⟦ OutObj p n ⟧ₒ
@@ -435,12 +333,12 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
 
   -- The events that iterations `is` work on.
   events : List ℕ → List (Event Γ)
-  events = concatMap (λ i → map (λ l → event (eventAt w i l)) Ls)
+  events = map event
 
   -- The body, iterated from stamp `t`.
   steps : ℕ → State′ → List ℕ → State′
   steps t σ []       = σ
-  steps t σ (i ∷ is) = steps (suc t) (sem (updateOf w a) ((i , (t , 0)) , σ)) is
+  steps t σ (i ∷ is) = steps (suc t) (sem (updateOf a) ((i , t) , σ)) is
 
   -- The kernel: the first stamp is 1, and the scratch is the call's own.
   loop : Out → List ℕ → Out
@@ -462,57 +360,43 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
   gained c e = gainedFrom (neededBy a) (universes vs) s c (λ u → emits u e)
 
   private
-    at : ℕ → Fin (lanes w) → Event Γ
-    at i l = event (eventAt w i l)
+    eachPoint : Point → Part p n s → ℕ → ℚ
+    eachPoint u c i = adds s (neededBy a) u c (emits u (event i))
 
-    lanePart : Point → Part p n s → ℕ → Fin (lanes w) → ℚ
-    lanePart u c i l = adds s (neededBy a) u (laneOf w 0 l) c (emits u (at i l))
-
-    masked-root : ∀ u i c l → added env st w p n s (neededBy a) program (rootCtx w u) i 0 c l
-                            ≡ lanePart u c i l
-    masked-root u i c l =
-      cong₂ (λ m x → if m then adds s (neededBy a) u (laneOf w 0 l) c
-                                    (run u (row (at i l)) x program) else 0ℚ)
-            (root-mask w) (trans (root-weight w) (storesWgt _))
-      where
-        root-mask : ∀ w′ {l′} → maskAt w′ (sem (KernelCtx.kMask (rootCtx w′ u)) i) l′ ≡ true
-        root-mask one       = refl
-        root-mask (batch B) = refl
-        root-weight : ∀ w′ {l′} → numAt w′ (sem (KernelCtx.kWeight (rootCtx w′ u)) i) l′
-                                  ≡ Env.wgtCol env (eventAt w′ i l′)
-        root-weight one {zero} = refl
-        root-weight (batch B)  = refl
+    masked-root : ∀ u i c → added env st p n s (neededBy a) program (rootCtx u) i c ≡ eachPoint u c i
+    masked-root u i c =
+      cong (λ x → adds s (neededBy a) u c (run u (row (event i)) x program)) (storesWgt i)
 
     iteration : List Point → Part p n s → ℕ → ℚ
-    iteration us c i = Sum.reduce (λ u → Sum.reduce (lanePart u c i) Ls) us
+    iteration us c i = Sum.reduce (λ u → eachPoint u c i) us
 
     body-correct
       : ∀ us i t (σ : State′) c
-      → readAt s t (sem (lowerUniverses w p n s (neededBy a) program us) ((i , (t , 0)) , σ)) c
+      → readAt s t (sem (lowerUniverses p n s (neededBy a) program us) ((i , t) , σ)) c
         ≡ readAt s t σ c + iteration us c i
     body-correct []       i t σ c = sym (ℚP.+-identityʳ (readAt s t σ c))
     body-correct (u ∷ us) i t σ c =
       trans (body-correct us i t
-               (sem (lowerProgram w p n s (neededBy a) program (rootCtx w u)) ((i , (t , 0)) , σ)) c)
+               (sem (lowerProgram p n s (neededBy a) program (rootCtx u)) ((i , t) , σ)) c)
         (trans (cong (_+ iteration us c i)
-                  (trans (lower-correct env st w p n s (neededBy a) program (rootCtx w u) i t 0 σ c)
-                         (cong (readAt s t σ c +_) (Sum.reduce-cong (masked-root u i c) Ls))))
+                  (trans (lower-correct env st p n s (neededBy a) program (rootCtx u) i t σ c)
+                         (cong (readAt s t σ c +_) (masked-root u i c))))
                (ℚP.+-assoc (readAt s t σ c) _ _))
 
     body-past
       : ∀ us i t (σ : State′) → Past {p} {n} s t σ
-      → Past {p} {n} s t (sem (lowerUniverses w p n s (neededBy a) program us) ((i , (t , 0)) , σ))
+      → Past {p} {n} s t (sem (lowerUniverses p n s (neededBy a) program us) ((i , t) , σ))
     body-past []       i t σ past = past
     body-past (u ∷ us) i t σ past =
       body-past us i t _
-        (lower-past env st w p n s (neededBy a) program (rootCtx w u) i t 0 σ past)
+        (lower-past env st p n s (neededBy a) program (rootCtx u) i t σ past)
 
     step-correct
       : ∀ i t (σ : State′) → Past {p} {n} s t σ → ∀ c
-      → read (proj₁ (sem (updateOf w a) ((i , (suc t , 0)) , σ))) c
-        ≡ read (proj₁ σ) c + Sum.reduce (λ l → gained c (at i l)) Ls
+      → read (proj₁ (sem (updateOf a) ((i , suc t) , σ))) c
+        ≡ read (proj₁ σ) c + gained c (event i)
     step-correct i t σ past =
-      end-iteration (neededBy a) (universes vs) w (λ u l → emits u (at i l)) (scratch-fits w a)
+      end-iteration (neededBy a) (universes vs) (λ u → emits u (event i)) s
         t σ _ past (body-correct (universes vs) i (suc t) σ)
 
   -- Whatever is in the scratch, if its stamps are earlier, the loop adds to
@@ -527,15 +411,9 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
              (body-past (universes vs) i (suc t) σ (Past-suc s t σ past)) c)
       (trans (cong (_+ Sum.reduce (gained c) (events is)) (step-correct i t σ past c))
         (trans (ℚP.+-assoc (read (proj₁ σ) c) _ _)
-               (cong (read (proj₁ σ) c +_) (sym joined))))
+               refl))
     where
-      σ′ = sem (updateOf w a) ((i , (suc t , 0)) , σ)
-
-      joined : Sum.reduce (gained c) (events (i ∷ is))
-               ≡ Sum.reduce (λ l → gained c (at i l)) Ls + Sum.reduce (gained c) (events is)
-      joined = trans (Sum.reduce-++ (gained c) (map (at i) Ls) (events is))
-                     (cong (_+ Sum.reduce (gained c) (events is))
-                           (Sum.reduce-map (gained c) (at i) Ls))
+      σ′ = sem (updateOf a) ((i , suc t) , σ)
 
   loop-correct
     : ∀ is (o : Out) c
@@ -546,12 +424,12 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
   -- generation and CSE preserve the meaning.
   printed-correct
     : ∀ (i t : ℕ) (σ : State′) (leaves : _)
-    → toS leaves ≡ ((i , (t , 0)) , σ)
-    → toS (CodegenCorrect.Correct.Sem (gens env) (CSE.cseC (emit (updateOf w a))) leaves)
-      ≡ sem (updateOf w a) ((i , (t , 0)) , σ)
+    → toS leaves ≡ ((i , t) , σ)
+    → toS (CodegenCorrect.Correct.Sem (gens env) (CSE.cseC (emit (updateOf a))) leaves)
+      ≡ sem (updateOf a) ((i , t) , σ)
   printed-correct i t σ leaves q =
-    trans (CSE.Correct.cse-correct V (gens env) (updateOf w a) leaves)
-          (cong (sem (updateOf w a)) q)
+    trans (CSE.Correct.cse-correct V (gens env) (updateOf a) leaves)
+          (cong (sem (updateOf a)) q)
 
   --------------------------------------------------------------------------
   -- The kernel and finalize together
@@ -735,7 +613,7 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
         once-same : marked ≡ false → ∀ u e → endBin (bin u e) ≡ bin u e
         once-same q u e =
           trans (sym (Moments.identityʳ (endBin (bin u e))))
-            (trans (binState-checked a path (unmarked-once w a path q) u (toℕ b) (e ∷ []))
+            (trans (binState-checked a path (unmarked-once a path q) u (toℕ b) (e ∷ []))
                    (cong (histState path (toℕ b)) (++-identityʳ (emits u e))))
 
         -- What one event adds to the slot of point `u`: its total, ended.
@@ -991,36 +869,21 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
         final-cut nonempty (loop o₀ is) (events is) (loop-filled o₀ zeroed is) j f
 
 ------------------------------------------------------------------------
--- Two kernels on the same buffers
+-- Two runs on the same buffers
 ------------------------------------------------------------------------
 
--- A harness runs the kernel of one width over part of the events and that of
--- another, say the scalar one, over the rest. The buffers then hold all of them.
+-- A harness may run the kernel over the events in parts, on the same buffers.
+-- They then hold all of them.
 module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env event)
-         (a : Analysis Γ) (w w′ : Width) where
+         (a : Analysis Γ) where
 
   loop-split
     : ∀ o₀ → (∀ c → read o₀ c ≡ 0ℚ) → ∀ is is′
-    → Filled env st w a (loop env st w′ a (loop env st w a o₀ is) is′)
-             (events env st w a is ++ events env st w′ a is′)
+    → Filled env st a (loop env st a (loop env st a o₀ is) is′)
+             (events env st a is ++ events env st a is′)
   loop-split o₀ zeroed is is′ c =
-    trans (loop-correct env st w′ a is′ (loop env st w a o₀ is) c)
-      (trans (cong₂ _+_ (loop-filled env st w a o₀ zeroed is c)
-                        (Sum.reduce-cong (same-gain (fillsOnce a)) (events env st w′ a is′)))
-             (sym (Sum.reduce-++ (gained env st w a c)
-                                 (events env st w a is) (events env st w′ a is′))))
-    where
-      -- What an event adds does not depend on the lane it is in.
-      same-gain
-        : ∀ b e
-        → gainedFrom (neededBy a) (universes (planVars (planOf a)))
-            (if b then none else perEvent (lanes w′) (λ h → not (fillsOnceAt h a))) c
-            (λ u → run u (row e) (weight e) (elaborate a))
-          ≡ gainedFrom (neededBy a) (universes (planVars (planOf a)))
-              (if b then none else perEvent (lanes w) (λ h → not (fillsOnceAt h a))) c
-              (λ u → run u (row e) (weight e) (elaborate a))
-      same-gain true  e = refl
-      same-gain false e =
-        lanes-irrelevant (neededBy a) (universes (planVars (planOf a)))
-          {lanes w′} {lanes w} {λ h → not (fillsOnceAt h a)} c
-          (λ u → run u (row e) (weight e) (elaborate a))
+    trans (loop-correct env st a is′ (loop env st a o₀ is) c)
+      (trans (cong (_+ Sum.reduce (gained env st a c) (events env st a is′))
+                   (loop-filled env st a o₀ zeroed is c))
+             (sym (Sum.reduce-++ (gained env st a c)
+                                 (events env st a is) (events env st a is′))))

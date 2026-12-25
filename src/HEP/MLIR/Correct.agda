@@ -2,7 +2,7 @@
 
 -- The lowering is correct in the model of `HEP.MLIR.Model`: one iteration of a
 -- kernel body adds to every cell of the output tensors exactly what the core
--- program emits for the events of that iteration.
+-- program emits for the event of that iteration.
 --
 -- A square of an event's total is not a sum over fills, so for histograms that
 -- go through the scratch the statement is about `readAt`: a cell less the
@@ -14,7 +14,7 @@ module HEP.MLIR.Correct where
 open import Data.Bool.Base using (Bool; true; false; _∧_; _∨_; not; if_then_else_)
 open import Data.Empty using (⊥; ⊥-elim)
 open import Data.Fin.Base using (Fin; zero; suc; toℕ)
-open import Data.List.Base using (List; []; _∷_; _++_; foldl; foldr; map; concatMap; allFin)
+open import Data.List.Base using (List; []; _∷_; _++_; foldl; foldr; map; concatMap)
 open import Data.Nat.Base using (ℕ; zero; suc; _≡ᵇ_) renaming (_≤_ to _≤ℕ_)
 open import Data.Product.Base using (_×_; _,_; proj₁; proj₂)
 open import Data.Rational.Base using (ℚ; 0ℚ; 1ℚ; _+_; _*_; _-_; -_; _≤ᵇ_)
@@ -89,27 +89,13 @@ module _ (env : Env) where
   open Interpret (gens env) using () renaming (⟦_⟧ to sem)
 
   private
-    numAt-nums : ∀ w f l → numAt w (nums w f) l ≡ f l
-    numAt-nums one       f zero = refl
-    numAt-nums (batch B) f l    = refl
-
-    maskAt-masks : ∀ w f l → maskAt w (masks w f) l ≡ f l
-    maskAt-masks one       f zero = refl
-    maskAt-masks (batch B) f l    = refl
-
-  -- Lane `l` of a lowered value.
-  lane : ∀ w τ → ⟦ ValObj w τ ⟧ₒ → Fin (lanes w) → ⟦ τ ⟧ᵀ
-  lane w num  = numAt w
-  lane w bool = maskAt w
-
-  private
     cong₃ : ∀ {A B C D : Set} (f : A → B → C → D) {a a′ b b′ c c′}
           → a ≡ a′ → b ≡ b′ → c ≡ c′ → f a b c ≡ f a′ b′ c′
     cong₃ f refl refl refl = refl
 
   -- A term computes its expression on a row, if its columns read that row.
   module _ {A : Obj} {Δ : Schema}
-           (load : ∀ {τ} → Ref Δ (val τ) → A ⇒ ValObj one τ)
+           (load : ∀ {τ} → Ref Δ (val τ) → A ⇒ ValObj τ)
            (flat : ∀ {gs} → Ref Δ (objs gs) → ⊥)
            (a : ⟦ A ⟧ₒ) (ρ : Row Δ)
            (load-correct : ∀ {τ} (r : Ref Δ (val τ))
@@ -178,15 +164,15 @@ module _ (env : Env) where
       boolAt′ = λ x → Env.boolCol env x i
       evs = eventRow numAt′ boolAt′ Γ
 
-      evCol : String → _ ⇒ ValObj one τ
-      evCol x = loadCol one τ x ∘ ix
+      evCol : String → _ ⇒ ValObj τ
+      evCol x = loadCol τ x ∘ ix
 
-      objCol : String → _ ⇒ ValObj one τ
+      objCol : String → _ ⇒ ValObj τ
       objCol f = loadObj τ c f ∘ jx
 
       -- An event column, looked up by name.
       events : ∀ {σ} (e : Ref (scalars Γ) (val σ))
-             → asVal σ (sem (loadCol one σ (refName e)) i) ≡ lookupRow (scalarRow Γ evs) e
+             → asVal σ (sem (loadCol σ (refName e)) i) ≡ lookupRow (scalarRow Γ evs) e
       events {num} e =
         sym (trans (cong (λ ρ → lookupRow ρ e)
                          (scalarRow-from Γ evs (eventRow-agrees numAt′ boolAt′ Γ)))
@@ -196,15 +182,15 @@ module _ (env : Env) where
                          (scalarRow-from Γ evs (eventRow-agrees numAt′ boolAt′ Γ)))
                    (lookup-innerBool (λ _ → 0ℚ) (λ _ → false) numAt′ boolAt′ [] Γ e))
 
-      col-ok : ∀ σ x → asVal σ (sem (loadCol one σ x ∘ ix) a)
-                       ≡ asVal σ (sem (loadCol one σ x) i)
+      col-ok : ∀ σ x → asVal σ (sem (loadCol σ x ∘ ix) a)
+                       ≡ asVal σ (sem (loadCol σ x) i)
       col-ok num  x = refl
       col-ok bool x = refl
 
       -- Past the object's fields: the bound values, then the event columns.
       values
         : ∀ us (bs : ⟦ TupObj us ⟧ₒ) (e : Ref (scalars (vars us ++ Γ)) (val τ))
-            (get : Ref (vars us) (val τ) → _ ⇒ ValObj one τ)
+            (get : Ref (vars us) (val τ) → _ ⇒ ValObj τ)
         → (∀ q → asVal τ (sem (get q) a) ≡ lookupRow (asRow (tupVal us bs)) q)
         → asVal τ (sem (innerCase [] us e objCol get evCol) a)
           ≡ lookupRow (scalarRow (vars us ++ Γ) (bindRow (tupVal us bs) evs)) e
@@ -243,7 +229,7 @@ module _ (env : Env) where
     where
       itemsV = sem (lowerItems fs Γ ws c items) ((i , j) , b)
 
-      load : ∀ {τ} → Ref (inner fs (vars ws ++ Γ)) (val τ) → ItemDom ws ⇒ ValObj one τ
+      load : ∀ {τ} → Ref (inner fs (vars ws ++ Γ)) (val τ) → ItemDom ws ⇒ ValObj τ
       load = itemLoad fs Γ ws c
 
       row′ = eachRow env c fs Γ (tupVal ws b) i j
@@ -280,35 +266,23 @@ module _ (env : Env) where
                     (objectsOf env c i)
 
   private
-    lane-val : ∀ τ (v : ⟦ ValObj one τ ⟧ₒ) l → lane one τ v l ≡ asVal τ v
-    lane-val num  v l = refl
-    lane-val bool v l = refl
-
-    val-extract : ∀ w τ (x : ⟦ ValObj w τ ⟧ₒ) l → asVal τ (extract w τ x l) ≡ lane w τ x l
-    val-extract w num  x l = refl
-    val-extract w bool x l = refl
-
-    -- A bound value, read from the tuple.
-    projAt-correct
-      : ∀ {w ws τ} (r : Ref (vars ws) (val τ)) x l
-      → lane w τ (sem (projAt r) x) l ≡ lookupRow (asRow (tupVal ws (extractTup w ws x l))) r
-    projAt-correct {ws = []}    ()
-    projAt-correct {w} {_ ∷ _} {τ} here      x        l = sym (val-extract w τ _ l)
-    projAt-correct {ws = _ ∷ _}    (there r) (_ , xs) l = projAt-correct r xs l
+    asVal-ofVal : ∀ τ (x : ⟦ τ ⟧ᵀ) → asVal τ (ofVal τ x) ≡ x
+    asVal-ofVal num  x = refl
+    asVal-ofVal bool x = refl
 
     -- A column of a schema with bound values ahead of the input columns.
     splitRef-correct
-      : ∀ {w A τ} ws {Γ} (r : Ref (vars ws ++ Γ) (val τ))
-          (bound : Ref (vars ws) (val τ) → A ⇒ ValObj w τ)
-          (input : Ref Γ (val τ) → A ⇒ ValObj w τ)
-          (a : ⟦ A ⟧ₒ) (l : Fin (lanes w)) (vals : ORow ws) (ρ : Row Γ)
-      → (∀ q → lane w τ (sem (bound q) a) l ≡ lookupRow (asRow vals) q)
-      → (∀ x → lane w τ (sem (input x) a) l ≡ lookupRow ρ x)
-      → lane w τ (sem (splitRef ws r bound input) a) l ≡ lookupRow (bindRow vals ρ) r
-    splitRef-correct []       r         bound input a l []       ρ bq iq = iq r
-    splitRef-correct (_ ∷ ws) here      bound input a l (v ∷ vals) ρ bq iq = bq here
-    splitRef-correct (_ ∷ ws) (there r) bound input a l (v ∷ vals) ρ bq iq =
-      splitRef-correct ws r (λ q → bound (there q)) input a l vals ρ (λ q → bq (there q)) iq
+      : ∀ {A τ} ws {Γ} (r : Ref (vars ws ++ Γ) (val τ))
+          (bound : Ref (vars ws) (val τ) → A ⇒ ValObj τ)
+          (input : Ref Γ (val τ) → A ⇒ ValObj τ)
+          (a : ⟦ A ⟧ₒ) (vals : ORow ws) (ρ : Row Γ)
+      → (∀ q → asVal τ (sem (bound q) a) ≡ lookupRow (asRow vals) q)
+      → (∀ x → asVal τ (sem (input x) a) ≡ lookupRow ρ x)
+      → asVal τ (sem (splitRef ws r bound input) a) ≡ lookupRow (bindRow vals ρ) r
+    splitRef-correct []       r         bound input a []       ρ bq iq = iq r
+    splitRef-correct (_ ∷ ws) here      bound input a (v ∷ vals) ρ bq iq = bq here
+    splitRef-correct (_ ∷ ws) (there r) bound input a (v ∷ vals) ρ bq iq =
+      splitRef-correct ws r (λ q → bound (there q)) input a vals ρ (λ q → bq (there q)) iq
 
   -- A collection is past the bound values.
   coll-lookup
@@ -320,7 +294,7 @@ module _ (env : Env) where
   coll-lookup st []       c         []         i = storesObjs st c i
   coll-lookup st (_ ∷ ws) (there c) (v ∷ vals) i = coll-lookup st ws c vals i
 
-  module _ {Γ} {event : ℕ → Event Γ} (st : Stores env event) (w : Width) (u : Point) where
+  module _ {Γ} {event : ℕ → Event Γ} (st : Stores env event) (u : Point) where
 
     private
       binary : ∀ {a b c : Set} (f : a → b → c) {x x′ y y′}
@@ -332,26 +306,26 @@ module _ (env : Env) where
               → (if b then x else y) ≡ (if b′ then x′ else y′)
       if-cong refl refl refl = refl
 
-    -- The row of lane `l` when the values `b` are bound and the event index is `i`.
-    rootRow : ∀ ws → ⟦ TupObjAt w ws ⟧ₒ → ℕ → Fin (lanes w) → Row (vars ws ++ Γ)
-    rootRow ws b i l = bindRow (tupVal ws (extractTup w ws b l)) (row (event (eventAt w i l)))
+    -- The row when the values `b` are bound and the event index is `i`.
+    rootRow : ∀ ws → ⟦ TupObj ws ⟧ₒ → ℕ → Row (vars ws ++ Γ)
+    rootRow ws b i = bindRow (tupVal ws b) (row (event i))
 
     lowerScalar-correct
-      : ∀ {I τ} ws (index : I ⇒ IDX) (bound : I ⇒ TupObjAt w ws)
-          (e : Expr (vars ws ++ Γ) τ) (at₀ : ⟦ I ⟧ₒ) l
-      → lane w τ (sem (lowerScalar w ws index bound u e) at₀) l
-        ≡ evalExpr u (rootRow ws (sem bound at₀) (sem index at₀) l) e
-    lowerScalar-correct ws index bound (fold {fs} {τ = τ} r items start step result) at₀ l =
-      trans (lane-vals τ _)
+      : ∀ {I τ} ws (index : I ⇒ IDX) (bound : I ⇒ TupObj ws)
+          (e : Expr (vars ws ++ Γ) τ) (at₀ : ⟦ I ⟧ₒ)
+      → asVal τ (sem (lowerScalar ws index bound u e) at₀)
+        ≡ evalExpr u (rootRow ws (sem bound at₀) (sem index at₀)) e
+    lowerScalar-correct ws index bound (fold {fs} {τ = τ} r items start step result) at₀ =
+      trans (asVal-ofVal τ _)
         (trans (resolve-correct u _ result)
           (cong (λ s → evalExpr u (asRow s) result)
             (trans (cata-cong (resolves-correct u [] start) one-step (objectsOf env c n))
               (trans (sym (cata-map alg objectOf (objectsOf env c n)))
                      (cong (cata alg) (sym (coll-lookup st ws r bvals n)))))))
       where
-        n = eventAt w (sem index at₀) l
+        n = sem index at₀
         c = refName r
-        bvals = tupVal ws (extractTup w ws (sem bound at₀) l)
+        bvals = tupVal ws (sem bound at₀)
         r₀ = bindRow bvals (row (event n))
         objectOf : ℕ → ORow fs
         objectOf = objectAt fs (Env.objNum env c) (Env.objBool env c)
@@ -367,11 +341,6 @@ module _ (env : Env) where
                       (λ s o → evalExprs u
                                  (stepRow s (evalExprs u (innerRow o r₀) items))
                                  step)
-
-        lane-vals : ∀ σ (f : Fin (lanes w) → ⟦ σ ⟧ᵀ)
-                  → lane w σ (vals w σ f) l ≡ f l
-        lane-vals num  f = numAt-nums w f l
-        lane-vals bool f = maskAt-masks w f l
 
         object = λ j → eachRow env c fs Γ bvals n j
 
@@ -391,72 +360,48 @@ module _ (env : Env) where
           trans (cong (λ x → evalExprs nominal (stepRow s x) (resolves u step)) (one-object j))
                 (resolves-correct u
                    (stepRow s (evalExprs u (innerRow (objectOf j) r₀) items)) step)
-    lowerScalar-correct ws index bound (col {num} r) at₀ l =
-      splitRef-correct ws r (λ q → projAt q ∘ bound)
-        (λ x → loadCol w num (refName x) ∘ index) at₀ l (tupVal ws (extractTup w ws (sem bound at₀) l))
-        (row (event (eventAt w (sem index at₀) l)))
-        (λ q → projAt-correct q (sem bound at₀) l)
-        (λ x → trans (numAt-nums w _ l) (storesNum st x _))
-    lowerScalar-correct ws index bound (col {bool} r) at₀ l =
-      splitRef-correct ws r (λ q → projAt q ∘ bound)
-        (λ x → loadCol w bool (refName x) ∘ index) at₀ l (tupVal ws (extractTup w ws (sem bound at₀) l))
-        (row (event (eventAt w (sem index at₀) l)))
-        (λ q → projAt-correct q (sem bound at₀) l)
-        (λ x → trans (maskAt-masks w _ l) (storesBool st x _))
-    lowerScalar-correct ws index bound (lit q) at₀ l  = numAt-nums w _ l
-    lowerScalar-correct ws index bound (litB b) at₀ l = maskAt-masks w _ l
-    lowerScalar-correct ws index bound (add a b) at₀ l =
-      trans (numAt-nums w _ l) (binary _+_ (lowerScalar-correct ws index bound a at₀ l) (lowerScalar-correct ws index bound b at₀ l))
-    lowerScalar-correct ws index bound (mul a b) at₀ l =
-      trans (numAt-nums w _ l) (binary _*_ (lowerScalar-correct ws index bound a at₀ l) (lowerScalar-correct ws index bound b at₀ l))
-    lowerScalar-correct ws index bound (ge a b) at₀ l =
-      trans (maskAt-masks w _ l)
-        (binary (λ x y → y ≤ᵇ x) (lowerScalar-correct ws index bound a at₀ l) (lowerScalar-correct ws index bound b at₀ l))
-    lowerScalar-correct ws index bound (eqN a b) at₀ l =
-      trans (maskAt-masks w _ l)
-        (binary (λ x y → does (x ℚP.≟ y))
-                (lowerScalar-correct ws index bound a at₀ l) (lowerScalar-correct ws index bound b at₀ l))
-    lowerScalar-correct ws index bound (andB a b) at₀ l =
-      trans (maskAt-masks w _ l) (binary _∧_ (lowerScalar-correct ws index bound a at₀ l) (lowerScalar-correct ws index bound b at₀ l))
-    lowerScalar-correct ws index bound (orB a b) at₀ l =
-      trans (maskAt-masks w _ l) (binary _∨_ (lowerScalar-correct ws index bound a at₀ l) (lowerScalar-correct ws index bound b at₀ l))
-    lowerScalar-correct ws index bound (notB a) at₀ l =
-      trans (maskAt-masks w _ l) (cong not (lowerScalar-correct ws index bound a at₀ l))
-    lowerScalar-correct ws index bound (ite {num} c t f) at₀ l =
-      trans (numAt-nums w _ l)
-        (if-cong (lowerScalar-correct ws index bound c at₀ l) (lowerScalar-correct ws index bound t at₀ l) (lowerScalar-correct ws index bound f at₀ l))
-    lowerScalar-correct ws index bound (ite {bool} c t f) at₀ l =
-      trans (maskAt-masks w _ l)
-        (if-cong (lowerScalar-correct ws index bound c at₀ l) (lowerScalar-correct ws index bound t at₀ l) (lowerScalar-correct ws index bound f at₀ l))
-    lowerScalar-correct ws index bound (varied v s a b) at₀ l with active u v s
-    ... | true  = lowerScalar-correct ws index bound b at₀ l
-    ... | false = lowerScalar-correct ws index bound a at₀ l
+    lowerScalar-correct ws index bound (col {τ} r) at₀ =
+      splitRef-correct ws r (λ q → proj q ∘ bound)
+        (λ x → loadCol τ (refName x) ∘ index) at₀ (tupVal ws (sem bound at₀))
+        (row (event (sem index at₀)))
+        (λ q → proj-correct q (sem bound at₀)) (stored τ)
+      where
+        stored : ∀ τ (x : Ref Γ (val τ))
+               → asVal τ (sem (loadCol τ (refName x) ∘ index) at₀)
+                 ≡ lookupRow (row (event (sem index at₀))) x
+        stored num  x = storesNum st x _
+        stored bool x = storesBool st x _
+    lowerScalar-correct ws index bound (lit q) at₀  = refl
+    lowerScalar-correct ws index bound (litB b) at₀ = refl
+    lowerScalar-correct ws index bound (add a b) at₀ =
+      binary _+_ (lowerScalar-correct ws index bound a at₀) (lowerScalar-correct ws index bound b at₀)
+    lowerScalar-correct ws index bound (mul a b) at₀ =
+      binary _*_ (lowerScalar-correct ws index bound a at₀) (lowerScalar-correct ws index bound b at₀)
+    lowerScalar-correct ws index bound (ge a b) at₀ =
+      binary (λ x y → y ≤ᵇ x)
+             (lowerScalar-correct ws index bound a at₀) (lowerScalar-correct ws index bound b at₀)
+    lowerScalar-correct ws index bound (eqN a b) at₀ =
+      binary (λ x y → does (x ℚP.≟ y))
+             (lowerScalar-correct ws index bound a at₀) (lowerScalar-correct ws index bound b at₀)
+    lowerScalar-correct ws index bound (andB a b) at₀ =
+      binary _∧_ (lowerScalar-correct ws index bound a at₀) (lowerScalar-correct ws index bound b at₀)
+    lowerScalar-correct ws index bound (orB a b) at₀ =
+      binary _∨_ (lowerScalar-correct ws index bound a at₀) (lowerScalar-correct ws index bound b at₀)
+    lowerScalar-correct ws index bound (notB a) at₀ =
+      cong not (lowerScalar-correct ws index bound a at₀)
+    lowerScalar-correct ws index bound (ite {num} c t f) at₀ =
+      if-cong (lowerScalar-correct ws index bound c at₀) (lowerScalar-correct ws index bound t at₀)
+              (lowerScalar-correct ws index bound f at₀)
+    lowerScalar-correct ws index bound (ite {bool} c t f) at₀ =
+      if-cong (lowerScalar-correct ws index bound c at₀) (lowerScalar-correct ws index bound t at₀)
+              (lowerScalar-correct ws index bound f at₀)
+    lowerScalar-correct ws index bound (varied v s a b) at₀ with active u v s
+    ... | true  = lowerScalar-correct ws index bound b at₀
+    ... | false = lowerScalar-correct ws index bound a at₀
 
 ------------------------------------------------------------------------
 -- The accumulation steps
 ------------------------------------------------------------------------
-
-  accum-correct
-    : ∀ {I} (w : Width) (p : Plan) (v h m : ℕ) (lo hi : Decimal)
-        (msk : I ⇒ MaskObj w) (wgt obs : I ⇒ NumObj w)
-        i (t : ⟦ HistObj p ⟧ₒ) ix
-    → sem (accum w p v h (mkAxis (suc m) lo hi) msk wgt obs) (i , t) ix
-      ≡ t ix + Sum.reduce
-                 (λ l → fillDelta v h (binOf (mkAxis (suc m) lo hi) (numAt w (sem obs i) l))
-                          (maskAt w (sem msk i) l) (numAt w (sem wgt i) l)
-                          (numAt w (sem obs i) l) ix)
-                 (allFin (lanes w))
-  accum-correct one p v h m lo hi msk wgt obs i t ix =
-    cong (t ix +_) (sym (ℚP.+-identityʳ _))
-  accum-correct (batch B) p v h m lo hi msk wgt obs i t ix =
-    Sum.reduce-foldl
-      (λ t′ l → addTensor t′ (fillDelta v h
-                  (binOf (mkAxis (suc m) lo hi) (sem obs i l))
-                  (sem msk i l) (sem wgt i l) (sem obs i l)))
-      (λ t′ → t′ ix)
-      (λ l → fillDelta v h (binOf (mkAxis (suc m) lo hi) (sem obs i l))
-                (sem msk i l) (sem wgt i l) (sem obs i l) ix)
-      (λ _ _ → refl) (allFin B) t
 
   -- Reading a cell of a histogram that is summed per event.
   private
@@ -480,49 +425,37 @@ module _ (env : Env) where
   settled-+ : ∀ {p} s t (scr : ⟦ ScratchObj p s ⟧ₒ) ix x d
             → settled {p} s t scr ix (x + d) ≡ settled {p} s t scr ix x + d
   settled-+ none           t scr ix x d = refl
-  settled-+ (perEvent L f) t (y , st) (vh , (b , k)) x d =
-    sub-+ x d (atSquare k (squares (running t y st) (vh , b)))
-
-  -- Adding `d` to each total adds this to the sum of their squares.
-  squares-+ : ∀ {L nv nh nb} (y d y′ : ScratchIx L nv nh nb → ℚ) c
-            → (∀ l → y′ (l , c) ≡ y (l , c) + d (l , c))
-            → squares y′ c
-              ≡ squares y c + Sum.reduce (λ l → growth (d (l , c)) (y (l , c))) (allFin L)
-  squares-+ {L} y d y′ c q =
-    trans (Sum.reduce-cong (λ l → trans (cong (λ z → z * z) (q l))
-                                        (square-+ (y (l , c)) (d (l , c)))) (allFin L))
-          (Sum.reduce-∙ (λ l → y (l , c) * y (l , c)) (λ l → growth (d (l , c)) (y (l , c)))
-                        (allFin L))
+  settled-+ (perEvent f) t (y , st) (vh , (b , k)) x d =
+    sub-+ x d (atSquare k (square (running t y st) (vh , b)))
 
   -- The state of a kernel, from the parts an accumulation through the scratch
   -- changes and the one it does not.
-  join : ∀ {p n L f} → ⟦ EventObj p L ⟧ₒ → ⟦ CutObj p n ⟧ₒ → ⟦ StateObj p n (perEvent L f) ⟧ₒ
+  join : ∀ {p n f} → ⟦ EventObj p ⟧ₒ → ⟦ CutObj p n ⟧ₒ → ⟦ StateObj p n (perEvent f) ⟧ₒ
   join (h , scr) c = (h , c) , scr
 
   -- What one fill adds to each part, whatever was there.
-  fillGain : ∀ {p n L f} → ℕ → ℕ → ℕ → ℕ → Bool → ℚ → ℚ → Part p n (perEvent L f) → ℚ
-  fillGain ln v h b m w x (out (histCell (vh , (b′ , k)))) =
+  fillGain : ∀ {p n f} → ℕ → ℕ → ℕ → Bool → ℚ → ℚ → Part p n (perEvent f) → ℚ
+  fillGain v h b m w x (out (histCell (vh , (b′ , k)))) =
     if m ∧ isBin v h b (vh , b′) then momentAt k (mkMoments w 0ℚ (w * x)) else 0ℚ
-  fillGain ln v h b m w x (out (cutCell _)) = 0ℚ
-  fillGain ln v h b m w x (total (l , c)) =
-    if m ∧ ((toℕ l ≡ᵇ ln) ∧ isBin v h b c) then w else 0ℚ
+  fillGain v h b m w x (out (cutCell _)) = 0ℚ
+  fillGain v h b m w x (total c) = if m ∧ isBin v h b c then w else 0ℚ
 
   eventFill-reads
-    : ∀ {p n L f} t ln v h b m w x₀ (σ : ⟦ EventObj p L ⟧ₒ) (cuts : ⟦ CutObj p n ⟧ₒ)
-        (c : Part p n (perEvent L f))
-    → readAt (perEvent L f) t (join {p} {n} {L} {f} (eventFill t ln v h b m w x₀ σ) cuts) c
-      ≡ readAt (perEvent L f) t (join {p} {n} {L} {f} σ cuts) c
-        + fillGain {p} {n} {L} {f} ln v h b m w x₀ c
-  eventFill-reads {p} {n} {L} {f} t ln v h b m w x₀ (hist , (y , s)) cuts = go
+    : ∀ {p n f} t v h b m w x₀ (σ : ⟦ EventObj p ⟧ₒ) (cuts : ⟦ CutObj p n ⟧ₒ)
+        (c : Part p n (perEvent f))
+    → readAt (perEvent f) t (join {p} {n} {f} (eventFill t v h b m w x₀ σ) cuts) c
+      ≡ readAt (perEvent f) t (join {p} {n} {f} σ cuts) c
+        + fillGain {p} {n} {f} v h b m w x₀ c
+  eventFill-reads {p} {n} {f} t v h b m w x₀ (hist , (y , s)) cuts = go
     where
-      after = eventFill t ln v h b m w x₀ (hist , (y , s))
+      after = eventFill t v h b m w x₀ (hist , (y , s))
       y′ = proj₁ (proj₂ after)
       s′ = proj₂ (proj₂ after)
 
       Bins = BinIx (nVarSlots p) (nHistSlots p) (nBinSlots p)
 
-      gainAt : Fin L × Bins → ℚ
-      gainAt (l , c) = if m ∧ ((toℕ l ≡ᵇ ln) ∧ isBin v h b c) then w else 0ℚ
+      hit : Bins → Bool
+      hit c = m ∧ isBin v h b c
 
       stamped : ∀ q m sv yv
               → (if (if q then t else sv) ≡ᵇ t
@@ -534,40 +467,22 @@ module _ (env : Env) where
       stamped false true  sv yv = sym (ℚP.+-identityʳ _)
       stamped false false sv yv = sym (ℚP.+-identityʳ _)
 
-      total-gain : ∀ ix → running t y′ s′ ix ≡ running t y s ix + gainAt ix
-      total-gain (l , c) = stamped ((toℕ l ≡ᵇ ln) ∧ isBin v h b c) m (s (l , c)) (y (l , c))
+      total-gain : ∀ c → running t y′ s′ c ≡ running t y s c + (if hit c then w else 0ℚ)
+      total-gain c = stamped (isBin v h b c) m (s c) (y c)
 
       grown : Bins → ℚ
-      grown c = Sum.reduce (λ l → if toℕ l ≡ᵇ ln then growth w (running t y s (l , c)) else 0ℚ)
-                           (allFin L)
+      grown c = growth w (running t y s c)
 
-      hit : Bins → Bool
-      hit c = m ∧ isBin v h b c
-
-      one-lane : ∀ m q b′ r
-               → growth (if m ∧ (q ∧ b′) then w else 0ℚ) r
-                 ≡ (if m ∧ b′ then (if q then growth w r else 0ℚ) else 0ℚ)
-      one-lane true  true  true  r = refl
-      one-lane true  true  false r = ℚP.*-zeroˡ (0ℚ + (r + r))
-      one-lane true  false true  r = ℚP.*-zeroˡ (0ℚ + (r + r))
-      one-lane true  false false r = ℚP.*-zeroˡ (0ℚ + (r + r))
-      one-lane false q     b′    r = ℚP.*-zeroˡ (0ℚ + (r + r))
-
-      gate-out : ∀ g (φ : Fin L → ℚ)
-               → Sum.reduce (λ l → if g then φ l else 0ℚ) (allFin L)
-                 ≡ (if g then Sum.reduce φ (allFin L) else 0ℚ)
-      gate-out true  φ = refl
-      gate-out false φ = Sum.reduce-zero (λ _ → refl) (allFin L)
-
-      squares-gain : ∀ c → squares (running t y′ s′) c
-                           ≡ squares (running t y s) c + (if hit c then grown c else 0ℚ)
-      squares-gain c =
-        trans (squares-+ (running t y s) gainAt (running t y′ s′) c (λ l → total-gain (l , c)))
-          (cong (squares (running t y s) c +_)
-            (trans (Sum.reduce-cong (λ l → one-lane m (toℕ l ≡ᵇ ln) (isBin v h b c)
-                                                    (running t y s (l , c))) (allFin L))
-                   (gate-out (hit c) (λ l → if toℕ l ≡ᵇ ln then growth w (running t y s (l , c))
-                                            else 0ℚ))))
+      square-gain : ∀ c → square (running t y′ s′) c
+                          ≡ square (running t y s) c + (if hit c then grown c else 0ℚ)
+      square-gain c =
+        trans (cong (λ z → z * z) (total-gain c)) (either (hit c) (running t y s c))
+        where
+          either : ∀ g r → (r + (if g then w else 0ℚ)) * (r + (if g then w else 0ℚ))
+                           ≡ r * r + (if g then growth w r else 0ℚ)
+          either true  r = square-+ r w
+          either false r =
+            trans (cong (λ z → z * z) (ℚP.+-identityʳ r)) (sym (ℚP.+-identityʳ (r * r)))
 
       -- One moment of the histogram's cell.
       moment : ∀ g k x q G
@@ -582,87 +497,40 @@ module _ (env : Env) where
         trans (sub-both x 0ℚ q) (sym (ℚP.+-identityʳ _))
       moment g     (suc (suc zero)) x q G = sub-+ x _ 0ℚ
 
-      go : ∀ c → readAt (perEvent L f) t (join {p} {n} {L} {f} after cuts) c
-                 ≡ readAt (perEvent L f) t (join {p} {n} {L} {f} (hist , (y , s)) cuts) c
-                   + fillGain {p} {n} {L} {f} ln v h b m w x₀ c
-      go (total ix)        = total-gain ix
+      go : ∀ c → readAt (perEvent f) t (join {p} {n} {f} after cuts) c
+                 ≡ readAt (perEvent f) t (join {p} {n} {f} (hist , (y , s)) cuts) c
+                   + fillGain {p} {n} {f} v h b m w x₀ c
+      go (total c)         = total-gain c
       go (out (cutCell i)) = sym (ℚP.+-identityʳ (cuts i))
       go (out (histCell (vh , (b′ , k)))) =
-        trans (cong (λ q → (hist (vh , (b′ , k)) + added) - atSquare k q) (squares-gain (vh , b′)))
+        trans (cong (λ q → (hist (vh , (b′ , k)) + added) - atSquare k q) (square-gain (vh , b′)))
               (moment (hit (vh , b′)) k (hist (vh , (b′ , k)))
-                      (squares (running t y s) (vh , b′)) (grown (vh , b′)))
+                      (square (running t y s) (vh , b′)) (grown (vh , b′)))
         where
           added = if hit (vh , b′)
                   then momentAt k (mkMoments w (grown (vh , b′)) (w * x₀)) else 0ℚ
 
   eventFill-past
-    : ∀ {p n L f} t ln v h b m w x (σ : ⟦ EventObj p L ⟧ₒ) (cuts : ⟦ CutObj p n ⟧ₒ)
-    → Past {p} {n} (perEvent L f) t (join {p} {n} {L} {f} σ cuts)
-    → Past {p} {n} (perEvent L f) t (join {p} {n} {L} {f} (eventFill t ln v h b m w x σ) cuts)
-  eventFill-past t ln v h b m w x (hist , (y , s)) cuts past (l , c) =
-    either ((toℕ l ≡ᵇ ln) ∧ isBin v h b c)
+    : ∀ {p n f} t v h b m w x (σ : ⟦ EventObj p ⟧ₒ) (cuts : ⟦ CutObj p n ⟧ₒ)
+    → Past {p} {n} (perEvent f) t (join {p} {n} {f} σ cuts)
+    → Past {p} {n} (perEvent f) t (join {p} {n} {f} (eventFill t v h b m w x σ) cuts)
+  eventFill-past t v h b m w x (hist , (y , s)) cuts past c = either (isBin v h b c)
     where
-      either : ∀ q → (if q then t else s (l , c)) ≤ℕ t
+      either : ∀ q → (if q then t else s c) ≤ℕ t
       either true  = ℕP.≤-refl
-      either false = past (l , c)
-
-  -- An accumulation through the scratch adds each lane's fill.
-  accumEvent-correct
-    : ∀ {I n f} (w : Width) (p : Plan) (L v h m : ℕ) (lo hi : Decimal)
-        (msk : I ⇒ MaskObj w) (wgt obs : I ⇒ NumObj w) i t ln
-        (σ : ⟦ EventObj p L ⟧ₒ) (cuts : ⟦ CutObj p n ⟧ₒ) (c : Part p n (perEvent L f))
-    → readAt (perEvent L f) t
-        (join {p} {n} {L} {f}
-          (sem (accumEvent w p L v h (mkAxis (suc m) lo hi) msk wgt obs) ((i , (t , ln)) , σ)) cuts) c
-      ≡ readAt (perEvent L f) t (join {p} {n} {L} {f} σ cuts) c
-        + Sum.reduce
-            (λ l → fillGain {p} {n} {L} {f} (laneOf w ln l) v h
-                     (binOf (mkAxis (suc m) lo hi) (numAt w (sem obs i) l))
-                     (maskAt w (sem msk i) l) (numAt w (sem wgt i) l) (numAt w (sem obs i) l) c)
-            (allFin (lanes w))
-  accumEvent-correct {n = n} {f} one p L v h m lo hi msk wgt obs i t ln σ cuts c =
-    trans (eventFill-reads {p} {n} {L} {f} t ln v h (binOf (mkAxis (suc m) lo hi) (sem obs i))
-                           (sem msk i) (sem wgt i) (sem obs i) σ cuts c)
-          (cong (readAt (perEvent L f) t (join {p} {n} {L} {f} σ cuts) c +_)
-                (sym (ℚP.+-identityʳ _)))
-  accumEvent-correct {n = n} {f} (batch B) p L v h m lo hi msk wgt obs i t ln σ cuts c =
-    Sum.reduce-foldl
-      (λ σ′ l → eventFill t (toℕ l) v h (binOf (mkAxis (suc m) lo hi) (sem obs i l))
-                          (sem msk i l) (sem wgt i l) (sem obs i l) σ′)
-      (λ σ′ → readAt (perEvent L f) t (join {p} {n} {L} {f} σ′ cuts) c)
-      (λ l → fillGain {p} {n} {L} {f} (toℕ l) v h (binOf (mkAxis (suc m) lo hi) (sem obs i l))
-                      (sem msk i l) (sem wgt i l) (sem obs i l) c)
-      (λ σ′ l → eventFill-reads {p} {n} {L} {f} t (toℕ l) v h
-                  (binOf (mkAxis (suc m) lo hi) (sem obs i l))
-                  (sem msk i l) (sem wgt i l) (sem obs i l) σ′ cuts c)
-      (allFin B) σ
+      either false = past c
 
   accumEvent-past
-    : ∀ {I n f} (w : Width) (p : Plan) (L v h : ℕ) (ax : Axis)
-        (msk : I ⇒ MaskObj w) (wgt obs : I ⇒ NumObj w) i t ln
-        (σ : ⟦ EventObj p L ⟧ₒ) (cuts : ⟦ CutObj p n ⟧ₒ)
-    → Past {p} {n} (perEvent L f) t (join {p} {n} {L} {f} σ cuts)
-    → Past {p} {n} (perEvent L f) t
-        (join {p} {n} {L} {f} (sem (accumEvent w p L v h ax msk wgt obs) ((i , (t , ln)) , σ)) cuts)
-  accumEvent-past w p L v h (mkAxis zero _ _) msk wgt obs i t ln σ cuts past = past
-  accumEvent-past {n = n} {f} one p L v h (mkAxis (suc m) lo hi) msk wgt obs i t ln σ cuts past =
-    eventFill-past {p} {n} {L} {f} t ln v h (binOf (mkAxis (suc m) lo hi) (sem obs i))
+    : ∀ {I n f} (p : Plan) (v h : ℕ) (ax : Axis)
+        (msk : I ⇒ I1) (wgt obs : I ⇒ F64) i t
+        (σ : ⟦ EventObj p ⟧ₒ) (cuts : ⟦ CutObj p n ⟧ₒ)
+    → Past {p} {n} (perEvent f) t (join {p} {n} {f} σ cuts)
+    → Past {p} {n} (perEvent f) t
+        (join {p} {n} {f} (sem (accumEvent p v h ax msk wgt obs) ((i , t) , σ)) cuts)
+  accumEvent-past p v h (mkAxis zero _ _) msk wgt obs i t σ cuts past = past
+  accumEvent-past {n = n} {f} p v h (mkAxis (suc m) lo hi) msk wgt obs i t σ cuts past =
+    eventFill-past {p} {n} {f} t v h (binOf (mkAxis (suc m) lo hi) (sem obs i))
                    (sem msk i) (sem wgt i) (sem obs i) σ cuts past
-  accumEvent-past {n = n} {f} (batch B) p L v h (mkAxis (suc m) lo hi) msk wgt obs i t ln σ cuts =
-    over (allFin B) σ
-    where
-      step : ⟦ EventObj p L ⟧ₒ → Fin B → ⟦ EventObj p L ⟧ₒ
-      step σ′ l = eventFill t (toℕ l) v h (binOf (mkAxis (suc m) lo hi) (sem obs i l))
-                            (sem msk i l) (sem wgt i l) (sem obs i l) σ′
-
-      over : ∀ ls σ′ → Past {p} {n} (perEvent L f) t (join {p} {n} {L} {f} σ′ cuts)
-           → Past {p} {n} (perEvent L f) t (join {p} {n} {L} {f} (foldl step σ′ ls) cuts)
-      over []       σ′ past = past
-      over (l ∷ ls) σ′ past =
-        over ls (step σ′ l)
-          (eventFill-past {p} {n} {L} {f} t (toℕ l) v h
-             (binOf (mkAxis (suc m) lo hi) (sem obs i l))
-             (sem msk i l) (sem wgt i l) (sem obs i l) σ′ cuts past)
 
   -- What the counts reducer adds for an event is what the printed code adds.
   cut-reached : ∀ f a q → cutField true q a f ≡ fieldAt f (Reducer.act countsR a (entry counts q))
@@ -685,59 +553,49 @@ module _ (env : Env) where
 -- Programs
 ------------------------------------------------------------------------
 
-  module _ {Γ : Schema} (w : Width) (p : Plan) (n : ℕ) (s : Scratch)
+  module _ {Γ : Schema} (p : Plan) (n : ℕ) (s : Scratch)
            (needed : (s : Summary) → Site s → Point → Bool) {I : Obj}
-           (a₀ : ⟦ I ⟧ₒ) (ln : ℕ) (ρ : Fin (lanes w) → Row Γ) where
+           (a₀ : ⟦ I ⟧ₒ) (ρ : Row Γ) where
 
-    -- What the program emits for the lanes that the mask keeps, at the point
-    -- `a₀` of the domain, where lane `l` reads the row `ρ l`. `ln` is the lane
-    -- of the scratch that code on one lane is told to use.
-    addedAt : Program Γ → KernelCtx w I → Part p n s → Fin (lanes w) → ℚ
-    addedAt prog ctx c l =
-      if maskAt w (sem (KernelCtx.kMask ctx) a₀) l
-      then adds s needed (KernelCtx.kUniverse ctx) (laneOf w ln l) c
-             (run (KernelCtx.kUniverse ctx) (ρ l)
-                  (numAt w (sem (KernelCtx.kWeight ctx) a₀) l) prog)
+    -- What the program emits if the mask lets it, at the point `a₀` of the
+    -- domain, where the columns are the row `ρ`.
+    addedAt : Program Γ → KernelCtx I → Part p n s → ℚ
+    addedAt prog ctx c =
+      if sem (KernelCtx.kMask ctx) a₀
+      then adds s needed (KernelCtx.kUniverse ctx) c
+             (run (KernelCtx.kUniverse ctx) ρ (sem (KernelCtx.kWeight ctx) a₀) prog)
       else 0ℚ
+
+  private
+    if-zero : ∀ b → (if b then 0ℚ else 0ℚ) ≡ 0ℚ
+    if-zero true  = refl
+    if-zero false = refl
+
+    -- A part that emits nothing leaves the outputs alone.
+    nothing-added : ∀ x {y} → y ≡ 0ℚ → x ≡ x + y
+    nothing-added x q = sym (trans (cong (x +_) q) (ℚP.+-identityʳ x))
 
   -- One `put`, wherever its expression is lowered correctly: a histogram that
   -- squares each fill, one that goes through the scratch, and a cutflow row.
-  module Puts {Γ : Schema} (w : Width) (p : Plan) (n : ℕ)
+  module Puts {Γ : Schema} (p : Plan) (n : ℕ)
               (needed : (s : Summary) → Site s → Point → Bool) {I : Obj}
-              (a₀ : ⟦ I ⟧ₒ) (t ln : ℕ) (ρ : Fin (lanes w) → Row Γ)
-              (lower : Point → ∀ {τ} → Expr Γ τ → I ⇒ ValObj w τ)
-              (lower-ok : ∀ u {τ} (e : Expr Γ τ) l
-                        → lane w τ (sem (lower u e) a₀) l ≡ evalExpr u (ρ l) e) where
-    Ls : List (Fin (lanes w))
-    Ls = allFin (lanes w)
-
+              (a₀ : ⟦ I ⟧ₒ) (t : ℕ) (ρ : Row Γ)
+              (lower : Point → ∀ {τ} → Expr Γ τ → I ⇒ ValObj τ)
+              (lower-ok : ∀ u {τ} (e : Expr Γ τ)
+                        → asVal τ (sem (lower u e) a₀) ≡ evalExpr u ρ e) where
     at : ⟦ (I ×ₒ Here) ⟧ₒ
-    at = a₀ , (t , ln)
+    at = a₀ , t
 
-    emitsAt : ∀ s → Program Γ → KernelCtx w I → Part p n s → Fin (lanes w) → ℚ
-    emitsAt s = addedAt w p n s needed a₀ ln ρ
+    emitsAt : ∀ s → Program Γ → KernelCtx I → Part p n s → ℚ
+    emitsAt s = addedAt p n s needed a₀ ρ
 
-    plus-none : ∀ x → x ≡ x + Sum.reduce (λ (_ : Fin (lanes w)) → 0ℚ) Ls
-    plus-none x =
-      sym (trans (cong (x +_) (Sum.reduce-zero (λ _ → refl) Ls)) (ℚP.+-identityʳ x))
-
-    -- A part that emits nothing leaves the outputs alone.
-    nothing-added : ∀ x {f : Fin (lanes w) → ℚ} → (∀ l → f l ≡ 0ℚ)
-                  → x ≡ x + Sum.reduce f Ls
-    nothing-added x q =
-      sym (trans (cong (x +_) (Sum.reduce-zero q Ls)) (ℚP.+-identityʳ x))
-
-    -- A lane adds its value if the mask and the cell both match.
+    -- A value is added if the mask and the cell both match.
     masked : ∀ m q {y z : ℚ} → y ≡ z
            → (if m ∧ q then y else 0ℚ)
              ≡ (if m then (if q then z else 0ℚ) + 0ℚ else 0ℚ)
     masked false q     _    = refl
     masked true  false _    = sym (ℚP.+-identityʳ 0ℚ)
     masked true  true  refl = sym (ℚP.+-identityʳ _)
-
-    if-zero : ∀ b → (if b then 0ℚ else 0ℚ) ≡ 0ℚ
-    if-zero true  = refl
-    if-zero false = refl
 
     weighted : ∀ a x → mkMoments a (a * a) (a * x)
                      ≡ mkMoments (a * 1ℚ) ((a * a) * 1ℚ) (a * x)
@@ -747,265 +605,188 @@ module _ (env : Env) where
 
     -- A histogram that squares each fill.
     fills-correct
-      : ∀ s path ax (e : Expr Γ num) (ctx : KernelCtx w I)
+      : ∀ s path ax (e : Expr Γ num) (ctx : KernelCtx I)
       → needed moments (path , ax) (KernelCtx.kUniverse ctx) ≡ true
       → marks s path ≡ false
       → ∀ (o : ⟦ StateObj p n s ⟧ₒ) c
-      → readAt s t (sem (putFills w p n s path ax (lower (KernelCtx.kUniverse ctx) e) ctx)
+      → readAt s t (sem (putFills p n s path ax (lower (KernelCtx.kUniverse ctx) e) ctx)
                         (at , o)) c
-        ≡ readAt s t o c + Sum.reduce (emitsAt s (put moments (path , ax) e) ctx c) Ls
+        ≡ readAt s t o c + emitsAt s (put moments (path , ax) e) ctx c
     fills-correct s path (mkAxis zero lo hi) e ctx q mk o c =
       trans (same c) (nothing-added (readAt s t o c) (none-from c))
       where
         same : ∀ c → readAt s t
-                       (sem (putFills w p n s path (mkAxis zero lo hi)
+                       (sem (putFills p n s path (mkAxis zero lo hi)
                                       (lower (KernelCtx.kUniverse ctx) e) ctx) (at , o)) c
                      ≡ readAt s t o c
         same (out (histCell _)) = refl
         same (out (cutCell _))  = refl
         same (total _)          = refl
 
-        none-from : ∀ c l → emitsAt s (put moments (path , mkAxis zero lo hi) e) ctx c l ≡ 0ℚ
-        none-from (out (histCell _)) l rewrite q =
-          if-zero (maskAt w (sem (KernelCtx.kMask ctx) a₀) l)
-        none-from (out (cutCell _))  l = if-zero (maskAt w (sem (KernelCtx.kMask ctx) a₀) l)
-        none-from (total (l′ , _))   l rewrite q | if-zero (toℕ l′ ≡ᵇ laneOf w ln l) =
-          if-zero (maskAt w (sem (KernelCtx.kMask ctx) a₀) l)
+        none-from : ∀ c → emitsAt s (put moments (path , mkAxis zero lo hi) e) ctx c ≡ 0ℚ
+        none-from (out (histCell _)) rewrite q = if-zero (sem (KernelCtx.kMask ctx) a₀)
+        none-from (out (cutCell _))  = if-zero (sem (KernelCtx.kMask ctx) a₀)
+        none-from (total _)          rewrite q = if-zero (sem (KernelCtx.kMask ctx) a₀)
     fills-correct s path (mkAxis (suc m) lo hi) e ctx q mk o (out (cutCell c)) =
-      nothing-added (readAt s t o (out (cutCell c)))
-                    (λ l → if-zero (maskAt w (sem (KernelCtx.kMask ctx) a₀) l))
-    fills-correct s path (mkAxis (suc m) lo hi) e ctx q mk o c@(total (l′ , (v , h) , b)) =
-      nothing-added (readAt s t o c) unmarked
+      nothing-added (readAt s t o (out (cutCell c))) (if-zero (sem (KernelCtx.kMask ctx) a₀))
+    fills-correct s path (mkAxis (suc m) lo hi) e ctx q mk o c@(total ((v , h) , b)) =
+      nothing-added (readAt s t o c)
+        (dropped (sem (KernelCtx.kMask ctx) a₀)
+                 (needed moments (path , mkAxis (suc m) lo hi) u
+                   ∧ (toℕ v ≡ᵇ findVarIdx u (planVars p))
+                   ∧ (toℕ h ≡ᵇ findHistIdx path (planHists p))
+                   ∧ (toℕ b ≡ᵇ binOf (mkAxis (suc m) lo hi) (evalExpr u ρ e)))
+                 (marks s path)
+                 (Reducer.act momentsR (sem (KernelCtx.kWeight ctx) a₀)
+                                       (entry moments (evalExpr u ρ e)))
+                 mk)
       where
         u = KernelCtx.kUniverse ctx
 
-        unmarked : ∀ l → emitsAt s (put moments (path , mkAxis (suc m) lo hi) e) ctx c l ≡ 0ℚ
-        unmarked l =
-          dropped (maskAt w (sem (KernelCtx.kMask ctx) a₀) l) (toℕ l′ ≡ᵇ laneOf w ln l)
-                  (needed moments (path , mkAxis (suc m) lo hi) u
-                    ∧ (toℕ v ≡ᵇ findVarIdx u (planVars p))
-                    ∧ (toℕ h ≡ᵇ findHistIdx path (planHists p))
-                    ∧ (toℕ b ≡ᵇ binOf (mkAxis (suc m) lo hi) (evalExpr u (ρ l) e)))
-                  (marks s path)
-                  (Reducer.act momentsR (numAt w (sem (KernelCtx.kWeight ctx) a₀) l)
-                                        (entry moments (evalExpr u (ρ l) e)))
-                  mk
-          where
-            dropped : ∀ m′ a g b′ x → b′ ≡ false
-                    → (if m′ then (if a then (if g then toTotal b′ x else 0ℚ) else 0ℚ) + 0ℚ
-                       else 0ℚ) ≡ 0ℚ
-            dropped false _     _     _     _ _    = refl
-            dropped true  false _     _     _ _    = refl
-            dropped true  true  false _     _ _    = refl
-            dropped true  true  true  false _ _    = refl
+        dropped : ∀ m′ g b′ x → b′ ≡ false
+                → (if m′ then (if g then toTotal b′ x else 0ℚ) + 0ℚ else 0ℚ) ≡ 0ℚ
+        dropped false _     _     _ _ = refl
+        dropped true  false _     _ _ = refl
+        dropped true  true  false _ _ = refl
     fills-correct s path (mkAxis (suc m) lo hi) e ctx q mk (o , scr)
       (out (histCell ix@((v , h) , (b , k)))) =
-      trans (cong (settled {p} s t scr ix)
-                  (accum-correct w p slot idx m lo hi
-                     (KernelCtx.kMask ctx) (KernelCtx.kWeight ctx) (lower u e)
-                     a₀ (proj₁ o) ix))
-        (trans (settled-+ {p} s t scr ix (proj₁ o ix) _)
-               (cong (settled {p} s t scr ix (proj₁ o ix) +_) (Sum.reduce-cong lane-correct Ls)))
+      trans (settled-+ {p} s t scr ix (proj₁ o ix) _)
+            (cong (settled {p} s t scr ix (proj₁ o ix) +_) filled-here)
       where
         u = KernelCtx.kUniverse ctx
         ax = mkAxis (suc m) lo hi
         slot = findVarIdx u (planVars p)
         idx = findHistIdx path (planHists p)
+        M = sem (KernelCtx.kMask ctx) a₀
+        W = sem (KernelCtx.kWeight ctx) a₀
+        x = evalExpr u ρ e
 
-        -- the same contribution, with the value the evaluator computes
-        spec : ∀ l x → fillDelta slot idx (binOf ax x)
-                         (maskAt w (sem (KernelCtx.kMask ctx) a₀) l)
-                         (numAt w (sem (KernelCtx.kWeight ctx) a₀) l) x ix
-                       ≡ (if maskAt w (sem (KernelCtx.kMask ctx) a₀) l
-                          then (if (toℕ v ≡ᵇ slot) ∧ (toℕ h ≡ᵇ idx) ∧ (toℕ b ≡ᵇ binOf ax x)
-                                then momentAt k (Reducer.act momentsR
-                                       (numAt w (sem (KernelCtx.kWeight ctx) a₀) l)
-                                       (entry moments x))
-                                else 0ℚ) + 0ℚ
-                          else 0ℚ)
-        spec l x = masked (maskAt w (sem (KernelCtx.kMask ctx) a₀) l) _
-                     (cong (momentAt k) (weighted _ x))
-
-        lane-correct
-          : ∀ l → fillDelta slot idx (binOf ax (numAt w (sem (lower u e) a₀) l))
-                    (maskAt w (sem (KernelCtx.kMask ctx) a₀) l)
-                    (numAt w (sem (KernelCtx.kWeight ctx) a₀) l)
-                    (numAt w (sem (lower u e) a₀) l) ix
-                  ≡ emitsAt s (put moments (path , ax) e) ctx (out (histCell ix)) l
-        lane-correct l =
-          trans (cong (λ x → fillDelta slot idx (binOf ax x)
-                               (maskAt w (sem (KernelCtx.kMask ctx) a₀) l)
-                               (numAt w (sem (KernelCtx.kWeight ctx) a₀) l) x ix)
-                      (lower-ok u e l))
-            (trans (spec l (evalExpr u (ρ l) e)) gated)
-          where
-            -- The two tests of this fill, put back.
-            gated : _ ≡ emitsAt s (put moments (path , ax) e) ctx (out (histCell ix)) l
-            gated =
-              cong₂ (λ d b′ → if maskAt w (sem (KernelCtx.kMask ctx) a₀) l
+        filled-here
+          : fillDelta slot idx (binOf ax (sem (lower u e) a₀)) M W (sem (lower u e) a₀) ix
+            ≡ emitsAt s (put moments (path , ax) e) ctx (out (histCell ix))
+        filled-here =
+          trans (cong (λ x → fillDelta slot idx (binOf ax x) M W x ix) (lower-ok u e))
+            (trans (masked M ((toℕ v ≡ᵇ slot) ∧ (toℕ h ≡ᵇ idx) ∧ (toℕ b ≡ᵇ binOf ax x))
+                           (cong (momentAt k) (weighted W x)))
+                   -- The two tests of this fill, put back.
+                   (cong₂ (λ d b′ → if M
                               then (if d ∧ (toℕ v ≡ᵇ slot) ∧ (toℕ h ≡ᵇ idx)
-                                         ∧ (toℕ b ≡ᵇ binOf ax (evalExpr u (ρ l) e))
-                                    then momentAt k (perFill b′ (Reducer.act momentsR
-                                           (numAt w (sem (KernelCtx.kWeight ctx) a₀) l)
-                                           (entry moments (evalExpr u (ρ l) e))))
+                                         ∧ (toℕ b ≡ᵇ binOf ax x)
+                                    then momentAt k (perFill b′ (Reducer.act momentsR W
+                                                                  (entry moments x)))
                                     else 0ℚ) + 0ℚ
                               else 0ℚ)
-                    (sym q) (sym mk)
+                          (sym q) (sym mk)))
 
     -- A histogram that goes through the scratch.
-    module _ {L f} where
+    module _ {f} where
       private
         S : Scratch
-        S = perEvent L f
+        S = perEvent f
 
       events-correct
-        : ∀ path ax (e : Expr Γ num) (ctx : KernelCtx w I)
+        : ∀ path ax (e : Expr Γ num) (ctx : KernelCtx I)
         → needed moments (path , ax) (KernelCtx.kUniverse ctx) ≡ true
         → f path ≡ true
         → ∀ (o : ⟦ StateObj p n S ⟧ₒ) c
-        → readAt S t (sem (putEvents w p n S path ax (lower (KernelCtx.kUniverse ctx) e) ctx)
+        → readAt S t (sem (putEvents p n S path ax (lower (KernelCtx.kUniverse ctx) e) ctx)
                           (at , o)) c
-          ≡ readAt S t o c + Sum.reduce (emitsAt S (put moments (path , ax) e) ctx c) Ls
+          ≡ readAt S t o c + emitsAt S (put moments (path , ax) e) ctx c
       events-correct path (mkAxis zero lo hi) e ctx q mk o c =
         trans (same c) (nothing-added (readAt S t o c) (none-from c))
         where
           same : ∀ c → readAt S t
-                         (sem (putEvents w p n S path (mkAxis zero lo hi)
+                         (sem (putEvents p n S path (mkAxis zero lo hi)
                                          (lower (KernelCtx.kUniverse ctx) e) ctx) (at , o)) c
                        ≡ readAt S t o c
           same (out (histCell _)) = refl
           same (out (cutCell _))  = refl
           same (total _)          = refl
 
-          none-from : ∀ c l → emitsAt S (put moments (path , mkAxis zero lo hi) e) ctx c l ≡ 0ℚ
-          none-from (out (histCell _)) l rewrite q =
-            if-zero (maskAt w (sem (KernelCtx.kMask ctx) a₀) l)
-          none-from (out (cutCell _))  l = if-zero (maskAt w (sem (KernelCtx.kMask ctx) a₀) l)
-          none-from (total (l′ , _))   l rewrite q | if-zero (toℕ l′ ≡ᵇ laneOf w ln l) =
-            if-zero (maskAt w (sem (KernelCtx.kMask ctx) a₀) l)
+          none-from : ∀ c → emitsAt S (put moments (path , mkAxis zero lo hi) e) ctx c ≡ 0ℚ
+          none-from (out (histCell _)) rewrite q = if-zero (sem (KernelCtx.kMask ctx) a₀)
+          none-from (out (cutCell _))  = if-zero (sem (KernelCtx.kMask ctx) a₀)
+          none-from (total _)          rewrite q = if-zero (sem (KernelCtx.kMask ctx) a₀)
       events-correct path (mkAxis (suc m) lo hi) e ctx q mk ((h , cuts) , scr) c =
-        trans (accumEvent-correct {n = n} {f} w p L slot idx m lo hi
-                 (KernelCtx.kMask ctx) (KernelCtx.kWeight ctx) (lower u e)
-                 a₀ t ln (h , scr) cuts c)
+        trans (eventFill-reads {p} {n} {f} t slot idx (binOf ax (sem (lower u e) a₀)) M W
+                               (sem (lower u e) a₀) (h , scr) cuts c)
               (cong (readAt S t ((h , cuts) , scr) c +_)
-                    (Sum.reduce-cong (λ l → trans (evaluated l) (lane-correct c l q mk)) Ls))
+                    (trans (cong (λ x → fillGain {p} {n} {f} slot idx (binOf ax x) M W x c)
+                                 (lower-ok u e))
+                           (added-here c q mk)))
         where
           u = KernelCtx.kUniverse ctx
           ax = mkAxis (suc m) lo hi
           slot = findVarIdx u (planVars p)
           idx = findHistIdx path (planHists p)
+          M = sem (KernelCtx.kMask ctx) a₀
+          W = sem (KernelCtx.kWeight ctx) a₀
+          x = evalExpr u ρ e
 
-          mask : Fin (lanes w) → Bool
-          mask l = maskAt w (sem (KernelCtx.kMask ctx) a₀) l
-
-          weightOf : Fin (lanes w) → ℚ
-          weightOf l = numAt w (sem (KernelCtx.kWeight ctx) a₀) l
-
-          evaluated
-            : ∀ l → fillGain {p} {n} {L} {f} (laneOf w ln l) slot idx
-                      (binOf ax (numAt w (sem (lower u e) a₀) l)) (mask l) (weightOf l)
-                      (numAt w (sem (lower u e) a₀) l) c
-                    ≡ fillGain {p} {n} {L} {f} (laneOf w ln l) slot idx
-                        (binOf ax (evalExpr u (ρ l) e)) (mask l) (weightOf l)
-                        (evalExpr u (ρ l) e) c
-          evaluated l =
-            cong (λ x → fillGain {p} {n} {L} {f} (laneOf w ln l) slot idx (binOf ax x)
-                                 (mask l) (weightOf l) x c)
-                 (lower-ok u e l)
-
-          lane-correct
-            : ∀ c l → needed moments (path , ax) u ≡ true → f path ≡ true
-            → fillGain {p} {n} {L} {f} (laneOf w ln l) slot idx
-                (binOf ax (evalExpr u (ρ l) e)) (mask l) (weightOf l) (evalExpr u (ρ l) e) c
-              ≡ emitsAt S (put moments (path , ax) e) ctx c l
-          lane-correct (out (cutCell _)) l _ _ = sym (if-zero (mask l))
-          lane-correct (out (histCell ((v , h) , (b , k)))) l q′ mk′ =
+          added-here
+            : ∀ c → needed moments (path , ax) u ≡ true → f path ≡ true
+            → fillGain {p} {n} {f} slot idx (binOf ax x) M W x c
+              ≡ emitsAt S (put moments (path , ax) e) ctx c
+          added-here (out (cutCell _)) _ _ = sym (if-zero M)
+          added-here (out (histCell ((v , h) , (b , k)))) q′ mk′ =
             trans
-              (masked (mask l) _
-                (cong (λ z → momentAt k (mkMoments z 0ℚ (weightOf l * evalExpr u (ρ l) e)))
-                      (sym (ℚP.*-identityʳ (weightOf l)))))
-              (cong₂ (λ d b′ → if mask l
-                               then (if d ∧ isBin slot idx (binOf ax (evalExpr u (ρ l) e))
-                                                  ((v , h) , b)
-                                     then momentAt k (perFill b′ (Reducer.act momentsR (weightOf l)
-                                                         (entry moments (evalExpr u (ρ l) e))))
+              (masked M _ (cong (λ z → momentAt k (mkMoments z 0ℚ (W * x)))
+                                (sym (ℚP.*-identityʳ W))))
+              (cong₂ (λ d b′ → if M
+                               then (if d ∧ isBin slot idx (binOf ax x) ((v , h) , b)
+                                     then momentAt k (perFill b′ (Reducer.act momentsR W
+                                                                   (entry moments x)))
                                      else 0ℚ) + 0ℚ
                                else 0ℚ)
                      (sym q′) (sym mk′))
-          lane-correct (total (l′ , ((v , h) , b))) l q′ mk′ =
+          added-here (total ((v , h) , b)) q′ mk′ =
             trans
-              (total-lane (mask l) (toℕ l′ ≡ᵇ laneOf w ln l)
-                 (isBin slot idx (binOf ax (evalExpr u (ρ l) e)) ((v , h) , b)))
-              (cong₂ (λ d b′ → if mask l
-                               then (if toℕ l′ ≡ᵇ laneOf w ln l
-                                     then (if d ∧ isBin slot idx (binOf ax (evalExpr u (ρ l) e))
-                                                        ((v , h) , b)
-                                           then toTotal b′ (Reducer.act momentsR (weightOf l)
-                                                         (entry moments (evalExpr u (ρ l) e)))
-                                           else 0ℚ)
+              (masked M _ (sym (ℚP.*-identityʳ W)))
+              (cong₂ (λ d b′ → if M
+                               then (if d ∧ isBin slot idx (binOf ax x) ((v , h) , b)
+                                     then toTotal b′ (Reducer.act momentsR W (entry moments x))
                                      else 0ℚ) + 0ℚ
                                else 0ℚ)
                      (sym q′) (sym mk′))
-            where
-              total-lane : ∀ m′ a b′
-                → (if m′ ∧ (a ∧ b′) then weightOf l else 0ℚ)
-                  ≡ (if m′ then (if a then (if b′ then weightOf l * 1ℚ else 0ℚ) else 0ℚ) + 0ℚ
-                     else 0ℚ)
-              total-lane false a     b′    = refl
-              total-lane true  false b′    = refl
-              total-lane true  true  false = refl
-              total-lane true  true  true  =
-                sym (trans (ℚP.+-identityʳ _) (ℚP.*-identityʳ (weightOf l)))
 
     hist-correct
-      : ∀ s path ax (e : Expr Γ num) (ctx : KernelCtx w I)
+      : ∀ s path ax (e : Expr Γ num) (ctx : KernelCtx I)
       → needed moments (path , ax) (KernelCtx.kUniverse ctx) ≡ true
       → ∀ (o : ⟦ StateObj p n s ⟧ₒ) c
-      → readAt s t (sem (putHist w p n s path ax (lower (KernelCtx.kUniverse ctx) e) ctx)
+      → readAt s t (sem (putHist p n s path ax (lower (KernelCtx.kUniverse ctx) e) ctx)
                         (at , o)) c
-        ≡ readAt s t o c + Sum.reduce (emitsAt s (put moments (path , ax) e) ctx c) Ls
+        ≡ readAt s t o c + emitsAt s (put moments (path , ax) e) ctx c
     hist-correct none path ax e ctx q o c = fills-correct none path ax e ctx q refl o c
-    hist-correct s@(perEvent L f) path ax e ctx q o c = pick (f path) refl
+    hist-correct s@(perEvent f) path ax e ctx q o c = pick (f path) refl
       where
         x = lower (KernelCtx.kUniverse ctx) e
 
         pick : ∀ b → f path ≡ b
-             → readAt s t (sem (if b then putEvents w p n s path ax x ctx
-                                else putFills w p n s path ax x ctx) (at , o)) c
-               ≡ readAt s t o c + Sum.reduce (emitsAt s (put moments (path , ax) e) ctx c) Ls
-        pick true  mk = events-correct {L} {f} path ax e ctx q mk o c
+             → readAt s t (sem (if b then putEvents p n s path ax x ctx
+                                else putFills p n s path ax x ctx) (at , o)) c
+               ≡ readAt s t o c + emitsAt s (put moments (path , ax) e) ctx c
+        pick true  mk = events-correct {f} path ax e ctx q mk o c
         pick false mk = fills-correct s path ax e ctx q mk o c
 
     cut-correct
-      : ∀ s r (cond : Expr Γ bool) (ctx : KernelCtx w I)
+      : ∀ s r (cond : Expr Γ bool) (ctx : KernelCtx I)
       → needed counts r (KernelCtx.kUniverse ctx) ≡ true
       → ∀ (o : ⟦ StateObj p n s ⟧ₒ) c
-      → readAt s t (sem (putCut w p n s r (lower (KernelCtx.kUniverse ctx) cond) ctx) (at , o)) c
-        ≡ readAt s t o c + Sum.reduce (emitsAt s (put counts r cond) ctx c) Ls
+      → readAt s t (sem (putCut p n s r (lower (KernelCtx.kUniverse ctx) cond) ctx) (at , o)) c
+        ≡ readAt s t o c + emitsAt s (put counts r cond) ctx c
     cut-correct s r cond ctx q o (out (histCell c)) =
-      nothing-added (readAt s t o (out (histCell c)))
-                    (λ l → if-zero (maskAt w (sem (KernelCtx.kMask ctx) a₀) l))
-    cut-correct s r cond ctx q o c@(total (l′ , _)) =
-      nothing-added (readAt s t o c) unseen
-      where
-        unseen : ∀ l → emitsAt s (put counts r cond) ctx c l ≡ 0ℚ
-        unseen l rewrite if-zero (toℕ l′ ≡ᵇ laneOf w ln l) =
-          if-zero (maskAt w (sem (KernelCtx.kMask ctx) a₀) l)
+      nothing-added (readAt s t o (out (histCell c))) (if-zero (sem (KernelCtx.kMask ctx) a₀))
+    cut-correct s r cond ctx q o c@(total _) =
+      nothing-added (readAt s t o c) (if-zero (sem (KernelCtx.kMask ctx) a₀))
     cut-correct s r cond ctx q (o , scr) (out (cutCell ix@((v , j) , f))) =
-      trans (Sum.reduce-foldl
-               (λ t′ l → addTensor t′ (cutDelta slot r (reached l) (passes l) (weightOf l)))
-               (λ t′ → t′ ix)
-               (λ l → cutDelta slot r (reached l) (passes l) (weightOf l) ix)
-               (λ _ _ → refl) Ls (proj₂ o))
-            (cong (proj₂ o ix +_) (Sum.reduce-cong lane-correct Ls))
+      cong (proj₂ o ix +_)
+        (trans (cong (λ z → cutDelta slot r M z W ix) (lower-ok u cond))
+          (trans (spec W M (evalExpr u ρ cond)) (same q)))
       where
         u = KernelCtx.kUniverse ctx
         slot = findVarIdx u (planVars p)
-        reached passes : Fin (lanes w) → Bool
-        reached l = maskAt w (sem (KernelCtx.kMask ctx) a₀) l
-        passes l = maskAt w (sem (lower u cond) a₀) l
-        weightOf : Fin (lanes w) → ℚ
-        weightOf l = numAt w (sem (KernelCtx.kWeight ctx) a₀) l
+        M = sem (KernelCtx.kMask ctx) a₀
+        W = sem (KernelCtx.kWeight ctx) a₀
 
         here′ : Bool
         here′ = (toℕ v ≡ᵇ slot) ∧ (toℕ j ≡ᵇ r)
@@ -1020,166 +801,137 @@ module _ (env : Env) where
         spec a false c =
           trans (cong (λ z → if here′ then z else 0ℚ) (cut-unreached f a c)) (if-zero here′)
 
-        lane-correct : ∀ l → cutDelta slot r (reached l) (passes l) (weightOf l) ix
-                           ≡ emitsAt s (put counts r cond) ctx (out (cutCell ix)) l
-        lane-correct l =
-          trans (cong (λ z → cutDelta slot r (reached l) z (weightOf l) ix)
-                      (lower-ok u cond l))
-            (trans (spec (weightOf l) (reached l) (evalExpr u (ρ l) cond)) (same q))
-          where
-            same : needed counts r u ≡ true → _
-                 ≡ emitsAt s (put counts r cond) ctx (out (cutCell ix)) l
-            same q′ rewrite q′ = refl
+        same : needed counts r u ≡ true → _ ≡ emitsAt s (put counts r cond) ctx (out (cutCell ix))
+        same q′ rewrite q′ = refl
 
   -- What a scope needs for the lowering in it to be correct: a way to say that
-  -- the point `a` of the domain holds the row `ρ l` for each lane `l`, under
-  -- which expressions and loops are right, kept by extending the scope.
-  record Sound {w p n s} (needed : (s : Summary) → Site s → Point → Bool)
-               (S : Scope w p n s) (t ln : ℕ) : Set₁ where
+  -- the point `a` of the domain holds the row `ρ`, under which expressions and
+  -- loops are right, kept by extending the scope.
+  record Sound {p n s} (needed : (s : Summary) → Site s → Point → Bool)
+               (S : Scope p n s) (t : ℕ) : Set₁ where
     open Scope S
     field
-      Holds     : ∀ {Γ I} → Cols Γ I → ⟦ I ⟧ₒ → (Fin (lanes w) → Row Γ) → Set
+      Holds     : ∀ {Γ I} → Cols Γ I → ⟦ I ⟧ₒ → Row Γ → Set
       lower-ok  : ∀ {Γ I} {σ : Cols Γ I} {a ρ} → Holds σ a ρ
-                → ∀ u {τ} (e : Expr Γ τ) l
-                → lane w τ (sem (lower σ u e) a) l ≡ evalExpr u (ρ l) e
+                → ∀ u {τ} (e : Expr Γ τ)
+                → asVal τ (sem (lower σ u e) a) ≡ evalExpr u ρ e
       loop-ok   : ∀ {Γ I fs vs} {σ : Cols Γ I} {a ρ} → Holds σ a ρ
                 → ∀ (r : Ref Γ (objs fs)) (es : Exprs Γ vs)
                     (body : Program (inner fs (vars vs ++ Γ)))
-                    (ctx : KernelCtx w I) (o : ⟦ StateObj p n s ⟧ₒ) c
-                → readAt s t (sem (loop σ r es body ctx) ((a , (t , ln)) , o)) c
-                  ≡ readAt s t o c
-                    + Sum.reduce (addedAt w p n s needed a ln ρ (forObjects r es body) ctx c)
-                                 (allFin (lanes w))
+                    (ctx : KernelCtx I) (o : ⟦ StateObj p n s ⟧ₒ) c
+                → readAt s t (sem (loop σ r es body ctx) ((a , t) , o)) c
+                  ≡ readAt s t o c + addedAt p n s needed a ρ (forObjects r es body) ctx c
       loop-past : ∀ {Γ I fs vs} (σ : Cols Γ I) (a : ⟦ I ⟧ₒ) (r : Ref Γ (objs fs))
                     (es : Exprs Γ vs) (body : Program (inner fs (vars vs ++ Γ)))
-                    (ctx : KernelCtx w I) (o : ⟦ StateObj p n s ⟧ₒ)
+                    (ctx : KernelCtx I) (o : ⟦ StateObj p n s ⟧ₒ)
                 → Past {p} {n} s t o
-                → Past {p} {n} s t (sem (loop σ r es body ctx) ((a , (t , ln)) , o))
+                → Past {p} {n} s t (sem (loop σ r es body ctx) ((a , t) , o))
       extend-ok : ∀ {Γ I vs} {σ : Cols Γ I} {a ρ} → Holds σ a ρ
                 → ∀ u (es : Exprs Γ vs)
                 → Holds (extend vs σ) (a , sem (lowerAll (lower σ) u es) a)
-                        (λ l → bindRow (evalExprs u (ρ l) es) (ρ l))
+                        (bindRow (evalExprs u ρ es) ρ)
 
-  -- The values computed for a binding are the evaluator's, lane by lane.
+  -- The values computed for a binding are the evaluator's.
   lowerAll-ok
-    : ∀ {w Γ I vs} (lower : Point → ∀ {τ} → Expr Γ τ → I ⇒ ValObj w τ)
-        (a : ⟦ I ⟧ₒ) (ρ : Fin (lanes w) → Row Γ)
-    → (∀ u {τ} (e : Expr Γ τ) l → lane w τ (sem (lower u e) a) l ≡ evalExpr u (ρ l) e)
-    → ∀ u (es : Exprs Γ vs) l
-    → tupVal vs (extractTup w vs (sem (lowerAll lower u es) a) l) ≡ evalExprs u (ρ l) es
-  lowerAll-ok lower a ρ ok u done                 l = refl
-  lowerAll-ok {w} lower a ρ ok u (_≔_⨾_ {τ = τ} _ e es) l =
-    cong₂ _∷_ (trans (val-extract w τ _ l) (ok u e l)) (lowerAll-ok lower a ρ ok u es l)
+    : ∀ {Γ I vs} (lower : Point → ∀ {τ} → Expr Γ τ → I ⇒ ValObj τ) (a : ⟦ I ⟧ₒ) (ρ : Row Γ)
+    → (∀ u {τ} (e : Expr Γ τ) → asVal τ (sem (lower u e) a) ≡ evalExpr u ρ e)
+    → ∀ u (es : Exprs Γ vs)
+    → tupVal vs (sem (lowerAll lower u es) a) ≡ evalExprs u ρ es
+  lowerAll-ok lower a ρ ok u done         = refl
+  lowerAll-ok lower a ρ ok u (_ ≔ e ⨾ es) = cong₂ _∷_ (ok u e) (lowerAll-ok lower a ρ ok u es)
 
   -- The lowering of a program is correct in a sound scope.
-  module _ {w p n s needed} {S : Scope w p n s} {t ln} (H : Sound needed S t ln) where
+  module _ {p n s needed} {S : Scope p n s} {t} (H : Sound needed S t) where
     open Scope S
     open Sound H
 
     lowerIn-correct
       : ∀ {Γ I} (σ : Cols Γ I) {a ρ} → Holds σ a ρ
       → ∀ (prog : Program Γ) ctx (o : ⟦ StateObj p n s ⟧ₒ) c
-      → readAt s t (sem (lowerIn needed S σ prog ctx) ((a , (t , ln)) , o)) c
-        ≡ readAt s t o c
-          + Sum.reduce (addedAt w p n s needed a ln ρ prog ctx c) (allFin (lanes w))
+      → readAt s t (sem (lowerIn needed S σ prog ctx) ((a , t) , o)) c
+        ≡ readAt s t o c + addedAt p n s needed a ρ prog ctx c
 
     lowerIn-correct σ {a₀} {ρ} h skip ctx o c =
-      P.nothing-added (readAt s t o c)
-        (λ l → P.if-zero (maskAt w (sem (KernelCtx.kMask ctx) a₀) l))
-      where module P = Puts w p n needed a₀ t ln ρ (lower σ) (lower-ok h)
+      nothing-added (readAt s t o c) (if-zero (sem (KernelCtx.kMask ctx) a₀))
 
     lowerIn-correct σ {a₀} {ρ} h (a & b) ctx o c =
-      trans (lowerIn-correct σ h b ctx (sem (lowerIn needed S σ a ctx) ((a₀ , (t , ln)) , o)) c)
-        (trans (cong (_+ Sum.reduce (emitsAt b ctx c) Ls) (lowerIn-correct σ h a ctx o c))
+      trans (lowerIn-correct σ h b ctx (sem (lowerIn needed S σ a ctx) ((a₀ , t) , o)) c)
+        (trans (cong (_+ emitsAt b ctx c) (lowerIn-correct σ h a ctx o c))
           (trans (ℚP.+-assoc (readAt s t o c) _ _)
-                 (cong (readAt s t o c +_)
-                   (trans (sym (Sum.reduce-∙ (emitsAt a ctx c) (emitsAt b ctx c) Ls))
-                          (Sum.reduce-cong both Ls)))))
+                 (cong (readAt s t o c +_) (both (sem (KernelCtx.kMask ctx) a₀)))))
       where
         u = KernelCtx.kUniverse ctx
-        Ls = allFin (lanes w)
-        emitsAt = addedAt w p n s needed a₀ ln ρ
-        both : ∀ l → emitsAt a ctx c l + emitsAt b ctx c l ≡ emitsAt (a & b) ctx c l
-        both l with maskAt w (sem (KernelCtx.kMask ctx) a₀) l
-        ... | false = refl
-        ... | true  = sym (Sum.reduce-++ (contrib s needed u (laneOf w ln l) c) (run u _ _ a) _)
+        emitsAt = addedAt p n s needed a₀ ρ
+        W = sem (KernelCtx.kWeight ctx) a₀
+
+        both : ∀ m → (if m then adds s needed u c (run u ρ W a) else 0ℚ)
+                       + (if m then adds s needed u c (run u ρ W b) else 0ℚ)
+                     ≡ (if m then adds s needed u c (run u ρ W (a & b)) else 0ℚ)
+        both false = refl
+        both true  = sym (Sum.reduce-++ (contrib s needed u c) (run u ρ W a) _)
 
     lowerIn-correct σ {a₀} {ρ} h (onlyIf cond a) ctx o c =
-      trans (lowerIn-correct σ h a ctx′ o c)
-            (cong (readAt s t o c +_) (Sum.reduce-cong narrowed (allFin (lanes w))))
+      trans (lowerIn-correct σ h a ctx′ o c) (cong (readAt s t o c +_) narrowed)
       where
         u = KernelCtx.kUniverse ctx
-        emitsAt = addedAt w p n s needed a₀ ln ρ
+        emitsAt = addedAt p n s needed a₀ ρ
         ctx′ = record ctx
-          { kMask = gen (andI w) ∘ ⟨ KernelCtx.kMask ctx , lower σ u cond ⟩ }
+          { kMask = gen andI ∘ ⟨ KernelCtx.kMask ctx , lower σ u cond ⟩ }
 
-        narrowed : ∀ l → emitsAt a ctx′ c l ≡ emitsAt (onlyIf cond a) ctx c l
-        narrowed l
-          rewrite maskAt-masks w (λ l′ → maskAt w (sem (KernelCtx.kMask ctx) a₀) l′
-                                      ∧ maskAt w (sem (lower σ u cond) a₀) l′) l
-                | lower-ok h u cond l
-          with maskAt w (sem (KernelCtx.kMask ctx) a₀) l | evalExpr u (ρ l) cond
+        narrowed : emitsAt a ctx′ c ≡ emitsAt (onlyIf cond a) ctx c
+        narrowed rewrite lower-ok h u cond
+          with sem (KernelCtx.kMask ctx) a₀ | evalExpr u ρ cond
         ... | false | _     = refl
         ... | true  | false = refl
         ... | true  | true  = refl
 
     lowerIn-correct σ {a₀} {ρ} h (scale v a) ctx o c =
-      trans (lowerIn-correct σ h a ctx′ o c)
-            (cong (readAt s t o c +_) (Sum.reduce-cong scaled (allFin (lanes w))))
+      trans (lowerIn-correct σ h a ctx′ o c) (cong (readAt s t o c +_) scaled)
       where
         u = KernelCtx.kUniverse ctx
-        emitsAt = addedAt w p n s needed a₀ ln ρ
+        emitsAt = addedAt p n s needed a₀ ρ
         ctx′ = record ctx
-          { kWeight = gen (mulF w) ∘ ⟨ KernelCtx.kWeight ctx , lower σ u v ⟩ }
+          { kWeight = gen mulF ∘ ⟨ KernelCtx.kWeight ctx , lower σ u v ⟩ }
 
-        scaled : ∀ l → emitsAt a ctx′ c l ≡ emitsAt (scale v a) ctx c l
-        scaled l
-          rewrite numAt-nums w (λ l′ → numAt w (sem (KernelCtx.kWeight ctx) a₀) l′
-                                     * numAt w (sem (lower σ u v) a₀) l′) l
-                | lower-ok h u v l = refl
+        scaled : emitsAt a ctx′ c ≡ emitsAt (scale v a) ctx c
+        scaled rewrite lower-ok h u v = refl
 
     lowerIn-correct σ {a₀} {ρ} h (put moments (path , ax) e) ctx o c =
       gate (needed moments (path , ax) u) refl
       where
-        module P = Puts w p n needed a₀ t ln ρ (lower σ) (lower-ok h)
+        module P = Puts p n needed a₀ t ρ (lower σ) (lower-ok h)
         u = KernelCtx.kUniverse ctx
-        emitsAt = addedAt w p n s needed a₀ ln ρ
+        emitsAt = addedAt p n s needed a₀ ρ
 
         gate : ∀ b → needed moments (path , ax) u ≡ b
-             → readAt s t (sem (if b then putHist w p n s path ax (lower σ u e) ctx else π₂)
-                               ((a₀ , (t , ln)) , o)) c
-               ≡ readAt s t o c
-                 + Sum.reduce (emitsAt (put moments (path , ax) e) ctx c) (allFin (lanes w))
+             → readAt s t (sem (if b then putHist p n s path ax (lower σ u e) ctx else π₂)
+                               ((a₀ , t) , o)) c
+               ≡ readAt s t o c + emitsAt (put moments (path , ax) e) ctx c
         gate true  q = P.hist-correct s path ax e ctx q o c
-        gate false q = P.nothing-added (readAt s t o c) (skipped c)
+        gate false q = nothing-added (readAt s t o c) (skipped c)
           where
-            skipped : ∀ c l → emitsAt (put moments (path , ax) e) ctx c l ≡ 0ℚ
-            skipped (out (histCell _)) l rewrite q =
-              P.if-zero (maskAt w (sem (KernelCtx.kMask ctx) a₀) l)
-            skipped (out (cutCell _))  l = P.if-zero (maskAt w (sem (KernelCtx.kMask ctx) a₀) l)
-            skipped (total (l′ , _))   l rewrite q | P.if-zero (toℕ l′ ≡ᵇ laneOf w ln l) =
-              P.if-zero (maskAt w (sem (KernelCtx.kMask ctx) a₀) l)
+            skipped : ∀ c → emitsAt (put moments (path , ax) e) ctx c ≡ 0ℚ
+            skipped (out (histCell _)) rewrite q = if-zero (sem (KernelCtx.kMask ctx) a₀)
+            skipped (out (cutCell _))  = if-zero (sem (KernelCtx.kMask ctx) a₀)
+            skipped (total _)          rewrite q = if-zero (sem (KernelCtx.kMask ctx) a₀)
 
     lowerIn-correct σ {a₀} {ρ} h (put counts r cond) ctx o c = gate (needed counts r u) refl
       where
-        module P = Puts w p n needed a₀ t ln ρ (lower σ) (lower-ok h)
+        module P = Puts p n needed a₀ t ρ (lower σ) (lower-ok h)
         u = KernelCtx.kUniverse ctx
-        emitsAt = addedAt w p n s needed a₀ ln ρ
+        emitsAt = addedAt p n s needed a₀ ρ
 
         gate : ∀ b → needed counts r u ≡ b
-             → readAt s t (sem (if b then putCut w p n s r (lower σ u cond) ctx else π₂)
-                               ((a₀ , (t , ln)) , o)) c
-               ≡ readAt s t o c
-                 + Sum.reduce (emitsAt (put counts r cond) ctx c) (allFin (lanes w))
+             → readAt s t (sem (if b then putCut p n s r (lower σ u cond) ctx else π₂)
+                               ((a₀ , t) , o)) c
+               ≡ readAt s t o c + emitsAt (put counts r cond) ctx c
         gate true  q = P.cut-correct s r cond ctx q o c
-        gate false q = P.nothing-added (readAt s t o c) (skipped c)
+        gate false q = nothing-added (readAt s t o c) (skipped c)
           where
-            skipped : ∀ c l → emitsAt (put counts r cond) ctx c l ≡ 0ℚ
-            skipped (out (cutCell _))  l rewrite q =
-              P.if-zero (maskAt w (sem (KernelCtx.kMask ctx) a₀) l)
-            skipped (out (histCell _)) l = P.if-zero (maskAt w (sem (KernelCtx.kMask ctx) a₀) l)
-            skipped (total (l′ , _))   l rewrite P.if-zero (toℕ l′ ≡ᵇ laneOf w ln l) =
-              P.if-zero (maskAt w (sem (KernelCtx.kMask ctx) a₀) l)
+            skipped : ∀ c → emitsAt (put counts r cond) ctx c ≡ 0ℚ
+            skipped (out (cutCell _))  rewrite q = if-zero (sem (KernelCtx.kMask ctx) a₀)
+            skipped (out (histCell _)) = if-zero (sem (KernelCtx.kMask ctx) a₀)
+            skipped (total _)          = if-zero (sem (KernelCtx.kMask ctx) a₀)
 
     lowerIn-correct σ h (forObjects r es body) ctx o c = loop-ok h r es body ctx o c
 
@@ -1189,43 +941,43 @@ module _ (env : Env) where
     -- An update leaves no stamp later than its own.
     private
       events-past
-        : ∀ {I L f} {a₀ : ⟦ I ⟧ₒ} path ax (x : I ⇒ NumObj w) (ctx : KernelCtx w I)
-            (o : ⟦ StateObj p n (perEvent L f) ⟧ₒ)
-        → Past {p} {n} (perEvent L f) t o
-        → Past {p} {n} (perEvent L f) t
-            (sem (putEvents w p n (perEvent L f) path ax x ctx) ((a₀ , (t , ln)) , o))
-      events-past {L = L} {f} {a₀} path ax x ctx ((h , cuts) , scr) =
-        accumEvent-past {n = n} {f} w p L (findVarIdx (KernelCtx.kUniverse ctx) (planVars p))
+        : ∀ {I f} {a₀ : ⟦ I ⟧ₒ} path ax (x : I ⇒ F64) (ctx : KernelCtx I)
+            (o : ⟦ StateObj p n (perEvent f) ⟧ₒ)
+        → Past {p} {n} (perEvent f) t o
+        → Past {p} {n} (perEvent f) t
+            (sem (putEvents p n (perEvent f) path ax x ctx) ((a₀ , t) , o))
+      events-past {f = f} {a₀} path ax x ctx ((h , cuts) , scr) =
+        accumEvent-past {n = n} {f} p (findVarIdx (KernelCtx.kUniverse ctx) (planVars p))
           (findHistIdx path (planHists p)) ax (KernelCtx.kMask ctx) (KernelCtx.kWeight ctx) x
-          a₀ t ln (h , scr) cuts
+          a₀ t (h , scr) cuts
 
       hist-past
-        : ∀ {I} {a₀ : ⟦ I ⟧ₒ} s path ax (x : I ⇒ NumObj w) (ctx : KernelCtx w I)
+        : ∀ {I} {a₀ : ⟦ I ⟧ₒ} s path ax (x : I ⇒ F64) (ctx : KernelCtx I)
             (o : ⟦ StateObj p n s ⟧ₒ)
         → Past {p} {n} s t o
-        → Past {p} {n} s t (sem (putHist w p n s path ax x ctx) ((a₀ , (t , ln)) , o))
+        → Past {p} {n} s t (sem (putHist p n s path ax x ctx) ((a₀ , t) , o))
       hist-past none path ax x ctx o past = tt
-      hist-past {a₀ = a₀} s@(perEvent L f) path ax x ctx o past = pick (f path)
+      hist-past {a₀ = a₀} s@(perEvent f) path ax x ctx o past = pick (f path)
         where
-          pick : ∀ b → Past {p} {n} s t (sem (if b then putEvents w p n s path ax x ctx
-                                              else putFills w p n s path ax x ctx)
-                                             ((a₀ , (t , ln)) , o))
-          pick true  = events-past {L = L} {f} path ax x ctx o past
+          pick : ∀ b → Past {p} {n} s t (sem (if b then putEvents p n s path ax x ctx
+                                              else putFills p n s path ax x ctx)
+                                             ((a₀ , t) , o))
+          pick true  = events-past {f = f} path ax x ctx o past
           pick false = past
 
       -- The cutflow is not in the scratch.
       cut-past
-        : ∀ {I} {a₀ : ⟦ I ⟧ₒ} s r (x : I ⇒ MaskObj w) (ctx : KernelCtx w I)
+        : ∀ {I} {a₀ : ⟦ I ⟧ₒ} s r (x : I ⇒ I1) (ctx : KernelCtx I)
             (o : ⟦ StateObj p n s ⟧ₒ)
         → Past {p} {n} s t o
-        → Past {p} {n} s t (sem (putCut w p n s r x ctx) ((a₀ , (t , ln)) , o))
-      cut-past none           r x ctx o past = tt
-      cut-past (perEvent _ _) r x ctx o past = past
+        → Past {p} {n} s t (sem (putCut p n s r x ctx) ((a₀ , t) , o))
+      cut-past none         r x ctx o past = tt
+      cut-past (perEvent _) r x ctx o past = past
 
     lowerIn-past
       : ∀ {Γ I} (σ : Cols Γ I) (a₀ : ⟦ I ⟧ₒ) (prog : Program Γ) ctx (o : ⟦ StateObj p n s ⟧ₒ)
       → Past {p} {n} s t o
-      → Past {p} {n} s t (sem (lowerIn needed S σ prog ctx) ((a₀ , (t , ln)) , o))
+      → Past {p} {n} s t (sem (lowerIn needed S σ prog ctx) ((a₀ , t) , o))
     lowerIn-past σ a₀ skip ctx o past = past
     lowerIn-past σ a₀ (a & b) ctx o past =
       lowerIn-past σ a₀ b ctx _ (lowerIn-past σ a₀ a ctx o past)
@@ -1260,19 +1012,19 @@ module _ (env : Env) where
     → readAt s t (gain s t d o) c ≡ readAt s t o c + d c
   gained-reads none t d o (out (histCell ix)) = refl
   gained-reads none t d o (out (cutCell ix))  = refl
-  gained-reads (perEvent L f) t d o (out (cutCell ix)) = refl
-  gained-reads (perEvent L f) t d (o , (y , st)) (total ix) rewrite ≡ᵇ-refl′ t = refl
-  gained-reads {p} (perEvent L f) t d ((h , c) , (y , st)) (out (histCell (vh , (b , k)))) =
+  gained-reads (perEvent f) t d o (out (cutCell ix)) = refl
+  gained-reads (perEvent f) t d (o , (y , st)) (total ix) rewrite ≡ᵇ-refl′ t = refl
+  gained-reads {p} (perEvent f) t d ((h , c) , (y , st)) (out (histCell (vh , (b , k)))) =
     trans (cong (λ q → ((h (vh , (b , k)) + d (out (histCell (vh , (b , k)))))
-                          + (atSquare k (squares y′ (vh , b))
-                               - atSquare k (squares (running t y st) (vh , b))))
+                          + (atSquare k (square y′ (vh , b))
+                               - atSquare k (square (running t y st) (vh , b))))
                          - atSquare k q)
-                (Sum.reduce-cong (λ l → cong (λ z → z * z) (current (y′ (l , (vh , b))))) (allFin L)))
+                (cong (λ z → z * z) (current (y′ (vh , b)))))
           (sub-swap (h (vh , (b , k))) (d (out (histCell (vh , (b , k)))))
-                    (atSquare k (squares y′ (vh , b)))
-                    (atSquare k (squares (running t y st) (vh , b))))
+                    (atSquare k (square y′ (vh , b)))
+                    (atSquare k (square (running t y st) (vh , b))))
     where
-      y′ : ScratchIx L (nVarSlots p) (nHistSlots p) (nBinSlots p) → ℚ
+      y′ : BinIx (nVarSlots p) (nHistSlots p) (nBinSlots p) → ℚ
       y′ ix = running t y st ix + d (total ix)
 
       current : ∀ z → (if t ≡ᵇ t then z else 0ℚ) ≡ z
@@ -1280,12 +1032,12 @@ module _ (env : Env) where
 
   gained-past : ∀ {p n} s t (d : Part p n s → ℚ) (o : ⟦ StateObj p n s ⟧ₒ)
               → Past {p} {n} s t (gain s t d o)
-  gained-past none           t d o  = tt
-  gained-past (perEvent L f) t d o ix = ℕP.≤-refl
+  gained-past none         t d o    = tt
+  gained-past (perEvent f) t d o ix = ℕP.≤-refl
 
   -- A column of the body reads the body's row.
   eachLoad-correct
-    : ∀ fs Γ vs c i j (mx : ⟦ MaskObj one ×ₒ NumObj one ⟧ₒ) (b : ⟦ TupObj vs ⟧ₒ)
+    : ∀ fs Γ vs c i j (mx : ⟦ I1 ×ₒ F64 ⟧ₒ) (b : ⟦ TupObj vs ⟧ₒ)
         {τ} (r : Ref (inner fs (vars vs ++ Γ)) (val τ))
     → asVal τ (sem (eachLoad fs Γ vs c r) (((i , j) , mx) , b))
       ≡ lookupRow (eachRow env c fs Γ (tupVal vs b) i j) r
@@ -1293,15 +1045,9 @@ module _ (env : Env) where
     innerLoad-correct fs Γ vs c (π₁ ∘ π₁ ∘ π₁) (π₂ ∘ π₁ ∘ π₁) π₂ (((i , j) , mx) , b) r
 
   private
-    -- One lane's tuple is the tuple.
-    tupVal-one : ∀ vs (b : ⟦ TupObj vs ⟧ₒ) → tupVal vs (extractTup one vs b zero) ≡ tupVal vs b
-    tupVal-one []               b        = refl
-    tupVal-one ((_ , num)  ∷ vs) (x , xs) = cong (x ∷_) (tupVal-one vs xs)
-    tupVal-one ((_ , bool) ∷ vs) (x , xs) = cong (x ∷_) (tupVal-one vs xs)
-
     boundLoad-correct
-      : ∀ {A Γ τ} us (bs : ORow us) (get : ∀ {σ} → Ref (vars us) (val σ) → A ⇒ ValObj one σ)
-          (load : ∀ {σ} → Ref Γ (val σ) → A ⇒ ValObj one σ) (a : ⟦ A ⟧ₒ) (ρ : Row Γ)
+      : ∀ {A Γ τ} us (bs : ORow us) (get : ∀ {σ} → Ref (vars us) (val σ) → A ⇒ ValObj σ)
+          (load : ∀ {σ} → Ref Γ (val σ) → A ⇒ ValObj σ) (a : ⟦ A ⟧ₒ) (ρ : Row Γ)
       → (∀ (q : Ref (vars us) (val τ)) → asVal τ (sem (get q) a) ≡ lookupRow (asRow bs) q)
       → (∀ (x : Ref Γ (val τ)) → asVal τ (sem (load x) a) ≡ lookupRow ρ x)
       → ∀ (r : Ref (vars us ++ Γ) (val τ))
@@ -1312,8 +1058,8 @@ module _ (env : Env) where
       boundLoad-correct us bs (λ q → get (there q)) load a ρ (λ q → gq (there q)) lq r
 
   -- The scope of a body is sound: it has no loops, and reads one row.
-  bodySound : ∀ p n s needed t ln → Sound needed (bodyScope p n s) t ln
-  bodySound p n s needed t ln = record
+  bodySound : ∀ p n s needed t → Sound needed (bodyScope p n s) t
+  bodySound p n s needed t = record
     { Holds     = Holds
     ; lower-ok  = lower-ok
     ; loop-ok   = λ {_} {_} {_} {_} {σ} _ r _ _ _ _ _ → ⊥-elim (BodySc.flat σ r)
@@ -1321,159 +1067,106 @@ module _ (env : Env) where
     ; extend-ok = extend-ok
     }
     where
-      Holds : ∀ {Γ I} → BodySc Γ I → ⟦ I ⟧ₒ → (Fin 1 → Row Γ) → Set
-      Holds {Γ} σ a ρ = ∀ l {τ} (r : Ref Γ (val τ))
-                      → asVal τ (sem (BodySc.load σ r) a) ≡ lookupRow (ρ l) r
+      Holds : ∀ {Γ I} → BodySc Γ I → ⟦ I ⟧ₒ → Row Γ → Set
+      Holds {Γ} σ a ρ = ∀ {τ} (r : Ref Γ (val τ))
+                      → asVal τ (sem (BodySc.load σ r) a) ≡ lookupRow ρ r
 
       lower-ok
-        : ∀ {Γ I} {σ : BodySc Γ I} {a ρ} → Holds σ a ρ → ∀ u {τ} (e : Expr Γ τ) l
-        → lane one τ (sem (Lower.lowerOne (BodySc.load σ) (BodySc.flat σ) (resolve u e)) a) l
-          ≡ evalExpr u (ρ l) e
-      lower-ok {σ = σ} {a} {ρ} h u {τ} e l =
-        trans (lane-val τ _ l)
-          (trans (lowerOne-correct (BodySc.load σ) (BodySc.flat σ) a (ρ l) (h l) (resolve u e))
-                 (resolve-correct u (ρ l) e))
+        : ∀ {Γ I} {σ : BodySc Γ I} {a ρ} → Holds σ a ρ → ∀ u {τ} (e : Expr Γ τ)
+        → asVal τ (sem (Lower.lowerOne (BodySc.load σ) (BodySc.flat σ) (resolve u e)) a)
+          ≡ evalExpr u ρ e
+      lower-ok {σ = σ} {a} {ρ} h u e =
+        trans (lowerOne-correct (BodySc.load σ) (BodySc.flat σ) a ρ h (resolve u e))
+              (resolve-correct u ρ e)
 
       extend-ok
         : ∀ {Γ I vs} {σ : BodySc Γ I} {a ρ} → Holds σ a ρ → ∀ u (es : Exprs Γ vs)
         → Holds (extendBody vs σ)
                 (a , sem (lowerAll (λ u′ e → Lower.lowerOne (BodySc.load σ) (BodySc.flat σ)
                                                             (resolve u′ e)) u es) a)
-                (λ l → bindRow (evalExprs u (ρ l) es) (ρ l))
-      extend-ok {vs = vs} {σ} {a} {ρ} h u es l r =
-        boundLoad-correct vs (evalExprs u (ρ l) es) (λ q → proj q ∘ π₂)
-          (λ x → BodySc.load σ x ∘ π₁) (a , b) (ρ l)
-          (λ q → trans (proj-correct q b) (cong (λ z → lookupRow (asRow z) q) values))
-          (λ x → h l x) r
+                (bindRow (evalExprs u ρ es) ρ)
+      extend-ok {vs = vs} {σ} {a} {ρ} h u es r =
+        boundLoad-correct vs (evalExprs u ρ es) (λ q → proj q ∘ π₂)
+          (λ x → BodySc.load σ x ∘ π₁) (a , b) ρ
+          (λ q → trans (proj-correct q b)
+                       (cong (λ z → lookupRow (asRow z) q)
+                             (lowerAll-ok low a ρ (λ u′ e → lower-ok {σ = σ} {a} {ρ} h u′ e) u es)))
+          (λ x → h x) r
         where
-          low : Point → ∀ {τ} → Expr _ τ → _ ⇒ ValObj one τ
+          low : Point → ∀ {τ} → Expr _ τ → _ ⇒ ValObj τ
           low u′ e = Lower.lowerOne (BodySc.load σ) (BodySc.flat σ) (resolve u′ e)
 
           b = sem (lowerAll low u es) a
 
-          values : tupVal vs b ≡ evalExprs u (ρ l) es
-          values =
-            trans (sym (tupVal-one vs b))
-              (trans (cong (λ z → tupVal vs (extractTup one vs b z)) refl)
-                     (trans (lowerAll-ok low a ρ (λ u′ e l′ → lower-ok {σ = σ} {a} {ρ} h u′ e l′)
-                                         u es zero)
-                            (cong (λ z → evalExprs u (ρ z) es) (only l))))
-            where
-              only : (z : Fin 1) → zero ≡ z
-              only zero = refl
-
   -- The body of an `each`, for object `j` of event `i`.
   lowerBody-correct
     : ∀ p n s needed u c fs Γ vs (body : Program (inner fs (vars vs ++ Γ))) i j m x
-        (b : ⟦ TupObj vs ⟧ₒ) t ln (o : ⟦ StateObj p n s ⟧ₒ) part
+        (b : ⟦ TupObj vs ⟧ₒ) t (o : ⟦ StateObj p n s ⟧ₒ) part
     → readAt s t (sem (lowerBody p n s needed u c fs Γ vs body)
-                      (((((i , j) , (m , x)) , b) , (t , ln)) , o)) part
+                      ((((((i , j) , (m , x)) , b) , t)) , o)) part
       ≡ readAt s t o part
-        + (if m then adds s needed u ln part
-                      (run u (eachRow env c fs Γ (tupVal vs b) i j) x body)
+        + (if m then adds s needed u part (run u (eachRow env c fs Γ (tupVal vs b) i j) x body)
            else 0ℚ)
-  lowerBody-correct p n s needed u c fs Γ vs body i j m x b t ln o part =
-    trans (lowerIn-correct (bodySound p n s needed t ln) (rootBody fs Γ vs c)
-             {a₀} {λ _ → ρ₀} (λ _ r → eachLoad-correct fs Γ vs c i j (m , x) b r)
-             body (mkKCtx u (π₁ ∘ π₂ ∘ π₁) (π₂ ∘ π₂ ∘ π₁)) o part)
-          (cong (readAt s t o part +_) (ℚP.+-identityʳ _))
-    where
-      a₀ = (((i , j) , (m , x)) , b)
-      ρ₀ = eachRow env c fs Γ (tupVal vs b) i j
+  lowerBody-correct p n s needed u c fs Γ vs body i j m x b t o part =
+    lowerIn-correct (bodySound p n s needed t) (rootBody fs Γ vs c)
+      {((i , j) , (m , x)) , b} {eachRow env c fs Γ (tupVal vs b) i j}
+      (λ r → eachLoad-correct fs Γ vs c i j (m , x) b r)
+      body (mkKCtx u (π₁ ∘ π₂ ∘ π₁) (π₂ ∘ π₂ ∘ π₁)) o part
 
   lowerBody-past
-    : ∀ p n s needed u c fs Γ vs (body : Program (inner fs (vars vs ++ Γ))) a t ln
+    : ∀ p n s needed u c fs Γ vs (body : Program (inner fs (vars vs ++ Γ))) a t
         (o : ⟦ StateObj p n s ⟧ₒ)
     → Past {p} {n} s t o
-    → Past {p} {n} s t (sem (lowerBody p n s needed u c fs Γ vs body) ((a , (t , ln)) , o))
-  lowerBody-past p n s needed u c fs Γ vs body a t ln o =
-    lowerIn-past (bodySound p n s needed t ln) (rootBody fs Γ vs c) a body
+    → Past {p} {n} s t (sem (lowerBody p n s needed u c fs Γ vs body) ((a , t) , o))
+  lowerBody-past p n s needed u c fs Γ vs body a t o =
+    lowerIn-past (bodySound p n s needed t) (rootBody fs Γ vs c) a body
       (mkKCtx u (π₁ ∘ π₂ ∘ π₁) (π₂ ∘ π₂ ∘ π₁)) o
 
-  -- The printed loops run the body over the objects of one lane after another.
-  -- That computes what the model takes `eachObj` to mean, as far as anything
-  -- later can tell: the two states read the same at this stamp, and neither has
-  -- a later one. (They differ in the totals with old stamps.)
-  module _ (w : Width) (p : Plan) (n : ℕ) (s : Scratch) (needed : (s : Summary) → Site s → Point → Bool)
+  -- The printed loop runs the body over the objects of the event. That computes
+  -- what the model takes `eachObj` to mean, as far as anything later can tell:
+  -- the two states read the same at this stamp, and neither has a later one.
+  -- (They differ in the totals with old stamps.)
+  module _ (p : Plan) (n : ℕ) (s : Scratch) (needed : (s : Summary) → Site s → Point → Bool)
            (u : Point) (c : String) (fs : Fields) (Γ : Schema) (vs : Fields)
-           (body : Program (inner fs (vars vs ++ Γ))) (i t ln : ℕ)
-           (m : ⟦ MaskObj w ⟧ₒ) (x : ⟦ NumObj w ⟧ₒ) (b : ⟦ TupObjAt w vs ⟧ₒ) where
+           (body : Program (inner fs (vars vs ++ Γ))) (i t : ℕ)
+           (m : ⟦ I1 ⟧ₒ) (x : ⟦ F64 ⟧ₒ) (b : ⟦ TupObj vs ⟧ₒ) where
 
-    eachLoops : ⟦ StateObj p n s ⟧ₒ → ⟦ StateObj p n s ⟧ₒ
-    eachLoops o =
-      foldl (λ o′ l →
-               foldl (λ o″ j → sem (lowerBody p n s needed u c fs Γ vs body)
-                                 ((((((eventAt w i l , j) , (maskAt w m l , numAt w x l))
-                                    , extractTup w vs b l)) , (t , laneOf w ln l)) , o″))
-                     o′ (objectsOf env c (eventAt w i l)))
-            o (allFin (lanes w))
+    private
+      turn : ⟦ StateObj p n s ⟧ₒ → ℕ → ⟦ StateObj p n s ⟧ₒ
+      turn o j = sem (lowerBody p n s needed u c fs Γ vs body) (((((i , j) , (m , x)) , b) , t) , o)
 
-    each-loops-correct
+    eachLoop : ⟦ StateObj p n s ⟧ₒ → ⟦ StateObj p n s ⟧ₒ
+    eachLoop o = foldl turn o (objectsOf env c i)
+
+    each-loop-correct
       : ∀ (o : ⟦ StateObj p n s ⟧ₒ) part
-      → readAt s t (eachLoops o) part
-        ≡ readAt s t (sem (gen (eachObj w p n s needed u c fs Γ vs body))
-                          (o , ((i , (t , ln)) , (m , (x , b))))) part
-    each-loops-correct o part =
-      trans (Sum.reduce-foldl _ (λ o′ → readAt s t o′ part) _ one-lane (allFin (lanes w)) o)
-            (sym (gained-reads s t (eachAdds env w p n s needed u c fs Γ vs body i ln m x b) o part))
+      → readAt s t (eachLoop o) part
+        ≡ readAt s t (sem (gen (eachObj p n s needed u c fs Γ vs body))
+                          (o , ((i , t) , (m , (x , b))))) part
+    each-loop-correct o part =
+      trans (trans (Sum.reduce-foldl turn (λ o′ → readAt s t o′ part)
+                      (λ j → if m then emits j else 0ℚ)
+                      (λ o′ j → lowerBody-correct p n s needed u c fs Γ vs body i j m x b t o′ part)
+                      (objectsOf env c i) o)
+                   (cong (readAt s t o part +_) (gate m (objectsOf env c i))))
+            (sym (gained-reads s t (eachAdds env p n s needed u c fs Γ vs body i m x b) o part))
       where
-        bs : Fin (lanes w) → ⟦ TupObj vs ⟧ₒ
-        bs = extractTup w vs b
+        emits : ℕ → ℚ
+        emits j = adds s needed u part (run u (eachRow env c fs Γ (tupVal vs b) i j) x body)
 
-        emits : Fin (lanes w) → ℕ → ℚ
-        emits l j = adds s needed u (laneOf w ln l) part
-                      (run u (eachRow env c fs Γ (tupVal vs (bs l)) (eventAt w i l) j)
-                           (numAt w x l) body)
+        gate : ∀ g js → Sum.reduce (λ j → if g then emits j else 0ℚ) js
+                        ≡ (if g then Sum.reduce emits js else 0ℚ)
+        gate true  js = refl
+        gate false js = Sum.reduce-zero (λ _ → refl) js
 
-        gate : ∀ g l js
-             → Sum.reduce (λ j → if g then emits l j else 0ℚ) js
-               ≡ (if g then Sum.reduce (emits l) js else 0ℚ)
-        gate true  l js = refl
-        gate false l js = Sum.reduce-zero (λ _ → refl) js
-
-        one-lane
-          : ∀ o′ l
-          → readAt s t
-              (foldl (λ o″ j → sem (lowerBody p n s needed u c fs Γ vs body)
-                                 ((((((eventAt w i l , j) , (maskAt w m l , numAt w x l))
-                                    , bs l)) , (t , laneOf w ln l)) , o″))
-                     o′ (objectsOf env c (eventAt w i l)))
-              part
-            ≡ readAt s t o′ part
-              + (if maskAt w m l then Sum.reduce (emits l) (objectsOf env c (eventAt w i l))
-                 else 0ℚ)
-        one-lane o′ l =
-          trans (Sum.reduce-foldl _ (λ o″ → readAt s t o″ part)
-                   (λ j → if maskAt w m l then emits l j else 0ℚ)
-                   (λ o″ j → lowerBody-correct p n s needed u c fs Γ vs body (eventAt w i l) j
-                               (maskAt w m l) (numAt w x l) (bs l) t (laneOf w ln l) o″ part)
-                   (objectsOf env c (eventAt w i l)) o′)
-                (cong (readAt s t o′ part +_)
-                      (gate (maskAt w m l) l (objectsOf env c (eventAt w i l))))
-
-    each-loops-past
-      : ∀ (o : ⟦ StateObj p n s ⟧ₒ) → Past {p} {n} s t o → Past {p} {n} s t (eachLoops o)
-    each-loops-past = over (allFin (lanes w))
+    each-loop-past
+      : ∀ (o : ⟦ StateObj p n s ⟧ₒ) → Past {p} {n} s t o → Past {p} {n} s t (eachLoop o)
+    each-loop-past = over (objectsOf env c i)
       where
-        within : ∀ l js o → Past {p} {n} s t o
-               → Past {p} {n} s t
-                   (foldl (λ o″ j → sem (lowerBody p n s needed u c fs Γ vs body)
-                                      ((((((eventAt w i l , j) , (maskAt w m l , numAt w x l))
-                                         , extractTup w vs b l)) , (t , laneOf w ln l)) , o″)) o js)
-        within l []       o past = past
-        within l (j ∷ js) o past =
-          within l js _ (lowerBody-past p n s needed u c fs Γ vs body _ t (laneOf w ln l) o past)
-
-        over : ∀ ls o → Past {p} {n} s t o
-             → Past {p} {n} s t
-                 (foldl (λ o′ l →
-                    foldl (λ o″ j → sem (lowerBody p n s needed u c fs Γ vs body)
-                                      ((((((eventAt w i l , j) , (maskAt w m l , numAt w x l))
-                                         , extractTup w vs b l)) , (t , laneOf w ln l)) , o″))
-                          o′ (objectsOf env c (eventAt w i l))) o ls)
+        over : ∀ js o → Past {p} {n} s t o → Past {p} {n} s t (foldl turn o js)
         over []       o past = past
-        over (l ∷ ls) o past =
-          over ls _ (within l (objectsOf env c (eventAt w i l)) o past)
+        over (j ∷ js) o past =
+          over js _ (lowerBody-past p n s needed u c fs Γ vs body _ t o past)
 
 ------------------------------------------------------------------------
 -- The kernel body
@@ -1490,36 +1183,32 @@ module _ (env : Env) where
 
   -- Binding more values, on both sides, keeps a renamed row reading.
   join-reads
-    : ∀ {w Γ Δ I} vs {ws} (ρ : Ren (vars ws ++ Γ) Δ)
-        (x : I ⇒ TupObjAt w vs) (y : I ⇒ TupObjAt w ws) (a : ⟦ I ⟧ₒ) l
+    : ∀ {Γ Δ I} vs {ws} (ρ : Ren (vars ws ++ Γ) Δ)
+        (x : I ⇒ TupObj vs) (y : I ⇒ TupObj ws) (a : ⟦ I ⟧ₒ)
         (r : Row Γ) (r′ : Row Δ)
-    → Reads ρ (bindRow (tupVal ws (extractTup w ws (sem y a) l)) r) r′
+    → Reads ρ (bindRow (tupVal ws (sem y a)) r) r′
     → Reads (joinʳ vs ρ)
-        (bindRow (tupVal (vs ++ ws) (extractTup w (vs ++ ws) (sem (appendT w vs x y) a) l)) r)
-        (bindRow (tupVal vs (extractTup w vs (sem x a) l)) r′)
-  join-reads []       ρ x y a l r r′ h z         = h z
-  join-reads (_ ∷ vs) ρ x y a l r r′ h here      = refl
-  join-reads (_ ∷ vs) ρ x y a l r r′ h (there z) =
+        (bindRow (tupVal (vs ++ ws) (sem (appendT vs x y) a)) r)
+        (bindRow (tupVal vs (sem x a)) r′)
+  join-reads []       ρ x y a r r′ h z         = h z
+  join-reads (_ ∷ vs) ρ x y a r r′ h here      = refl
+  join-reads (_ ∷ vs) ρ x y a r r′ h (there z) =
     trans (lookup-wk _ _ (joinʳ vs ρ) z)
-          (join-reads vs ρ (π₂ ∘ x) y a l r r′ (λ {c} → h {c}) z)
+          (join-reads vs ρ (π₂ ∘ x) y a r r′ (λ {c} → h {c}) z)
 
   module _ {Γ} {event : ℕ → Event Γ} (st : Stores env event)
-           (w : Width) (p : Plan) (n : ℕ) (s : Scratch)
+           (p : Plan) (n : ℕ) (s : Scratch)
            (needed : (s : Summary) → Site s → Point → Bool) where
 
-    private
-      rowAt′ : ℕ → Fin (lanes w) → Row Γ
-      rowAt′ i l = row (event (eventAt w i l))
-
-    -- What the program emits for the lanes of iteration `i` that the mask keeps.
-    added : Program Γ → KernelCtx w IDX → ℕ → ℕ → Part p n s → Fin (lanes w) → ℚ
-    added prog ctx i ln = addedAt w p n s needed i ln (rowAt′ i) prog ctx
+    -- What the program emits for event `i`, if the mask lets it.
+    added : Program Γ → KernelCtx IDX → ℕ → Part p n s → ℚ
+    added prog ctx i = addedAt p n s needed i (row (event i)) prog ctx
 
     -- The scope of the kernel is sound: the columns hold the events, and a
-    -- renamed row reads the row of each lane.
+    -- renamed row reads the event's.
     private
-      rootSound : ∀ t ln → Sound needed (rootScope Γ w p n s needed) t ln
-      rootSound t ln = record
+      rootSound : ∀ t → Sound needed (rootScope Γ p n s needed) t
+      rootSound t = record
         { Holds     = Holds
         ; lower-ok  = lower-ok
         ; loop-ok   = λ {Δ} {I} {fs} {vs} {σ} {a} {ρ′} h → loop-ok {σ = σ} {a} {ρ′} h
@@ -1529,163 +1218,138 @@ module _ (env : Env) where
         where
           open RootSc using (ws) renaming (index to ixᵣ; bound to bndᵣ)
 
-          Holds : ∀ {Δ I} → RootSc w Γ Δ I → ⟦ I ⟧ₒ → (Fin (lanes w) → Row Δ) → Set
+          Holds : ∀ {Δ I} → RootSc Γ Δ I → ⟦ I ⟧ₒ → Row Δ → Set
           Holds σ a ρ′ =
-            ∀ l → Reads (RootSc.ρ σ)
-                        (rootRow st w nominal (ws σ) (sem (bndᵣ σ) a) (sem (ixᵣ σ) a) l)
-                        (ρ′ l)
+            Reads (RootSc.ρ σ) (rootRow st nominal (ws σ) (sem (bndᵣ σ) a) (sem (ixᵣ σ) a)) ρ′
 
           lower-ok
-            : ∀ {Δ I} {σ : RootSc w Γ Δ I} {a ρ′} → Holds σ a ρ′
-            → ∀ u {τ} (e : Expr Δ τ) l
-            → lane w τ (sem (lowerIn-root w σ u e) a) l ≡ evalExpr u (ρ′ l) e
-          lower-ok {σ = σ} {a} h u e l =
-            trans (lowerScalar-correct st w u (ws σ) (ixᵣ σ) (bndᵣ σ) (rename (RootSc.ρ σ) e)
-                     a l)
-                  (rename-eval u (RootSc.ρ σ) _ _ (h l) e)
+            : ∀ {Δ I} {σ : RootSc Γ Δ I} {a ρ′} → Holds σ a ρ′
+            → ∀ u {τ} (e : Expr Δ τ)
+            → asVal τ (sem (lowerIn-root σ u e) a) ≡ evalExpr u ρ′ e
+          lower-ok {σ = σ} {a} h u e =
+            trans (lowerScalar-correct st u (ws σ) (ixᵣ σ) (bndᵣ σ) (rename (RootSc.ρ σ) e) a)
+                  (rename-eval u (RootSc.ρ σ) _ _ h e)
 
           extend-ok
-            : ∀ {Δ I vs} {σ : RootSc w Γ Δ I} {a ρ′} → Holds σ a ρ′ → ∀ u (es : Exprs Δ vs)
-            → Holds (extendRoot vs σ) (a , sem (lowerAll (lowerIn-root w σ) u es) a)
-                    (λ l → bindRow (evalExprs u (ρ′ l) es) (ρ′ l))
-          extend-ok {vs = vs} {σ} {a} {ρ′} h u es l x =
-            trans (join-reads vs (RootSc.ρ σ) π₂ (bndᵣ σ ∘ π₁) (a , b) l _ (ρ′ l) (h l) x)
-                  (cong (λ v → lookupRow (bindRow v (ρ′ l)) x)
-                        (lowerAll-ok (lowerIn-root w σ) a ρ′
-                                     (λ u′ e l′ → lower-ok {σ = σ} {a} {ρ′} h u′ e l′) u es l))
-            where b = sem (lowerAll (lowerIn-root w σ) u es) a
+            : ∀ {Δ I vs} {σ : RootSc Γ Δ I} {a ρ′} → Holds σ a ρ′ → ∀ u (es : Exprs Δ vs)
+            → Holds (extendRoot vs σ) (a , sem (lowerAll (lowerIn-root σ) u es) a)
+                    (bindRow (evalExprs u ρ′ es) ρ′)
+          extend-ok {vs = vs} {σ} {a} {ρ′} h u es x =
+            trans (join-reads vs (RootSc.ρ σ) π₂ (bndᵣ σ ∘ π₁) (a , b) _ ρ′ h x)
+                  (cong (λ v → lookupRow (bindRow v ρ′) x)
+                        (lowerAll-ok (lowerIn-root σ) a ρ′
+                                     (λ u′ e → lower-ok {σ = σ} {a} {ρ′} h u′ e) u es))
+            where b = sem (lowerAll (lowerIn-root σ) u es) a
 
           loop-past
-            : ∀ {Δ I fs vs} (σ : RootSc w Γ Δ I) (a : ⟦ I ⟧ₒ) (r : Ref Δ (objs fs))
+            : ∀ {Δ I fs vs} (σ : RootSc Γ Δ I) (a : ⟦ I ⟧ₒ) (r : Ref Δ (objs fs))
                 (es : Exprs Δ vs) (body : Program (inner fs (vars vs ++ Δ)))
-                (ctx : KernelCtx w I) (o : ⟦ StateObj p n s ⟧ₒ)
+                (ctx : KernelCtx I) (o : ⟦ StateObj p n s ⟧ₒ)
             → Past {p} {n} s t o
-            → Past {p} {n} s t (sem (loopRoot w p n s needed σ r es body ctx)
-                                     ((a , (t , ln)) , o))
+            → Past {p} {n} s t (sem (loopRoot p n s needed σ r es body ctx) ((a , t) , o))
           loop-past {fs = fs} {vs} σ a r es body ctx o _ =
             gained-past s t
-              (eachAdds env w p n s needed u (refName (ren (RootSc.ρ σ) r)) fs Γ (vs ++ ws σ)
-                 (renameᵖ (innerʳ fs (joinʳ vs (RootSc.ρ σ))) body) (sem (ixᵣ σ) a) ln
+              (eachAdds env p n s needed u (refName (ren (RootSc.ρ σ) r)) fs Γ (vs ++ ws σ)
+                 (renameᵖ (innerʳ fs (joinʳ vs (RootSc.ρ σ))) body) (sem (ixᵣ σ) a)
                  (sem (KernelCtx.kMask ctx) a) (sem (KernelCtx.kWeight ctx) a)
-                 (sem (appendT w vs (lowerAll (lowerIn-root w σ) u es) (bndᵣ σ)) a)) o
+                 (sem (appendT vs (lowerAll (lowerIn-root σ) u es) (bndᵣ σ)) a)) o
             where u = KernelCtx.kUniverse ctx
 
-          -- An `eachObj` adds what `each` emits for the events of this iteration.
+          -- An `eachObj` adds what `each` emits for the event.
           loop-ok
-            : ∀ {Δ I fs vs} {σ : RootSc w Γ Δ I} {a ρ′} → Holds σ a ρ′
+            : ∀ {Δ I fs vs} {σ : RootSc Γ Δ I} {a ρ′} → Holds σ a ρ′
             → ∀ (r : Ref Δ (objs fs)) (es : Exprs Δ vs)
                 (body : Program (inner fs (vars vs ++ Δ)))
-                (ctx : KernelCtx w I) (o : ⟦ StateObj p n s ⟧ₒ) c
-            → readAt s t (sem (loopRoot w p n s needed σ r es body ctx) ((a , (t , ln)) , o)) c
-              ≡ readAt s t o c
-                + Sum.reduce (addedAt w p n s needed a ln ρ′ (forObjects r es body) ctx c)
-                             (allFin (lanes w))
+                (ctx : KernelCtx I) (o : ⟦ StateObj p n s ⟧ₒ) c
+            → readAt s t (sem (loopRoot p n s needed σ r es body ctx) ((a , t) , o)) c
+              ≡ readAt s t o c + addedAt p n s needed a ρ′ (forObjects r es body) ctx c
           loop-ok {Δ} {fs = fs} {vs} {σ} {a} {ρ′} h r es body ctx o c =
             trans (gained-reads s t
-                     (eachAdds env w p n s needed u coll fs Γ (vs ++ ws σ) body′ i ln m x b) o c)
-                  (cong (readAt s t o c +_) (Sum.reduce-cong per-lane (allFin (lanes w))))
+                     (eachAdds env p n s needed u coll fs Γ (vs ++ ws σ) body′ i m x b) o c)
+                  (cong (λ z → readAt s t o c + (if m then z else 0ℚ)) (sym objects))
             where
               u = KernelCtx.kUniverse ctx
               i = sem (ixᵣ σ) a
               m = sem (KernelCtx.kMask ctx) a
               x = sem (KernelCtx.kWeight ctx) a
-              b = sem (appendT w vs (lowerAll (lowerIn-root w σ) u es) (bndᵣ σ)) a
+              b = sem (appendT vs (lowerAll (lowerIn-root σ) u es) (bndᵣ σ)) a
               coll = refName (ren (RootSc.ρ σ) r)
               body′ = renameᵖ (innerʳ fs (joinʳ vs (RootSc.ρ σ))) body
 
               objectOf : ℕ → ORow fs
               objectOf = objectAt fs (Env.objNum env coll) (Env.objBool env coll)
 
-              vals′ : Fin (lanes w) → ORow (vs ++ ws σ)
-              vals′ l = tupVal (vs ++ ws σ) (extractTup w (vs ++ ws σ) b l)
+              vals′ : ORow (vs ++ ws σ)
+              vals′ = tupVal (vs ++ ws σ) b
 
-              emits : Fin (lanes w) → ℕ → ℚ
-              emits l j =
-                adds s needed u (laneOf w ln l) c
-                  (run u (eachRow env coll fs Γ (vals′ l) (eventAt w i l) j) (numAt w x l) body′)
+              emits : ℕ → ℚ
+              emits j = adds s needed u c (run u (eachRow env coll fs Γ vals′ i j) x body′)
+
+              collection : lookupRow ρ′ r ≡ map objectOf (objectsOf env coll i)
+              collection =
+                trans (sym (h r))
+                      (coll-lookup st (ws σ) (ren (RootSc.ρ σ) r) (tupVal (ws σ) (sem (bndᵣ σ) a)) i)
+
+              inside : Row (vars vs ++ Δ)
+              inside = bindRow (evalExprs u ρ′ es) ρ′
+
+              perItem : ORow fs → List Emission
+              perItem ob = run u (innerRow ob inside) x body
+
+              per-object : ORow fs → ℚ
+              per-object ob = adds s needed u c (perItem ob)
+
+              columns : Agrees (λ y → Env.numCol env y i) (λ y → Env.boolCol env y i)
+                               (row (event i))
+              columns = record
+                { agreeNum  = λ y → storesNum st y i
+                ; agreeBool = λ y → storesBool st y i
+                }
+
+              bound-reads : Reads (joinʳ vs (RootSc.ρ σ)) (bindRow vals′ (row (event i))) inside
+              bound-reads z =
+                trans (join-reads vs (RootSc.ρ σ) (lowerAll (lowerIn-root σ) u es)
+                         (bndᵣ σ) a (row (event i)) ρ′ h z)
+                      (cong (λ v → lookupRow (bindRow v ρ′) z)
+                            (lowerAll-ok (lowerIn-root σ) a ρ′
+                               (λ u′ e → lower-ok {σ = σ} {a} {ρ′} h u′ e) u es))
+
+              reads : ∀ j → Reads (innerʳ fs (joinʳ vs (RootSc.ρ σ)))
+                                  (eachRow env coll fs Γ vals′ i j)
+                                  (innerRow (objectOf j) inside)
+              reads j z =
+                trans (cong (λ ρ″ → lookupRow ρ″ (ren (innerʳ fs (joinʳ vs (RootSc.ρ σ))) z))
+                            (sym (innerRow-bound fs (objectOf j) vals′ (row (event i)) columns)))
+                      (inner-reads fs (joinʳ vs (RootSc.ρ σ)) _ inside bound-reads
+                                   (objectOf j) z)
+
+              same : ∀ j → per-object (objectOf j) ≡ emits j
+              same j =
+                cong (adds s needed u c)
+                     (sym (run-rename u (innerʳ fs (joinʳ vs (RootSc.ρ σ))) _ _ (reads j) x body))
 
               objects
-                : ∀ l
-                → adds s needed u (laneOf w ln l) c (run u (ρ′ l) (numAt w x l) (forObjects r es body))
-                  ≡ Sum.reduce (emits l) (objectsOf env coll (eventAt w i l))
-              objects l =
-                trans (Sum.reduce-concatMap (contrib s needed u (laneOf w ln l) c) perItem
-                         (lookupRow (ρ′ l) r))
+                : adds s needed u c (run u ρ′ x (forObjects r es body))
+                  ≡ Sum.reduce emits (objectsOf env coll i)
+              objects =
+                trans (Sum.reduce-concatMap (contrib s needed u c) perItem (lookupRow ρ′ r))
                   (trans (cong (Sum.reduce per-object) collection)
-                    (trans (Sum.reduce-map per-object objectOf (objectsOf env coll k))
-                           (Sum.reduce-cong same (objectsOf env coll k))))
-                where
-                  k = eventAt w i l
+                    (trans (Sum.reduce-map per-object objectOf (objectsOf env coll i))
+                           (Sum.reduce-cong same (objectsOf env coll i))))
 
-                  collection : lookupRow (ρ′ l) r ≡ map objectOf (objectsOf env coll k)
-                  collection =
-                    trans (sym (h l r))
-                          (coll-lookup st (ws σ) (ren (RootSc.ρ σ) r)
-                             (tupVal (ws σ) (extractTup w (ws σ) (sem (bndᵣ σ) a) l)) k)
-
-                  inside : Row (vars vs ++ Δ)
-                  inside = bindRow (evalExprs u (ρ′ l) es) (ρ′ l)
-
-                  perItem : ORow fs → List Emission
-                  perItem ob = run u (innerRow ob inside) (numAt w x l) body
-
-                  per-object : ORow fs → ℚ
-                  per-object ob = adds s needed u (laneOf w ln l) c (perItem ob)
-
-                  columns : Agrees (λ y → Env.numCol env y k) (λ y → Env.boolCol env y k)
-                                   (row (event k))
-                  columns = record
-                    { agreeNum  = λ y → storesNum st y k
-                    ; agreeBool = λ y → storesBool st y k
-                    }
-
-                  bound-reads : Reads (joinʳ vs (RootSc.ρ σ)) (bindRow (vals′ l) (row (event k)))
-                                      inside
-                  bound-reads z =
-                    trans (join-reads vs (RootSc.ρ σ) (lowerAll (lowerIn-root w σ) u es)
-                             (bndᵣ σ) a l (row (event k)) (ρ′ l) (h l) z)
-                          (cong (λ v → lookupRow (bindRow v (ρ′ l)) z)
-                                (lowerAll-ok (lowerIn-root w σ) a ρ′
-                                   (λ u′ e l′ → lower-ok {σ = σ} {a} {ρ′} h u′ e l′) u es l))
-
-                  reads : ∀ j → Reads (innerʳ fs (joinʳ vs (RootSc.ρ σ)))
-                                      (eachRow env coll fs Γ (vals′ l) k j)
-                                      (innerRow (objectOf j) inside)
-                  reads j z =
-                    trans (cong (λ ρ″ → lookupRow ρ″ (ren (innerʳ fs (joinʳ vs (RootSc.ρ σ))) z))
-                                (sym (innerRow-bound fs (objectOf j) (vals′ l) (row (event k))
-                                                     columns)))
-                          (inner-reads fs (joinʳ vs (RootSc.ρ σ)) _ inside bound-reads
-                                       (objectOf j) z)
-
-                  same : ∀ j → per-object (objectOf j) ≡ emits l j
-                  same j =
-                    cong (adds s needed u (laneOf w ln l) c)
-                         (sym (run-rename u (innerʳ fs (joinʳ vs (RootSc.ρ σ))) _ _ (reads j)
-                                          (numAt w x l) body))
-
-              per-lane
-                : ∀ l
-                → (if maskAt w m l
-                   then Sum.reduce (emits l) (objectsOf env coll (eventAt w i l))
-                   else 0ℚ)
-                  ≡ addedAt w p n s needed a ln ρ′ (forObjects r es body) ctx c l
-              per-lane l = cong (λ z → if maskAt w m l then z else 0ℚ) (sym (objects l))
-
-      rootHolds : ∀ i (l : Fin (lanes w))
-                → Reads (RootSc.ρ (rootSc {w = w} {Γ})) (rowAt′ i l) (rowAt′ i l)
-      rootHolds i l z = cong (lookupRow (rowAt′ i l)) (ren-id z)
+      rootHolds : ∀ i → Reads (RootSc.ρ (rootSc {Γ})) (row (event i)) (row (event i))
+      rootHolds i z = cong (lookupRow (row (event i))) (ren-id z)
 
     lower-correct
-      : ∀ (prog : Program Γ) ctx i t ln (o : ⟦ StateObj p n s ⟧ₒ) c
-      → readAt s t (sem (lowerProgram w p n s needed prog ctx) ((i , (t , ln)) , o)) c
-        ≡ readAt s t o c + Sum.reduce (added prog ctx i ln c) (allFin (lanes w))
-    lower-correct prog ctx i t ln o c =
-      lowerIn-correct (rootSound t ln) rootSc {i} {rowAt′ i} (rootHolds i) prog ctx o c
+      : ∀ (prog : Program Γ) ctx i t (o : ⟦ StateObj p n s ⟧ₒ) c
+      → readAt s t (sem (lowerProgram p n s needed prog ctx) ((i , t) , o)) c
+        ≡ readAt s t o c + added prog ctx i c
+    lower-correct prog ctx i t o c =
+      lowerIn-correct (rootSound t) rootSc {i} {row (event i)} (rootHolds i) prog ctx o c
 
     lower-past
-      : ∀ (prog : Program Γ) ctx i t ln (o : ⟦ StateObj p n s ⟧ₒ)
+      : ∀ (prog : Program Γ) ctx i t (o : ⟦ StateObj p n s ⟧ₒ)
       → Past {p} {n} s t o
-      → Past {p} {n} s t (sem (lowerProgram w p n s needed prog ctx) ((i , (t , ln)) , o))
-    lower-past prog ctx i t ln o =
-      lowerIn-past (rootSound t ln) rootSc i prog ctx o
+      → Past {p} {n} s t (sem (lowerProgram p n s needed prog ctx) ((i , t) , o))
+    lower-past prog ctx i t o =
+      lowerIn-past (rootSound t) rootSc i prog ctx o

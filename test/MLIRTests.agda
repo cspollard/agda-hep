@@ -15,7 +15,7 @@ open import HEP.Examples.Toy
 open import HEP.DSL.Point using (Point; nominal; up; _at_)
 open import HEP.Backend.Eval using (mkFill; evalStream)
 open import HEP.MLIR.LowerAnalysis
-  using (emitExprMLIR; emitAnalysisKernelMLIR; emitBatchKernelMLIR)
+  using (emitExprMLIR; emitKernel)
 open import HEP.MLIR.LowerStats using (exampleProfileNLL-MLIR)
 
 -- All lower through `agda-mlir`'s `Codegen.Functor.emit` / `Codegen.Prog`
@@ -25,12 +25,7 @@ sampleExprMLIR = emitExprMLIR {Toy} "hep_obs" (add (# "pt") (mul (litN 2) (# "nj
 
 sampleKernelMLIR : String
 sampleKernelMLIR =
-  emitAnalysisKernelMLIR "hep_scalar"
-    (channelsWithLabels (("SR" , trigAndPt 25) ∷ ("CR" , # "pass_trig") ∷ []) basicKinH)
-
-sampleBatchKernelMLIR : String
-sampleBatchKernelMLIR =
-  emitBatchKernelMLIR 8 "hep_batch"
+  emitKernel "hep_kernel"
     (channelsWithLabels (("SR" , trigAndPt 25) ∷ ("CR" , # "pass_trig") ∷ []) basicKinH)
 
 sampleStatsMLIR : String

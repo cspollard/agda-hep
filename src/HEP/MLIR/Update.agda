@@ -24,12 +24,12 @@ open import HEP.Core.Program
 open import HEP.MLIR.Sig
 open import Syntax.Free ΣHEP using (_⇒_; _∘_; gen; !; π₁; π₂; ⟨_,_⟩)
 
-record KernelCtx (w : Width) (I : Obj) : Set where
+record KernelCtx (I : Obj) : Set where
   constructor mkKCtx
   field
     kUniverse : Point
-    kMask     : I ⇒ MaskObj w
-    kWeight   : I ⇒ NumObj w
+    kMask     : I ⇒ I1
+    kWeight   : I ⇒ F64
 
 open KernelCtx
 
@@ -45,123 +45,105 @@ private
   idxC : ∀ {A} → ℕ → A ⇒ IDX
   idxC n = gen (constIdx n) ∘ !
 
--- Accumulate one fill (or one batch of fills) into slot `(v, h)`.
--- An axis with no bins has no cells.
-accum : ∀ {I} (w : Width) (p : Plan) (v h : ℕ) → Axis
-      → I ⇒ MaskObj w → I ⇒ NumObj w → I ⇒ NumObj w → HistFn p I
-accum w p v h (mkAxis zero    _  _)  _    _   _   = π₂
-accum {I} w p v h x@(mkAxis (suc _) _ _) mask wgt obs = go w mask wgt obs
-  where
-    go : (w : Width)
-       → I ⇒ MaskObj w → I ⇒ NumObj w → I ⇒ NumObj w → HistFn p I
-    go one mask wgt obs =
-      gen (histAccum (nVarSlots p) (nHistSlots p) (nBinSlots p))
-        ∘ ⟨ π₂ , ⟨ idxC v , ⟨ idxC h , ⟨ gen (binIndex x) ∘ (obs ∘ π₁)
-            , ⟨ mask ∘ π₁ , ⟨ wgt ∘ π₁ , obs ∘ π₁ ⟩ ⟩ ⟩ ⟩ ⟩ ⟩
-    go (batch B) mask wgt obs =
-      gen (histAccumBatch B (nVarSlots p) (nHistSlots p) (nBinSlots p) x)
-        ∘ ⟨ π₂ , ⟨ idxC v , ⟨ idxC h , ⟨ mask ∘ π₁ , ⟨ wgt ∘ π₁ , obs ∘ π₁ ⟩ ⟩ ⟩ ⟩ ⟩
+-- Accumulate one fill into slot `(v, h)`. An axis with no bins has no cells.
+accum : ∀ {I} (p : Plan) (v h : ℕ) → Axis → I ⇒ I1 → I ⇒ F64 → I ⇒ F64 → HistFn p I
+accum p v h (mkAxis zero    _  _)  _    _   _   = π₂
+accum p v h x@(mkAxis (suc _) _ _) mask wgt obs =
+  gen (histAccum (nVarSlots p) (nHistSlots p) (nBinSlots p))
+    ∘ ⟨ π₂ , ⟨ idxC v , ⟨ idxC h , ⟨ gen (binIndex x) ∘ (obs ∘ π₁)
+        , ⟨ mask ∘ π₁ , ⟨ wgt ∘ π₁ , obs ∘ π₁ ⟩ ⟩ ⟩ ⟩ ⟩ ⟩
 
 -- The histogram tensor and the scratch.
-EventObj : Plan → ℕ → Obj
-EventObj p L = HistObj p ×ₒ (TotalTensor L (nVarSlots p) (nHistSlots p) (nBinSlots p)
-                             ×ₒ StampTensor L (nVarSlots p) (nHistSlots p) (nBinSlots p))
+EventObj : Plan → Obj
+EventObj p = HistObj p ×ₒ (TotalTensor (nVarSlots p) (nHistSlots p) (nBinSlots p)
+                           ×ₒ StampTensor (nVarSlots p) (nHistSlots p) (nBinSlots p))
 
 -- The same through the scratch, for a histogram summed per event.
-accumEvent : ∀ {I} (w : Width) (p : Plan) (L v h : ℕ) → Axis
-           → I ⇒ MaskObj w → I ⇒ NumObj w → I ⇒ NumObj w
-           → ((I ×ₒ Here) ×ₒ EventObj p L) ⇒ EventObj p L
-accumEvent w p L v h (mkAxis zero    _  _)  _    _   _   = π₂
-accumEvent {I} w p L v h x@(mkAxis (suc _) _ _) mask wgt obs = go w mask wgt obs
-  where
-    go : (w : Width) → I ⇒ MaskObj w → I ⇒ NumObj w → I ⇒ NumObj w
-       → ((I ×ₒ Here) ×ₒ EventObj p L) ⇒ EventObj p L
-    go one mask wgt obs =
-      gen (eventAccum L (nVarSlots p) (nHistSlots p) (nBinSlots p))
-        ∘ ⟨ π₂ , ⟨ π₂ ∘ π₁ , ⟨ idxC v , ⟨ idxC h , ⟨ gen (binIndex x) ∘ (obs ∘ π₁ ∘ π₁)
-            , ⟨ mask ∘ π₁ ∘ π₁ , ⟨ wgt ∘ π₁ ∘ π₁ , obs ∘ π₁ ∘ π₁ ⟩ ⟩ ⟩ ⟩ ⟩ ⟩ ⟩
-    go (batch B) mask wgt obs =
-      gen (eventAccumBatch B L (nVarSlots p) (nHistSlots p) (nBinSlots p) x)
-        ∘ ⟨ π₂ , ⟨ π₂ ∘ π₁ , ⟨ idxC v , ⟨ idxC h
-            , ⟨ mask ∘ π₁ ∘ π₁ , ⟨ wgt ∘ π₁ ∘ π₁ , obs ∘ π₁ ∘ π₁ ⟩ ⟩ ⟩ ⟩ ⟩ ⟩
+accumEvent : ∀ {I} (p : Plan) (v h : ℕ) → Axis → I ⇒ I1 → I ⇒ F64 → I ⇒ F64
+           → ((I ×ₒ Here) ×ₒ EventObj p) ⇒ EventObj p
+accumEvent p v h (mkAxis zero    _  _)  _    _   _   = π₂
+accumEvent p v h x@(mkAxis (suc _) _ _) mask wgt obs =
+  gen (eventAccum (nVarSlots p) (nHistSlots p) (nBinSlots p))
+    ∘ ⟨ π₂ , ⟨ π₂ ∘ π₁ , ⟨ idxC v , ⟨ idxC h , ⟨ gen (binIndex x) ∘ (obs ∘ π₁ ∘ π₁)
+        , ⟨ mask ∘ π₁ ∘ π₁ , ⟨ wgt ∘ π₁ ∘ π₁ , obs ∘ π₁ ∘ π₁ ⟩ ⟩ ⟩ ⟩ ⟩ ⟩ ⟩
 
 -- Accumulate into one of the two outputs, leaving the other alone.
 putFills putEvents putHist
-  : ∀ {I} (w : Width) (p : Plan) (n : ℕ) (s : Scratch) → String → Axis → I ⇒ NumObj w
-  → KernelCtx w I → KernelFn p n s I
+  : ∀ {I} (p : Plan) (n : ℕ) (s : Scratch) → String → Axis → I ⇒ F64
+  → KernelCtx I → KernelFn p n s I
 
 -- Squares each fill.
-putFills w p n s path x obs ctx =
-  ⟨ ⟨ accum w p (findVarIdx (kUniverse ctx) (planVars p)) (findHistIdx path (planHists p))
+putFills p n s path x obs ctx =
+  ⟨ ⟨ accum p (findVarIdx (kUniverse ctx) (planVars p)) (findHistIdx path (planHists p))
             x (kMask ctx) (kWeight ctx) obs
         ∘ ⟨ π₁ ∘ π₁ , π₁ ∘ π₁ ∘ π₂ ⟩
     , π₂ ∘ π₁ ∘ π₂ ⟩
   , π₂ ∘ π₂ ⟩
 
 -- Squares the event's total.
-putEvents w p n none           path x obs ctx = π₂
-putEvents w p n (perEvent L f) path x obs ctx =
+putEvents p n none         path x obs ctx = π₂
+putEvents p n (perEvent f) path x obs ctx =
   ⟨ ⟨ π₁ ∘ π₁ , π₂ ⟩ , π₂ ∘ π₁ ⟩
-    ∘ ⟨ accumEvent w p L (findVarIdx (kUniverse ctx) (planVars p))
+    ∘ ⟨ accumEvent p (findVarIdx (kUniverse ctx) (planVars p))
                    (findHistIdx path (planHists p)) x (kMask ctx) (kWeight ctx) obs
           ∘ ⟨ π₁ , ⟨ π₁ ∘ π₁ ∘ π₂ , π₂ ∘ π₂ ⟩ ⟩
       , π₂ ∘ π₁ ∘ π₂ ⟩
 
-putHist w p n s path x obs ctx =
-  if marks s path then putEvents w p n s path x obs ctx else putFills w p n s path x obs ctx
+putHist p n s path x obs ctx =
+  if marks s path then putEvents p n s path x obs ctx else putFills p n s path x obs ctx
 
-putCut : ∀ {I} (w : Width) (p : Plan) (n : ℕ) (s : Scratch) (row : ℕ) → I ⇒ MaskObj w
-       → KernelCtx w I → KernelFn p n s I
-putCut w p n s k passes ctx =
+putCut : ∀ {I} (p : Plan) (n : ℕ) (s : Scratch) (row : ℕ) → I ⇒ I1
+       → KernelCtx I → KernelFn p n s I
+putCut p n s k passes ctx =
   ⟨ ⟨ π₁ ∘ π₁ ∘ π₂
-    , gen (cutAccum w (nVarSlots p) n)
+    , gen (cutAccum (nVarSlots p) n)
         ∘ ⟨ π₂ ∘ π₁ ∘ π₂ , ⟨ idxC (findVarIdx (kUniverse ctx) (planVars p)) , ⟨ idxC k
             , ⟨ kMask ctx ∘ π₁ ∘ π₁ , ⟨ passes ∘ π₁ ∘ π₁ , kWeight ctx ∘ π₁ ∘ π₁ ⟩ ⟩ ⟩ ⟩ ⟩ ⟩
   , π₂ ∘ π₂ ⟩
 
 -- A tuple of values, computed where the program is bound.
-lowerAll : ∀ {w Γ I vs} → (Point → ∀ {τ} → Expr Γ τ → I ⇒ ValObj w τ)
-         → Point → Exprs Γ vs → I ⇒ TupObjAt w vs
+lowerAll : ∀ {Γ I vs} → (Point → ∀ {τ} → Expr Γ τ → I ⇒ ValObj τ)
+         → Point → Exprs Γ vs → I ⇒ TupObj vs
 lowerAll lower u done         = !
 lowerAll lower u (_ ≔ e ⨾ es) = ⟨ lower u e , lowerAll lower u es ⟩
 
 -- The same mask and weight, read from a domain with more in it.
-weaken : ∀ {w I X} → KernelCtx w I → KernelCtx w (I ×ₒ X)
+weaken : ∀ {I X} → KernelCtx I → KernelCtx (I ×ₒ X)
 weaken ctx = mkKCtx (kUniverse ctx) (kMask ctx ∘ π₁) (kWeight ctx ∘ π₁)
 
 -- How programs on each schema are lowered: `Cols Γ I` says how the columns of
 -- `Γ` are read from `I`.
-record Scope (w : Width) (p : Plan) (n : ℕ) (s : Scratch) : Set₁ where
+record Scope (p : Plan) (n : ℕ) (s : Scratch) : Set₁ where
   field
     Cols   : Schema → Obj → Set
-    lower  : ∀ {Γ I} → Cols Γ I → Point → ∀ {τ} → Expr Γ τ → I ⇒ ValObj w τ
+    lower  : ∀ {Γ I} → Cols Γ I → Point → ∀ {τ} → Expr Γ τ → I ⇒ ValObj τ
     loop   : ∀ {Γ I fs vs} → Cols Γ I → Ref Γ (objs fs) → Exprs Γ vs
            → Program (inner fs (vars vs ++ˡ Γ))
-           → KernelCtx w I → KernelFn p n s I
-    extend : ∀ {Γ I} vs → Cols Γ I → Cols (vars vs ++ˡ Γ) (I ×ₒ TupObjAt w vs)
+           → KernelCtx I → KernelFn p n s I
+    extend : ∀ {Γ I} vs → Cols Γ I → Cols (vars vs ++ˡ Γ) (I ×ₒ TupObj vs)
 
 -- `needed s site`: must this output be filled at the current point?
 -- Each summary has its own accumulation primitive; everything else about a
 -- program is masks, weights, bindings and loops.
-module _ {w : Width} {p : Plan} {n : ℕ} {s : Scratch}
-         (needed : (s : Summary) → Site s → Point → Bool) (S : Scope w p n s) where
+module _ {p : Plan} {n : ℕ} {s : Scratch}
+         (needed : (s : Summary) → Site s → Point → Bool) (S : Scope p n s) where
   open Scope S
 
-  lowerIn : ∀ {Γ I} → Cols Γ I → Program Γ → KernelCtx w I → KernelFn p n s I
+  lowerIn : ∀ {Γ I} → Cols Γ I → Program Γ → KernelCtx I → KernelFn p n s I
   lowerIn σ skip        ctx = π₂
   lowerIn σ (a & b)     ctx = lowerIn σ b ctx ∘ ⟨ π₁ , lowerIn σ a ctx ⟩
   lowerIn σ (onlyIf c a) ctx =
     lowerIn σ a
-      (record ctx { kMask = gen (andI w) ∘ ⟨ kMask ctx , lower σ (kUniverse ctx) c ⟩ })
+      (record ctx { kMask = gen andI ∘ ⟨ kMask ctx , lower σ (kUniverse ctx) c ⟩ })
   lowerIn σ (scale v a) ctx =
     lowerIn σ a
-      (record ctx { kWeight = gen (mulF w) ∘ ⟨ kWeight ctx , lower σ (kUniverse ctx) v ⟩ })
+      (record ctx { kWeight = gen mulF ∘ ⟨ kWeight ctx , lower σ (kUniverse ctx) v ⟩ })
   lowerIn σ (put moments (path , x) e) ctx =
     if needed moments (path , x) (kUniverse ctx)
-    then putHist w p n s path x (lower σ (kUniverse ctx) e) ctx else π₂
+    then putHist p n s path x (lower σ (kUniverse ctx) e) ctx else π₂
   lowerIn σ (put counts k c) ctx =
     if needed counts k (kUniverse ctx)
-    then putCut w p n s k (lower σ (kUniverse ctx) c) ctx else π₂
+    then putCut p n s k (lower σ (kUniverse ctx) c) ctx else π₂
   lowerIn σ (forObjects c es a) ctx = loop σ c es a ctx
   lowerIn σ (define {vs = vs} es a) ctx =
     lowerIn (extend vs σ) a (weaken ctx)

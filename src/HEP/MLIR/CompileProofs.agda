@@ -14,8 +14,7 @@ open import Data.List.Relation.Unary.All.Properties using (++⁺; concat⁺; map
 open import Data.Empty using (⊥)
 open import Data.Unit.Base using (⊤; tt)
 open import Data.List.Relation.Unary.Unique.Propositional using (Unique)
-open import Data.Maybe.Base using (Maybe)
-open import Data.Nat.Base using (ℕ; zero; suc)
+open import Data.Nat.Base using (zero; suc)
 open import Data.Product.Base using (_×_; _,_; proj₂; uncurry)
 open import Data.String.Base using (String)
 open import Data.Sum.Base using (inj₁; inj₂)
@@ -58,10 +57,10 @@ private
   binned [] _ = []
   binned ((_ , mkAxis (suc _) _ _) ∷ sites) q = refl ∷ binned sites q
 
-compiled-check : ∀ {Γ} b name (a : Analysis Γ) {mlir}
-               → compile b name a ≡ inj₂ mlir → check a ≡ []
-compiled-check b name a q with problems b name a in eq
-... | [] = ++-conicalʳ (batchProblems b) _ (++-conicalʳ (kernelNameProblems name) _ eq)
+compiled-check : ∀ {Γ} name (a : Analysis Γ) {mlir}
+               → compile name a ≡ inj₂ mlir → check a ≡ []
+compiled-check name a q with problems name a in eq
+... | [] = ++-conicalʳ (kernelNameProblems name) _ eq
 
 module _ {Γ} (a : Analysis Γ) (ok : check a ≡ []) where
   private

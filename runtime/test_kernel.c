@@ -44,8 +44,7 @@
   }
 
 #define ANALYSIS(name, KERNEL)                                              \
-  KERNEL(name##_scalar)                                                     \
-  KERNEL(name##_batch)                                                      \
+  KERNEL(name)                                                              \
   void _mlir_ciface_##name##_finalize(hep_hist *hist, hep_cutflow *cutflow)
 ANALYSIS(demo, TOY_KERNEL);
 ANALYSIS(edge, TOY_KERNEL);
@@ -63,10 +62,10 @@ typedef void finalizer(hep_hist *, hep_cutflow *);
 
 typedef void kernel(int64_t, int64_t, hep_hist *, hep_cutflow *);
 
-/* One analysis: its kernels, the reference results and their shapes. */
+/* One analysis: its kernel, the reference results and their shapes. */
 typedef struct {
   const char *name;
-  kernel *scalar, *batch;
+  kernel *run;
   finalizer *finalize;
   const double *hist, *cutflow; /* `cutflow` is NULL if there are no cuts */
   const char *const *cut_paths, *const *cut_conds; /* names of the rows */
@@ -141,27 +140,17 @@ static int check(const analysis *a) {
   hep_cutflow c = hep_cutflow_of(got_cuts, a->vars, a->cuts);
   int fails = 0;
 
-  a->scalar(0, N_EVENTS, &h, &c);
-  fails += finish(a, "scalar", got, got_cuts, cells, cut_cells);
+  a->run(0, N_EVENTS, &h, &c);
+  fails += finish(a, "in one call", got, got_cuts, cells, cut_cells);
 
-  /* Whole chunks with the batched kernel, the remainder with the scalar one,
-   * accumulating into the same buffers. */
+  /* Several calls over parts of the events, also of none and of one event.
+   * Each call must keep its events apart from the others'. */
   for (size_t k = 0; k < cells; ++k) got[k] = 0.0;
   for (size_t k = 0; k < cut_cells; ++k) got_cuts[k] = 0.0;
-  a->batch(0, N_EVENTS / 8, &h, &c);
-  a->scalar(N_EVENTS / 8 * 8, N_EVENTS, &h, &c);
-  fails += finish(a, "batch8+tail", got, got_cuts, cells, cut_cells);
-
-  /* Several calls over parts of the events, of both widths, also empty and of
-   * one event. Each call must keep its events apart from the others'. */
-  for (size_t k = 0; k < cells; ++k) got[k] = 0.0;
-  for (size_t k = 0; k < cut_cells; ++k) got_cuts[k] = 0.0;
-  a->scalar(0, 1, &h, &c);
-  a->scalar(1, 1, &h, &c);
-  a->scalar(1, 400, &h, &c);
-  a->batch(50, 51, &h, &c);
-  a->batch(51, N_EVENTS / 8, &h, &c);
-  a->scalar(N_EVENTS / 8 * 8, N_EVENTS, &h, &c);
+  a->run(0, 1, &h, &c);
+  a->run(1, 1, &h, &c);
+  a->run(1, 400, &h, &c);
+  a->run(400, N_EVENTS, &h, &c);
   fails += finish(a, "in parts", got, got_cuts, cells, cut_cells);
 
   free(got);
@@ -171,7 +160,7 @@ static int check(const analysis *a) {
 
 int main(void) {
 #define ENTRY(name, NAME, CUTFLOW, PATHS, CONDS)                           \
-  {#name, run_##name##_scalar, run_##name##_batch,                         \
+  {#name, run_##name,                                                      \
    _mlir_ciface_##name##_finalize, name##_expected, CUTFLOW, PATHS, CONDS, \
    NAME##_VARS, NAME##_HISTS, NAME##_BINS, NAME##_CUTS, NAME##_COPIES,     \
    NAME##_CUT_COPIES}

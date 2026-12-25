@@ -14,8 +14,7 @@
  * axis (sumw, sumw2, sumwx), and into `cutflow`, laid out [vars][cuts][4] with
  * the last axis (passN, failN, passW, failW). Cut rows are in the order of
  * `HEP.Backend.Cutflow.cutSites`. The two buffers must not overlap.
- * `begin`/`end` count events for a scalar kernel and chunks of B events for a
- * batched one.
+ * It runs over the events `begin` to `end`, without the last.
  *
  * After filling and merging, call the analysis's finalize function
  *   void _mlir_ciface_<finalize>(hep_hist *hist, hep_cutflow *cutflow);

@@ -18,7 +18,6 @@ module HEP.MLIR.KernelSpec where
 open import Data.Fin.Base using (Fin; toℕ)
 open import Data.List.Base using (List; lookup)
 open import Data.List.Membership.Propositional using (_∈_)
-open import Data.Maybe.Base using (Maybe)
 open import Data.Nat.Base using (ℕ)
 open import Data.Product.Base using (_,_)
 open import Data.Rational.Base using (ℚ; 0ℚ)
@@ -46,9 +45,8 @@ open import Codegen.Correct ΣHEP V using (SetsCC)
 open import Syntax.Free.Universal ΣHEP SetsCC V using (⟦_⟧ₒ)
 
 module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env event)
-         (w : Width) (a : Analysis Γ)
-         {batch : Maybe ℕ} {name mlir : String}
-         (compiled : compile batch name a ≡ inj₂ mlir) where
+         (a : Analysis Γ) {name mlir : String}
+         (compiled : compile name a ≡ inj₂ mlir) where
 
   private
     p : Plan
@@ -57,13 +55,13 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
     vs : List Point
     vs = planVars p
 
-    ok = compiled-check batch name a compiled
+    ok = compiled-check name a compiled
 
   module _ (o₀ : ⟦ OutObj p (nCuts a) ⟧ₒ) (zeroed : ∀ c → read o₀ c ≡ 0ℚ) (is : List ℕ) where
 
     private
-      o = Kernel.loop env st w a o₀ is
-      es = Kernel.events env st w a is
+      o = Kernel.loop env st a o₀ is
+      es = Kernel.events env st a is
 
     module _ {path : String} {ax : Axis} (h∈ : (path , ax) ∈ planHists p)
              (j : Fin (nHistSlots p)) (at-j : toℕ j ≡ findHistIdx path (planHists p))
@@ -71,10 +69,10 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
 
       kernel-bin-spec
         : ∀ u → u ∈ universes vs → ∀ v → toℕ v ≡ findVarIdx u vs
-        → Kernel.finalize env st w a o (histCell ((v , j) , (b , k)))
+        → Kernel.finalize env st a o (histCell ((v , j) , (b , k)))
           ≡ momentAt k (binContent u a path (toℕ b) es)
       kernel-bin-spec u u∈ v at-v =
-        trans (Kernel.kernel-bin env st w a (checked-axes a ok) o₀ zeroed is
+        trans (Kernel.kernel-bin env st a (checked-axes a ok) o₀ zeroed is
                  h∈ j at-j b k u u∈ v at-v)
               (cong (momentAt k) (binState-content a u path (toℕ b) es))
 
@@ -82,9 +80,9 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
 
       kernel-cut-spec
         : ∀ u → u ∈ universes vs → ∀ v → toℕ v ≡ findVarIdx u vs
-        → Kernel.finalize env st w a o (cutCell ((v , j) , f))
+        → Kernel.finalize env st a o (cutCell ((v , j) , f))
           ≡ fieldAt f (rowContent u a (lookup (cutSites "" a) j) es)
       kernel-cut-spec u u∈ v at-v =
-        trans (Kernel.kernel-cut env st w a (checked-axes a ok) o₀ zeroed is
+        trans (Kernel.kernel-cut env st a (checked-axes a ok) o₀ zeroed is
                  j f u u∈ v at-v)
               (cong (fieldAt f) (cutState-content a (checked-rows a ok) u es j))
