@@ -18,9 +18,9 @@ open import HEP.Transform.Rewrite
 -- copy-paste tend to produce, with the same selection and scale factor.
 verbose : Analysis Toy
 verbose =
-    channel "sr" (when (# "pass_trig") (withSF 0 (litN 2) ptH))
+    channel "sr" (when (# "pass_trig") (withSF "id" (litN 2) ptH))
   ∥ channel "cr" ptH
-  ∥ channel "sr" (when (# "pass_trig") (withSF 0 (litN 2) nJetsH))
+  ∥ channel "sr" (when (# "pass_trig") (withSF "id" (litN 2) nJetsH))
 
 -- The selection is applied once; both counts stay, one cutflow row for each
 -- declaration.
@@ -28,7 +28,7 @@ _ : result (share verbose)
   ≡ ( channel "cr" ptH
     ∥ channel "sr"
         ( tally "pass_trig" (# "pass_trig")
-        ∥ when (# "pass_trig") (withSF 0 (litN 2) (ptH ∥ nJetsH))) )
+        ∥ when (# "pass_trig") (withSF "id" (litN 2) (ptH ∥ nJetsH))) )
 _ = refl
 
 _ : cutSites "" (result (share verbose)) ≡ cutSites "" verbose
@@ -39,12 +39,12 @@ _ : cutflowStream (result (share verbose)) demoEvents
 _ = refl
 
 _ : trace (share verbose)
-  ≡ "share channel sr" ∷ "share cut pass_trig" ∷ "share sf 0 2.0" ∷ []
+  ≡ "share channel sr" ∷ "share cut pass_trig" ∷ "share sf id 2.0" ∷ []
 _ = refl
 
 -- Different weights must NOT be shared.
 distinct : Analysis Toy
-distinct = withSF 0 (litN 2) ptH ∥ withSF 0 (litN 3) nJetsH
+distinct = withSF "id" (litN 2) ptH ∥ withSF "id" (litN 3) nJetsH
 
 _ : result (share distinct) ≡ distinct
 _ = refl
@@ -73,11 +73,11 @@ _ = ≋-observe (proof (share verbose))
 
 -- A shared varied weight is merged like any other; a different shift is not.
 sys : Analysis Toy
-sys = withSF 0 (varied 1 (litN 2) (litN 3)) ptH
-    ∥ withSF 0 (varied 1 (litN 2) (litN 3)) nJetsH
-    ∥ withSF 0 (varied 1 (litN 2) (litN 4)) ptH
+sys = withSF "id" (varied jes (litN 2) (litN 3)) ptH
+    ∥ withSF "id" (varied jes (litN 2) (litN 3)) nJetsH
+    ∥ withSF "id" (varied jes (litN 2) (litN 4)) ptH
 
 _ : result (share sys)
-  ≡ ( withSF 0 (varied 1 (litN 2) (litN 3)) (ptH ∥ nJetsH)
-    ∥ withSF 0 (varied 1 (litN 2) (litN 4)) ptH )
+  ≡ ( withSF "id" (varied jes (litN 2) (litN 3)) (ptH ∥ nJetsH)
+    ∥ withSF "id" (varied jes (litN 2) (litN 4)) ptH )
 _ = refl

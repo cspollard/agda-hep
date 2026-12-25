@@ -62,7 +62,7 @@ open import HEP.DSL.Notation using (_∧_; _≥_)
 open import HEP.DSL.Types
 open import HEP.DSL.Variations using (Universe)
 open import HEP.Backend.FillsOnce using (fillsOnceAt)
-open import HEP.Examples.Toy using (Toy; ptScaled)
+open import HEP.Examples.Toy using (Toy; jes; ptScaled)
 open import HEP.Semantics.Dependence using (fillsAt)
 open import HEP.Semantics.Expr using (evalExpr)
 open import HEP.Semantics.Meaning using (meaning; meaning-keep; meaning-leaf)
@@ -101,7 +101,7 @@ pattern up      = suc zero
 
 universe : Fin 2 → Universe
 universe nominal = nothing
-universe up      = just 1
+universe up      = just jes
 
 shiftAt : Fin 2 → ℚ
 shiftAt nominal = 0ℚ
@@ -111,7 +111,7 @@ shiftAt up      = 1ℚ
 -- 2. The analysis, for data and simulation alike
 ------------------------------------------------------------------------
 
--- `ptScaled` is `pt`, and `1.25 · pt` in variation 1.
+-- `ptScaled` is `pt`, and `1.25 · pt` when `jes` is shifted.
 passes : Expr Toy bool
 passes = # "pass_trig" ∧ ptScaled ≥ litN 25
 

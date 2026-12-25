@@ -18,7 +18,7 @@ open import Data.Sum.Base using (_⊎_)
 open import Relation.Binary.PropositionalEquality using (_≡_; refl)
 
 open import HEP.DSL.Types
-open import HEP.DSL.Analysis using (Expr; Analysis; #_; lit; litN; varied)
+open import HEP.DSL.Analysis using (Expr; Analysis; #_; lit; litN; varied; Param; param)
 open import HEP.DSL.Notation using (_∧_; _≥_; _*_)
 open import HEP.DSL.Surface
   using (buildAnalysis; inChannel; require; applyCondSF; fillHist; _>>_)
@@ -52,21 +52,24 @@ nJetsAxis = axis 10 0 10
 The selection is that of `demoAnalysis` in [`HEP.Examples.Toy`](../src/HEP/Examples/Toy.agda), written as a pipeline:
 
 - in the channel `"signal"`, keep events that pass the trigger and have $p_T \ge 25$;
-- apply a scale factor in slot `0`: `2` in the barrel, `3` in the endcap;
+- apply a scale factor in the slot `id`: `2` in the barrel, `3` in the endcap;
 - fill `signal/pt` and `signal/njets`;
-- under variation `1`, scale $p_T$ up by 25%.
+- when the parameter `jes` is shifted, scale $p_T$ up by 25%.
 
-`varied v nominal shifted` is an ordinary expression. The analysis runs once nominally and once per variation, with its own copy of every histogram. The shifted `pt` is used in the cut too, so events can move in or out of the selection.
+`varied p nominal shifted` is an ordinary expression. A parameter `p` is a name, and equal names mean the same parameter. The analysis runs once nominally and once with each parameter shifted, with its own copy of every histogram. The shifted `pt` is used in the cut too, so events can move in or out of the selection.
 
 ```agda
+jes : Param
+jes = param "jes"
+
 ptScaled : Expr Cols num
-ptScaled = varied 1 (# "pt") (# "pt" * lit (dec 125 2))
+ptScaled = varied jes (# "pt") (# "pt" * lit (dec 125 2))
 
 demo : Analysis Cols
 demo = buildAnalysis do
   inChannel "signal"
   require (# "pass_trig" ∧ ptScaled ≥ litN 25)
-  applyCondSF (# "is_barrel") 0 (litN 2) (litN 3)
+  applyCondSF (# "is_barrel") "id" (litN 2) (litN 3)
   fillHist "pt" ptAxis ptScaled
   fillHist "njets" nJetsAxis (# "njets")
 ```
@@ -88,10 +91,10 @@ report = analyze demo
 _ : hists report ≡ ("signal/njets" , nJetsAxis) ∷ ("signal/pt" , ptAxis) ∷ []
 _ = refl
 
-_ : sfSlots report ≡ 0 ∷ []
+_ : sfSlots report ≡ "id" ∷ []
 _ = refl
 
-_ : varIds report ≡ 1 ∷ []
+_ : varIds report ≡ jes ∷ []
 _ = refl
 
 _ : hasDuplicateSF report ≡ false
@@ -131,7 +134,7 @@ njets-fill u x w = mkFill "signal/njets" u nJetsAxis (fromℕℚ x) (fromℕℚ 
 
 nom up : Universe
 nom = nothing
-up  = just 1
+up  = just jes
 
 _ : evalStream demo events ≡
       pt-fill nom (fromℕℚ 30) 2 ∷ njets-fill nom 2 2

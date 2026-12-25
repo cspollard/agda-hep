@@ -32,19 +32,20 @@ import Data.List.Relation.Binary.Pointwise as PW
 open import Data.List.Relation.Unary.All as All using (All; []; _∷_)
 import Data.List.Relation.Unary.All.Properties as AllP
 open import Data.Maybe.Base using (just; nothing)
-open import Data.Nat.Base using (ℕ; suc; _≤_; z≤n; s≤s; _≡ᵇ_)
-open import Data.Nat.Properties using (≡ᵇ⇒≡)
+open import Data.Nat.Base using (ℕ; suc; _≤_; z≤n; s≤s)
 import Data.Nat.Properties as ℕP
 open import Data.List.Relation.Unary.Any using (here)
 open import Data.Product.Base using (_×_; _,_; proj₁; proj₂; Σ)
 open import Data.Rational.Base using (ℚ; 0ℚ; 1ℚ; _*_)
 import Data.Rational.Properties as ℚP
 open import Data.String.Base using (String)
+import Data.String.Properties as StrP
 open import Data.Sum.Base using (_⊎_; inj₁; inj₂)
 open import Data.Unit.Base using (⊤; tt)
 open import Relation.Binary.PropositionalEquality
   using (_≡_; refl; sym; trans; cong; cong₂; subst)
-open import Data.Bool.Base using (T)
+open import Relation.Nullary.Decidable.Core using (does; proof)
+open import Relation.Nullary.Reflects using (Reflects; invert)
 
 open import HEP.Core.Reducer
 open import HEP.Core.Program
@@ -170,7 +171,7 @@ gen-rename u ρ r r′ q (bindᵍ {vs} es)
 
 -- The same channel and row, and the same weight or, in a slot of `ks`, `c`
 -- times it.
-Rescales : ℕ → List ℕ → ℚ → W × Row Γ → W × Row Γ → Set
+Rescales : String → List String → ℚ → W × Row Γ → W × Row Γ → Set
 Rescales k ks c ((p , v) , x) ((p′ , v′) , x′) =
   p ≡ p′ × x ≡ x′ × (v ≡ v′ ⊎ (v ≡ v′ * c × k ∈ ks))
 
@@ -183,10 +184,10 @@ gen-rescale : ∀ u k c (g : Gen Γ Δ) r
                         (gen u (rescaleᵍ k c g) r) (gen u g r)
 gen-rescale u k c (withinᵍ s)  r = unscaled _
 gen-rescale u k c (keepᵍ e)    r = unscaled _
-gen-rescale u k c (weighᵍ j w) r with j ≡ᵇ k in eq
+gen-rescale u k c (weighᵍ j w) r with does (j StrP.≟ k) in eq
 ... | false = unscaled _
-... | true  =
-  (refl , refl , inj₂ (refl , here (sym (≡ᵇ⇒≡ j k (subst T (sym eq) tt))))) ∷ []
+... | true  = (refl , refl , inj₂ (refl , here (sym j≡k))) ∷ []
+  where j≡k = invert (subst (Reflects (j ≡ k)) eq (proof (j StrP.≟ k)))
 gen-rescale u k c (arrᵍ f)     r = unscaled _
 gen-rescale u k c (eachᵍ e es) r = unscaled _
 gen-rescale u k c (bindᵍ es)   r = unscaled _

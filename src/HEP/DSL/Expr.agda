@@ -10,10 +10,10 @@ open import Data.Bool.Base using (Bool; true; false; T)
 open import Data.List.Base using ([]; _∷_) renaming (_++_ to _++ˡ_)
 open import Data.Maybe.Base using (is-just)
 open import Data.Nat.Base using (ℕ)
-open import Data.Nat.Show using (show)
 open import Data.Product.Base using (_,_; proj₁; proj₂)
 open import Data.String.Base using (String; _++_)
 
+open import HEP.DSL.Param using (Param; paramName)
 open import HEP.DSL.Types
 
 -- The one expression language: typed, first-order, reading columns of `Γ`.
@@ -33,10 +33,10 @@ data Expr Γ where
   notB  : Expr Γ bool → Expr Γ bool
   -- Branchless conditional (lowers to MLIR `arith.select`).
   ite   : ∀ {τ} → Expr Γ bool → Expr Γ τ → Expr Γ τ → Expr Γ τ
-  -- Systematic variation: `varied v nominal shifted` is `shifted` while the
-  -- analysis is being run under variation `v`, and `nominal` otherwise. It may
+  -- Systematic variation: `varied p nominal shifted` is `shifted` while the
+  -- analysis is run with parameter `p` shifted, and `nominal` otherwise. It may
   -- appear in cuts, weights and observables alike.
-  varied : ∀ {τ} → ℕ → Expr Γ τ → Expr Γ τ → Expr Γ τ
+  varied : ∀ {τ} → Param → Expr Γ τ → Expr Γ τ → Expr Γ τ
   -- The fold over the objects of a collection, in order: an algebra of
   -- `X ↦ 1 + X × item` (`HEP.Core.Algebra`). Each object is mapped to a tuple
   -- of items, which read its fields and the event's scalars, so folds do not
@@ -88,7 +88,7 @@ record ExprAlg (F : Schema → BTy → Set) (G : Schema → Fields → Set) : Se
     onOr     : ∀ {Γ} → F Γ bool → F Γ bool → F Γ bool
     onNot    : ∀ {Γ} → F Γ bool → F Γ bool
     onIte    : ∀ {Γ τ} → F Γ bool → F Γ τ → F Γ τ → F Γ τ
-    onVaried : ∀ {Γ τ} → ℕ → F Γ τ → F Γ τ → F Γ τ
+    onVaried : ∀ {Γ τ} → Param → F Γ τ → F Γ τ → F Γ τ
     onFold   : ∀ {Γ fs it st τ} → Ref Γ (objs fs) → G (inner fs Γ) it → G [] st
              → G (vars (st ++ˡ it)) st → F (vars st) τ → F Γ τ
     onDone   : ∀ {Γ} → G Γ []
@@ -131,7 +131,7 @@ showExprAlg = record
   ; onOr   = λ a b → "(" ++ a ++ " || " ++ b ++ ")"
   ; onNot  = λ a → "!" ++ a
   ; onIte  = λ c t f → "(" ++ c ++ " ? " ++ t ++ " : " ++ f ++ ")"
-  ; onVaried = λ v a b → "vary[" ++ show v ++ "](" ++ a ++ " -> " ++ b ++ ")"
+  ; onVaried = λ v a b → "vary[" ++ paramName v ++ "](" ++ a ++ " -> " ++ b ++ ")"
   ; onFold = λ c items start step result →
                "fold(" ++ refName c ++ "; " ++ items ++ "; " ++ start ++ "; " ++ step
                  ++ "; " ++ result ++ ")"

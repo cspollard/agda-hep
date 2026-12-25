@@ -20,7 +20,7 @@ Done: from a model to a likelihood, on one worked example with several bins, wit
 
 ## After L1
 
-First come named parameters and points of parameter space: HistFactory-like likelihoods and typed results need both. The design is in [`Parameters.md`](Parameters.md), for review before any code.
+First come named parameters and points of parameter space: HistFactory-like likelihoods and typed results need both. The design is in [`Parameters.md`](Parameters.md), in four stages. Stage 1, names, is built; stage 2, points, is next.
 
 **Then, proposed: a first real analysis**, such as the mass peak of `Z → μμ`, from files to a fitted signal strength. In this order:
 
@@ -34,7 +34,7 @@ The order after that is still to be decided. Each new construct is a pure map, a
 
 **Inference**
 
-- **Points of parameter space** ([`Parameters.md`](Parameters.md)). A run takes a finite set of points, each shifting any number of parameters. Today it shifts one at a time. Parameters and scale factors have names; today they are bare numbers, so two that pick the same one are silently one. An up/down pair is two points of one parameter, and the likelihood uses the same names.
+- **Points of parameter space** ([`Parameters.md`](Parameters.md)). A run takes a finite set of points, each shifting any number of parameters. Today it shifts one at a time. Parameters and scale-factor slots have names. An up/down pair is two points of one parameter, and the likelihood uses the same names.
 - **Typed results.** Counts, rates and signed estimates as different types, with typed keys and homomorphisms between them, such as merging bins (variances merge if `fillsOnceAt` passes, and otherwise need covariances). Results at points, with errors that are shared (one sample) or independent (different samples). A likelihood template comes from a run with no hand-written glue.
 - **HistFactory-like likelihoods**, the usual binned model: channels × samples × modifiers, with constraint terms. There already: Poisson bins, sums of samples with strengths, any interpolation, products of independent measurements, a Poisson constraint. Missing:
   - several channels that share parameters, and modifiers as values that combine: free and constrained normalisations, correlated shapes, a free or constrained factor for each bin;

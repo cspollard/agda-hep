@@ -1,8 +1,8 @@
 # Named parameters and points of parameter space
 
-**A proposal, for review. Nothing here is in `src/` yet.** The main definitions, and the claims marked **[checked]**, were tried in Agda on a cut-down expression language.
+**Stage 1 (names) is built** ([`HEP.DSL.Param`](../src/HEP/DSL/Param.agda)); stage 2 is next. The rest is a design: its main definitions, and the claims marked **[checked]**, were tried in Agda on a cut-down expression language.
 
-**The problem.** A systematic is a bare number (`varied 1 …`), so two authors who both pick `1` have made one systematic. A run shifts at most one (`Universe = Maybe ℕ`), although [`Model.md`](Model.md) §5 allows more. And which run stands for which `θ` is written by hand for each analysis.
+**The problem.** A systematic was a bare number (`varied 1 …`), so two authors who both picked `1` had made one systematic. A run still shifts at most one parameter (`Universe = Maybe Param`), although [`Model.md`](Model.md) §5 allows more. And which run stands for which `θ` is written by hand for each analysis.
 
 **The proposal in one paragraph.** A parameter is a name. A point gives settings to finitely many parameters, and nominal is the empty point. `varied` says what a value becomes when a parameter is at a setting. A run takes a list of points, and that one list fixes the rows of the output and the `point : Fin m → Θ` of the likelihood.
 
@@ -105,7 +105,7 @@ lands-shifted : ∀ s r → landing (run s) analysis h 4 r
 
 Each leaves `make check` and `make rt-test` passing.
 
-1. **Names.** `Param` and slot names replace the numbers; still one shift at a time. Touches the syntax, `Uses`, `Generators`, `Static`, `Check` and their proofs.
+1. **Names. Done.** `Param` and slot names replace the numbers; still one shift at a time.
 2. **Points.** `Universe` becomes `Point`, `varied` takes a setting, and `uses`, `selects`, `reaches` take a point. This is the large stage: 49 files name `Universe`. At least 16 of them only pass it on, and many others only fix it to nominal or to one shift. The proofs that change most are where it is taken apart: `active`, `Uses`, `Dependence`, `Constructs`, `Meaning.Nominal`, `Plan` and `PlanProofs`, `Resolve`, `MLIR.Kernel`.
 3. **Points as input** of the evaluators and `compile`, with the three new checks. `rt-test` gains an analysis with two parameters on one `pt`, up and down, run at a combined point.
 4. **The likelihood.** `HEP.Stats.Fit` takes `points`, and `Counting` is rewritten with it.

@@ -48,15 +48,15 @@ An `Analysis` is a term of the free presheaf; the names below are notation for i
 | `channel s a` | `a`, with `s` appended to the channel path |
 | `guard p a` | `a` if `p` holds, otherwise nothing |
 | `when p a`, `branch p a b` | the same with a cutflow row; `branch` runs `b` if `p` fails |
-| `withSF k w a` | `a`, with the weight multiplied by `w`, in slot `k` |
+| `withSF k w a` | `a`, with the weight multiplied by `w`, in the slot named `k` |
 | `hist1D n x e` | one fill of `e` on axis `x` |
 | `tally n c` | one tick of row `n`, passed if `c` holds |
 | `each c es a` | evaluate `es` on the event, then `a` for each object of `c`, reading the object, those values and the event's scalars |
 | `bind es a` | compute `es` once and run `a` with those columns in front |
 | `along f a` | run `a` on the row that the arrow `f` computes |
-| `varied v x y` (an expression) | `y` when `v` is active, `x` otherwise; anywhere, including inside a `fold` |
+| `varied p x y` (an expression) | `y` when the parameter `p` is shifted, `x` otherwise; anywhere, including inside a `fold` |
 
-A variation is run alone: there is no universe with two active, and an up/down pair is two ids.
+A variation is the shift of a parameter, which is its name ([`HEP.DSL.Param`](../src/HEP/DSL/Param.agda)): equal names are the same parameter. It is run alone: there is no universe with two shifted, and an up/down pair is two names. A scale-factor slot has a name of its own, and is not a parameter.
 
 ## Laws
 

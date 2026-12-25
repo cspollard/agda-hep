@@ -43,10 +43,10 @@ private
 GoodFields : Fields
 GoodFields = ("pt" , num) ∷ ("btag" , bool) ∷ ("sf" , num) ∷ []
 
--- `pt` calibrated, 25% higher in variation 1. The cut is on the calibrated one.
+-- `pt` calibrated, 25% higher with `jes` shifted. The cut is on the calibrated one.
 -- (Its schema has to be written: `inner fs Γ` does not determine `Γ`.)
 pt′ : Expr (inner JetFields Jets) num
-pt′ = varied 1 (# "pt") (# "pt" * lit (dec 125 2))
+pt′ = varied jes (# "pt") (# "pt" * lit (dec 125 2))
 
 goodJets : Coll Jets GoodFields
 goodJets = select "jets" (pt′ ≥ litN 40)
@@ -64,21 +64,21 @@ leadGood = leadingIn goodJets (# "pt") (# "sf") (negD 1 0)
 goodB : Coll Jets (("pt" , num) ∷ [])
 goodB = refine goodJets (# "btag") ("pt" ≔ # "pt" ⨾ done)
 
--- 60 (tagged), 35, 30 (tagged): one is good, and two in variation 1, where 35
+-- 60 (tagged), 35, 30 (tagged): one is good, and two with `jes` shifted, where 35
 -- becomes 43.75.
 event₁ : Event Jets
 event₁ = jetEvent 1 50 ((35 , false) ∷ (60 , true) ∷ (30 , true) ∷ []) true
 
-at : ∀ {τ} → Maybe ℕ → Expr Jets τ → ⟦ τ ⟧ᵀ
+at : ∀ {τ} → Maybe Param → Expr Jets τ → ⟦ τ ⟧ᵀ
 at u e = evalExpr u (row event₁) e
 
 _ : at nothing nGood ≡ q 1
 _ = refl
-_ : at (just 1) nGood ≡ q 2
+_ : at (just jes) nGood ≡ q 2
 _ = refl
 _ : at nothing htGood ≡ q 60
 _ = refl
-_ : at (just 1) htGood ≡ toℚ (dec 11875 2)      -- 43.75 + 75
+_ : at (just jes) htGood ≡ toℚ (dec 11875 2)      -- 43.75 + 75
 _ = refl
 _ : at nothing leadGood ≡ toℚ (dec 5 1)
 _ = refl
@@ -94,21 +94,21 @@ goodAnalysis =
     hist1D "met" metAxis (# "met")
   ∥ channel "two" (when (nGood ≥ litN 2) (hist1D "ht" htAxis htGood))
   ∥ channel "jet" (forEachIn goodJets
-      (hist1D "pt" htAxis (# "pt") ∥ withSF 4 (# "sf") (hist1D "wpt" htAxis (# "pt"))))
+      (hist1D "pt" htAxis (# "pt") ∥ withSF "obj" (# "sf") (hist1D "wpt" htAxis (# "pt"))))
   ∥ channel "b" (forEachIn goodB (hist1D "pt" htAxis (# "pt")))
 
-shown : List FillRecord → List (String × Maybe ℕ × ℚ × ℚ)
+shown : List FillRecord → List (String × Maybe Param × ℚ × ℚ)
 shown = map (λ f → histPath f , varId f , value f , fillWgt f)
 
 _ : shown (evalStream goodAnalysis (event₁ ∷ []))
     ≡ ("met"    , nothing , q 50 , q 1)
     ∷ ("jet/pt"  , nothing , q 60 , q 1) ∷ ("jet/wpt" , nothing , q 60 , toℚ (dec 5 1))
     ∷ ("b/pt"    , nothing , q 60 , q 1)
-    ∷ ("met"    , just 1  , q 50 , q 1)
-    ∷ ("two/ht"  , just 1  , toℚ (dec 11875 2) , q 1)
-    ∷ ("jet/pt"  , just 1  , toℚ (dec 4375 2) , q 1) ∷ ("jet/wpt" , just 1 , toℚ (dec 4375 2) , q 2)
-    ∷ ("jet/pt"  , just 1  , q 75 , q 1) ∷ ("jet/wpt" , just 1 , q 75 , toℚ (dec 5 1))
-    ∷ ("b/pt"    , just 1  , q 75 , q 1)
+    ∷ ("met"    , just jes  , q 50 , q 1)
+    ∷ ("two/ht"  , just jes  , toℚ (dec 11875 2) , q 1)
+    ∷ ("jet/pt"  , just jes  , toℚ (dec 4375 2) , q 1) ∷ ("jet/wpt" , just jes , toℚ (dec 4375 2) , q 2)
+    ∷ ("jet/pt"  , just jes  , q 75 , q 1) ∷ ("jet/wpt" , just jes , q 75 , toℚ (dec 5 1))
+    ∷ ("b/pt"    , just jes  , q 75 , q 1)
     ∷ []
 _ = refl
 
@@ -117,9 +117,9 @@ _ : check goodAnalysis ≡ []
 _ = refl
 
 -- The variation reaches what reads the collection, and not `met`.
-_ : reaches goodAnalysis 1 "met" ≡ false
+_ : reaches goodAnalysis jes "met" ≡ false
 _ = refl
-_ : reaches goodAnalysis 1 "b/pt" ≡ true
+_ : reaches goodAnalysis jes "b/pt" ≡ true
 _ = refl
 
 ------------------------------------------------------------------------
@@ -158,8 +158,8 @@ hpt : Analysis (inner GoodFields Jets)
 hpt = hist1D "pt" htAxis (# "pt")
 
 joint-loop apart-loop : Analysis Jets
-joint-loop = via (weighAll 3 goodJets (# "sf")) (forEachIn goodJets hpt)
-apart-loop = forEachIn goodJets (withSF 3 (# "sf") hpt)
+joint-loop = via (weighAll "jet" goodJets (# "sf")) (forEachIn goodJets hpt)
+apart-loop = forEachIn goodJets (withSF "jet" (# "sf") hpt)
 
 nominal : Analysis Jets → List (ℚ × ℚ)
 nominal a = go (evalStream a (twoGood ∷ []))
@@ -178,29 +178,29 @@ _ = refl
 
 -- A joint weight that counts the jets that failed: over the source.
 withFailed : Analysis Jets
-withFailed = via (weighAll 3 (from "jets")
+withFailed = via (weighAll "jet" (from "jets")
                            (ite (pt′ ≥ litN 40) (ite (# "btag") (lit (dec 5 1)) (litN 2)) (litN 3)))
                  (hist1D "met" metAxis (# "met"))
 _ : nominal withFailed ≡ (q 50 , q 3) ∷ []
 _ = refl
 
 -- Over the good jets the same factor leaves the failing one's 3 out: 0.5 · 2.
-_ : nominal (via (weighAll 3 goodJets (ite (# "pt" ≥ litN 40) (# "sf") (litN 3)))
+_ : nominal (via (weighAll "jet" goodJets (ite (# "pt" ≥ litN 40) (# "sf") (litN 3)))
                  (hist1D "met" metAxis (# "met")))
     ≡ (q 50 , q 1) ∷ []
 _ = refl
 
 -- The slot is seen, once for the product and once for the loop. Both at once is
 -- refused, and side by side is not.
-_ : reapplied [] (via (weighAll 3 goodJets (# "sf")) apart-loop) ≡ 3 ∷ []
+_ : reapplied [] (via (weighAll "jet" goodJets (# "sf")) apart-loop) ≡ "jet" ∷ []
 _ = refl
 _ : reapplied [] (joint-loop ∥ apart-loop) ≡ []
 _ = refl
-_ : check (via (weighAll 3 goodJets (# "sf")) apart-loop) ≡ duplicateSF 3 ∷ []
+_ : check (via (weighAll "jet" goodJets (# "sf")) apart-loop) ≡ duplicateSF "jet" ∷ []
 _ = refl
 
 -- What it does not see: one factor under two slots. True of any column today.
-_ : reapplied [] (forEachIn goodJets (withSF 3 (# "sf") (withSF 4 (# "sf") hpt))) ≡ []
+_ : reapplied [] (forEachIn goodJets (withSF "jet" (# "sf") (withSF "obj" (# "sf") hpt))) ≡ []
 _ = refl
 
 -- It is also strict: the same slot for two disjoint selections of the jets, one
@@ -210,8 +210,8 @@ goodL = refine goodJets (¬ # "btag") (allFields GoodFields {Jets})
 goodBsf : Coll Jets GoodFields
 goodBsf = refine goodJets (# "btag") (allFields GoodFields {Jets})
 
-_ : reapplied [] (via (weighAll 3 goodL (# "sf")) (via (weighAll 3 goodBsf (# "sf")) (hist1D "met" metAxis (# "met"))))
-    ≡ 3 ∷ []
+_ : reapplied [] (via (weighAll "jet" goodL (# "sf")) (via (weighAll "jet" goodBsf (# "sf")) (hist1D "met" metAxis (# "met"))))
+    ≡ "jet" ∷ []
 _ = refl
 
 ------------------------------------------------------------------------

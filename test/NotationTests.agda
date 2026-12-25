@@ -17,7 +17,7 @@ open import HEP.DSL.Arrow
 open import HEP.DSL.Notation
 open import HEP.DSL.Show using (showExpr)
 open import HEP.Examples.Jets using (Jets)
-open import HEP.Examples.Toy using (Toy; ptAxis)
+open import HEP.Examples.Toy using (Toy; jes; ptAxis)
 open import HEP.Semantics.Expr using (evalExpr)
 
 ------------------------------------------------------------------------
@@ -92,10 +92,10 @@ private
   -- As arguments, and beside `∥`.
   _ : _≡_ {A = Analysis Toy}
       ( guard (# "pass_trig" ∧ # "pt" ≥ litN 25) (hist1D "x" ptAxis (# "pt" + litN 1))
-      ∥ hist1D "y" ptAxis (varied 1 (# "pt") (# "pt" * litN 2)))
+      ∥ hist1D "y" ptAxis (varied jes (# "pt") (# "pt" * litN 2)))
       ( guard (andB (# "pass_trig") (ge (# "pt") (litN 25)))
               (hist1D "x" ptAxis (add (# "pt") (litN 1)))
-      ∥ hist1D "y" ptAxis (varied 1 (# "pt") (mul (# "pt") (litN 2))))
+      ∥ hist1D "y" ptAxis (varied jes (# "pt") (mul (# "pt") (litN 2))))
   _ = refl
 
   -- A printed cut names its cutflow row, so it must not move.

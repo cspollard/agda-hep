@@ -34,7 +34,7 @@ private
 private
   -- A counted cut, then a scale factor.
   preselection : Pipeline Toy Toy
-  preselection = cut (# "pass_trig") ⨾ᶜ plain (weighˢ 1 (litN 2))
+  preselection = cut (# "pass_trig") ⨾ᶜ plain (weighˢ "trig" (litN 2))
 
   some : List (Event Toy)
   some = toyEvent 1 40 3 true true ∷ toyEvent 1 30 2 false true ∷ []
@@ -66,7 +66,7 @@ private
 
   -- One arm of the conditional scale factor.
   arm : Expr Toy bool → ℕ → Step Toy Toy
-  arm c w = whereˢ c ⨾ weighˢ 0 (litN w)
+  arm c w = whereˢ c ⨾ weighˢ "id" (litN w)
 
   body : Analysis Toy
   body = hist1D "pt" ptAxis ptScaled ∥ nJetsH

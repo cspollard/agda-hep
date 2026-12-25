@@ -25,6 +25,7 @@ open import HEP.DSL.Analysis using (Expr; Exprs; Analysis)
 open import HEP.DSL.Arrow using (_⇒_; readArr)
 open import HEP.Core.Algebra using (algebra; cata)
 open import HEP.DSL.Algebra using (ExprAlg; foldExpr; foldExprs; AnalysisAlg; foldAnalysis)
+open import HEP.DSL.Param using (Param)
 open import HEP.DSL.Variations using (Universe; universes; variations)
 
 open import HEP.Semantics.Generators using (gen)
@@ -73,7 +74,7 @@ evalAlg = record
 -- Evaluate over a single event, once per universe in `universes vs`. Every
 -- histogram is filled in every universe, tagged with it: a cut or weight that
 -- depends on a variation moves events in that variation's copy.
-evalUnder : ∀ {Γ} → List ℕ → Analysis Γ → Event Γ → List FillRecord
+evalUnder : ∀ {Γ} → List Param → Analysis Γ → Event Γ → List FillRecord
 evalUnder vs a e =
   concatMap (λ u → foldAnalysis evalAlg a (mkCtx (row e) "" (weight e) u))
             (universes vs)
@@ -83,7 +84,7 @@ evalEvent : ∀ {Γ} → Analysis Γ → Event Γ → List FillRecord
 evalEvent a = evalUnder (variations a) a
 
 -- Evaluate over a stream of events.
-evalStreamUnder : ∀ {Γ} → List ℕ → Analysis Γ → List (Event Γ) → List FillRecord
+evalStreamUnder : ∀ {Γ} → List Param → Analysis Γ → List (Event Γ) → List FillRecord
 evalStreamUnder vs a = concatMap (evalUnder vs a)
 
 evalStream : ∀ {Γ} → Analysis Γ → List (Event Γ) → List FillRecord

@@ -41,6 +41,7 @@ open import HEP.DSL.Types
 open import HEP.DSL.Analysis using (Analysis)
 open import HEP.DSL.Dependence using (sameHist)
 open import HEP.DSL.Sites using (cutSites; _≟ᵏ_)
+open import HEP.DSL.Param using (Param)
 open import HEP.DSL.Variations using (Universe; universes; variations)
 open import HEP.Semantics.Output
 open import HEP.Semantics.Output public using (at; fills)
@@ -65,14 +66,14 @@ meaningEvent u a e = meaning u a ([] , weight e) (row e)
 ------------------------------------------------------------------------
 
 -- One event, once for each universe in `universes vs`.
-eventFillsUnder : List ℕ → Analysis Γ → Event Γ → List FillRecord
+eventFillsUnder : List Param → Analysis Γ → Event Γ → List FillRecord
 eventFillsUnder vs a e =
   concatMap (λ u → concatMap (fills u) (meaningEvent u a e)) (universes vs)
 
 eventFills : Analysis Γ → Event Γ → List FillRecord
 eventFills a = eventFillsUnder (variations a) a
 
-streamFillsUnder : List ℕ → Analysis Γ → List (Event Γ) → List FillRecord
+streamFillsUnder : List Param → Analysis Γ → List (Event Γ) → List FillRecord
 streamFillsUnder vs a = concatMap (eventFillsUnder vs a)
 
 streamFills : Analysis Γ → List (Event Γ) → List FillRecord
@@ -180,7 +181,7 @@ cutTableOfBags u ks bags = map (λ K → entryOf u K (rowOfBags K bags)) ks
 cutTable : Universe → Analysis Γ → List (Event Γ) → List CutEntry
 cutTable u a es = cutTableOfBags u (cutSites "" a) (map (meaningEvent u a) es)
 
-streamCutflowUnder : List ℕ → Analysis Γ → List (Event Γ) → List CutEntry
+streamCutflowUnder : List Param → Analysis Γ → List (Event Γ) → List CutEntry
 streamCutflowUnder vs a es = concatMap (λ u → cutTable u a es) (universes vs)
 
 streamCutflow : Analysis Γ → List (Event Γ) → List CutEntry

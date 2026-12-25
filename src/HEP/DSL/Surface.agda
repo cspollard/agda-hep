@@ -14,7 +14,6 @@
 module HEP.DSL.Surface where
 
 open import Data.List.Base using (List; []; _∷_)
-open import Data.Nat.Base using (ℕ)
 open import Data.Product using (_×_; _,_)
 open import Data.String.Base using (String)
 
@@ -69,8 +68,8 @@ requireAs : String → Expr Γ bool → Pipeline Γ Γ
 requireAs = S.cutAs
 
 -- A scale factor, in a slot.
-applySFStep : ℕ → Expr Γ num → Pipeline Γ Γ
-applySFStep slotId wExpr = S.weighᶜ slotId wExpr S.idᶜ
+applySFStep : String → Expr Γ num → Pipeline Γ Γ
+applySFStep slot wExpr = S.weighᶜ slot wExpr S.idᶜ
 
 inChannel : String → Pipeline Γ Γ
 inChannel label = S.genᶜ (withinᵍ label) S.idᶜ
@@ -78,11 +77,11 @@ inChannel label = S.genᶜ (withinᵍ label) S.idᶜ
 -- A conditional scale factor: one row in the cutflow for the condition, and one
 -- weight that chooses. What follows runs once, not once in each arm as in
 -- `condSF` (`HEP.Semantics.Step.meaning-condSF`).
-applyCondSFAs : String → Expr Γ bool → ℕ → Expr Γ num → Expr Γ num → Pipeline Γ Γ
-applyCondSFAs name cond slotId thenSF elseSF =
-  S.countᶜ name cond (S.weighᶜ slotId (ite cond thenSF elseSF) S.idᶜ)
+applyCondSFAs : String → Expr Γ bool → String → Expr Γ num → Expr Γ num → Pipeline Γ Γ
+applyCondSFAs name cond slot thenSF elseSF =
+  S.countᶜ name cond (S.weighᶜ slot (ite cond thenSF elseSF) S.idᶜ)
 
-applyCondSF : Expr Γ bool → ℕ → Expr Γ num → Expr Γ num → Pipeline Γ Γ
+applyCondSF : Expr Γ bool → String → Expr Γ num → Expr Γ num → Pipeline Γ Γ
 applyCondSF cond = applyCondSFAs (showExpr cond) cond
 
 -- One more scalar column for the steps that follow, under a name that may hide

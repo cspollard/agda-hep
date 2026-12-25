@@ -155,7 +155,7 @@ private
   signed : Analysis Jets
   signed =
     forEach "jets"
-      (withSF 0 (ite (# "btag") (litN 1) (lit (negD 1 0)))
+      (withSF "id" (ite (# "btag") (litN 1) (lit (negD 1 0)))
         (hist1D "pt" htAxis (# "pt")))
 
   first second : Event Jets

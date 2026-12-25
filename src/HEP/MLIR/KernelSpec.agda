@@ -29,6 +29,7 @@ open import Relation.Binary.PropositionalEquality using (_≡_; trans; cong)
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis using (Analysis)
 open import HEP.DSL.Sites using (cutSites)
+open import HEP.DSL.Param using (Param)
 open import HEP.DSL.Variations using (Universe; universes)
 open import HEP.Backend.Plan
 open import HEP.Semantics.Specification using (binContent; rowContent)
@@ -53,7 +54,7 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
     p : Plan
     p = planOf a
 
-    vs : List ℕ
+    vs : List Param
     vs = planVars p
 
     ok = compiled-check batch name a compiled

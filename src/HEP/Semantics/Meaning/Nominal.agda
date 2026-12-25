@@ -22,7 +22,6 @@ open import Data.List.Base using (List; []; _∷_; _++_; map; concatMap)
 open import Data.List.Membership.Propositional using (_∉_)
 import Data.List.Properties as LP
 open import Data.Maybe.Base using (just; nothing)
-open import Data.Nat.Base using (ℕ)
 open import Data.Product.Base using (_,_)
 open import Data.Rational.Base using (ℚ; 0ℚ)
 open import Data.String.Base using (String)

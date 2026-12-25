@@ -30,6 +30,7 @@ open import Data.String.Base using (String)
 open import HEP.DSL.Types using (Schema; Event; Row; row; weight; joinPath)
 open import HEP.DSL.Analysis
 open import HEP.DSL.Algebra using (AnalysisAlg; foldAnalysis)
+open import HEP.DSL.Param using (Param)
 open import HEP.DSL.Variations using (Universe; universes; variations)
 open import HEP.DSL.Generators using (belowᵍ)
 open import HEP.Semantics.Generators using (gen)
@@ -113,7 +114,7 @@ cutflowAlg = record
   }
 
 -- One event, under each universe in `universes vs`.
-cutflowUnder : ∀ {Γ} → List ℕ → Analysis Γ → Event Γ → List CutEntry
+cutflowUnder : ∀ {Γ} → List Param → Analysis Γ → Event Γ → List CutEntry
 cutflowUnder vs a e =
   concatMap (λ u → foldAnalysis cutflowAlg a (mkCutCtx (row e) "" (weight e) u true))
             (universes vs)

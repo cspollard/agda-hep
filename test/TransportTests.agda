@@ -42,11 +42,11 @@ private
 ------------------------------------------------------------------------
 
 private
-  -- `pt` is twice the input's, and three times in variation 1. The other
+  -- `pt` is twice the input's, and three times with `jes` shifted. The other
   -- columns are the input's.
   calib : Toy ⇒ Toy
   calib =
-       varied 1 (# "pt" * litN 2) (# "pt" * litN 3)
+       varied jes (# "pt" * litN 2) (# "pt" * litN 3)
     ∷ᵉ # "njets" ∷ᵉ # "pass_trig" ∷ᵉ # "is_barrel" ∷ᵉ []
 
   high : Analysis Toy
@@ -60,8 +60,8 @@ private
 
   _ : evalStream calibrated some
       ≡ mkFill "pt" nothing ptAxis (q 60) (q 1)
-      ∷ mkFill "pt" (just 1) ptAxis (q 90) (q 1)
-      ∷ mkFill "pt" (just 1) ptAxis (q 60) (q 1)
+      ∷ mkFill "pt" (just jes) ptAxis (q 90) (q 1)
+      ∷ mkFill "pt" (just jes) ptAxis (q 60) (q 1)
       ∷ []
   _ = refl
 

@@ -9,7 +9,6 @@ module HEP.Semantics.Expr where
 open import Data.Bool.Base using (Bool; false; _∧_; _∨_; not; if_then_else_)
 open import Data.List.Base using ([]; _∷_)
 open import Data.Maybe.Base using (just; nothing)
-open import Data.Nat.Base using (ℕ; _≡ᵇ_)
 open import Data.Rational.Base using (_+_; _*_; _≤ᵇ_)
 import Data.Rational.Properties as ℚP
 open import Relation.Nullary.Decidable.Core using (does)
@@ -19,12 +18,13 @@ open import HEP.DSL.Analysis using (Expr; Exprs)
 open import HEP.DSL.Arrow using (_⇒_; readArr)
 open import HEP.Core.Algebra using (algebra; cata)
 open import HEP.DSL.Algebra using (ExprAlg; foldExpr; foldExprs)
+open import HEP.DSL.Param using (Param; _≡ᵖ_)
 open import HEP.DSL.Variations using (Universe)
 
--- Is `v` the active variation?
-active : Universe → ℕ → Bool
+-- Is `v` the parameter that is shifted?
+active : Universe → Param → Bool
 active nothing  _ = false
-active (just u) v = u ≡ᵇ v
+active (just u) v = u ≡ᵖ v
 
 -- Expression evaluation algebra under one variation: a function of the row.
 evalExprAlg : Universe → ExprAlg (λ Γ τ → Row Γ → ⟦ τ ⟧ᵀ) (λ Γ fs → Row Γ → ORow fs)

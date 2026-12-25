@@ -23,7 +23,6 @@ open import Data.List.Properties
 open import Data.List.Relation.Unary.All as All using (All; []; _∷_)
 open import Data.List.Relation.Unary.All.Properties using (map⁺)
 open import Data.Maybe.Base using (just; nothing)
-open import Data.Nat.Base using (ℕ)
 open import Data.Product.Base using (_×_; _,_; proj₁)
 open import Data.Rational.Base using (ℚ; _*_)
 open import Data.String.Base using (String)

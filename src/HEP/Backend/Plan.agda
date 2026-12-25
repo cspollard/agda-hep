@@ -9,7 +9,6 @@ open import Data.Bool.Base using (not)
 open import Data.List.Base using (List; []; _∷_; length; foldr; map; concatMap; filterᵇ)
 open import Data.Maybe.Base using (Maybe; just; nothing)
 open import Data.Nat.Base using (ℕ; zero; suc; _⊔_)
-open import Data.Nat.Properties using (_≟_)
 open import Data.Product using (_×_; _,_; proj₁; proj₂)
 open import Data.String.Base using (String)
 import Data.String.Properties as StrP
@@ -17,6 +16,7 @@ open import Relation.Nullary.Decidable.Core using (yes; no)
 
 open import HEP.DSL.Types using (Axis; nBins)
 open import HEP.DSL.Analysis using (Analysis)
+open import HEP.DSL.Param using (Param; _≟ᵖ_)
 open import HEP.DSL.Dependence using (reaches; selects)
 open import HEP.Backend.Static using (analyze; hists; varIds)
 
@@ -24,7 +24,7 @@ record Plan : Set where
   constructor mkPlan
   field
     planHists : List (String × Axis)
-    planVars  : List ℕ
+    planVars  : List Param
 
 open Plan public
 
@@ -45,13 +45,13 @@ findHistIdx k ((nm , _) ∷ xs)  with k StrP.≟ nm
 ... | yes _ = 0
 ... | no  _ = suc (findHistIdx k xs)
 
-findVarIdx : Maybe ℕ → List ℕ → ℕ
+findVarIdx : Maybe Param → List Param → ℕ
 findVarIdx nothing  _  = 0
 findVarIdx (just v) xs = suc (go xs)
   where
-    go : List ℕ → ℕ
+    go : List Param → ℕ
     go []       = 0
-    go (x ∷ ys) with v ≟ x
+    go (x ∷ ys) with v ≟ᵖ x
     ... | yes _ = 0
     ... | no  _ = suc (go ys)
 
@@ -60,7 +60,7 @@ findVarIdx (just v) xs = suc (go xs)
 ------------------------------------------------------------------------
 
 -- For every histogram, the variations that can change it.
-histVariations : ∀ {Γ} → Analysis Γ → List (String × List ℕ)
+histVariations : ∀ {Γ} → Analysis Γ → List (String × List Param)
 histVariations a =
   map (λ h → proj₁ h , filterᵇ (λ v → reaches a v (proj₁ h)) (planVars p))
       (planHists p)
@@ -68,7 +68,7 @@ histVariations a =
 
 -- The variations that can change the cutflow: those some cut or scale factor
 -- depends on. Under any other, the cutflow is the nominal one.
-cutVariations : ∀ {Γ} → Analysis Γ → List ℕ
+cutVariations : ∀ {Γ} → Analysis Γ → List Param
 cutVariations a = filterᵇ (λ v → selects v a) (planVars (planOf a))
 
 -- Variation slots whose cutflow rows equal the nominal ones.

@@ -9,8 +9,7 @@ open import Data.Bool.ListAction using (all; any)
 open import Data.Char.Base using (Char; toℕ)
 open import Data.List.Base
   using (fromMaybe; List; []; _∷_; _++_; map; concatMap; filterᵇ; deduplicate; deduplicateᵇ)
-open import Data.Nat.Base using (ℕ; zero; suc; _≤ᵇ_; _≡ᵇ_)
-open import Data.Nat.Show using (show)
+open import Data.Nat.Base using (zero; suc; _≤ᵇ_; _≡ᵇ_)
 open import Data.Product.Base using (_×_; _,_; proj₁; proj₂; uncurry)
 open import Data.Product.Properties using (≡-dec)
 open import Data.String.Base using (String; toList) renaming (_++_ to _++ˢ_)
@@ -31,7 +30,7 @@ open import HEP.DSL.Generators using (pathᵍ; histNameˡ)
 open FreeAnalyses using (leaf; act)
 
 data Problem : Set where
-  duplicateSF   : (slot : ℕ) → Problem         -- applied inside itself
+  duplicateSF   : (slot : String) → Problem      -- applied inside itself
   histogramClash : (path : String) → Problem   -- one path, two axes
   emptyAxis     : (path : String) → Problem    -- no bins
   slashInLabel  : (label : String) → Problem   -- paths would be ambiguous
@@ -42,7 +41,7 @@ data Problem : Set where
   repeatedRow   : (path name : String) → Problem   -- two cutflow rows
 
 showProblem : Problem → String
-showProblem (duplicateSF k)    = "scale factor " ++ˢ show k ++ˢ " is applied inside itself"
+showProblem (duplicateSF k)    = "scale factor " ++ˢ k ++ˢ " is applied inside itself"
 showProblem (histogramClash h) = "histogram " ++ˢ h ++ˢ " is declared with two different axes"
 showProblem (emptyAxis h)      = "histogram " ++ˢ h ++ˢ " has no bins"
 showProblem (slashInLabel l)   = "channel or histogram name contains '/': " ++ˢ l
@@ -135,7 +134,7 @@ private
 labelProblems sfProblems clashProblems axisProblems rowProblems
   : ∀ {Γ} → Analysis Γ → List Problem
 labelProblems a = map slashInLabel (distinct (filterᵇ hasSlash (labels a)))
-sfProblems a    = map duplicateSF (deduplicateᵇ _≡ᵇ_ (reapplied [] a))
+sfProblems a    = map duplicateSF (distinct (reapplied [] a))
 clashProblems a = map histogramClash (distinct (clashes (histSites (elaborate a))))
 axisProblems a  = map emptyAxis (distinct (noBins (histSites (elaborate a))))
 rowProblems a   =

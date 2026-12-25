@@ -32,7 +32,8 @@ open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.DSL.Generators
 open import HEP.DSL.Renaming public
-open import HEP.DSL.Variations using (unionℕ; variations)
+open import HEP.DSL.Param using (unionᵖ)
+open import HEP.DSL.Variations using (variations)
 open import HEP.DSL.Uses public using (exprVars-rename; exprsVars-rename)
 
 open FreeAnalyses using (leaf; act)
@@ -96,10 +97,10 @@ variations-rename : (ρ : Ren Γ Δ) (a : Analysis Δ)
                   → variations (renameᵃ ρ a) ≡ variations a
 variations-rename ρ empty     = refl
 variations-rename ρ (a ∥ b)   =
-  cong₂ unionℕ (variations-rename ρ a) (variations-rename ρ b)
-variations-rename ρ (leaf l)  = cong (λ vs → unionℕ vs []) (renameˡ-vars ρ l)
+  cong₂ unionᵖ (variations-rename ρ a) (variations-rename ρ b)
+variations-rename ρ (leaf l)  = cong (λ vs → unionᵖ vs []) (renameˡ-vars ρ l)
 variations-rename ρ (act g a) =
-  cong₂ unionℕ (renameᵍ-vars ρ g) (variations-rename (underᵍ (renameᵍ ρ g)) a)
+  cong₂ unionᵖ (renameᵍ-vars ρ g) (variations-rename (underᵍ (renameᵍ ρ g)) a)
 
 ------------------------------------------------------------------------
 -- A renaming by name

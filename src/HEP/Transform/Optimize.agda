@@ -11,7 +11,6 @@ open import Data.Bool.Base using (Bool; true; false; _∧_; _∨_; not; if_then_
 open import Data.List.Base using (List; []; _∷_; _++_)
 open import Data.List.Properties using (++-identityʳ; concatMap-cong)
 open import Data.Maybe.Base using (Maybe; just; nothing; maybe′)
-open import Data.Nat.Base using (ℕ)
 open import Data.Product using (Σ; _,_)
 open import Data.Rational.Base using (ℚ; 0ℚ; 1ℚ; _+_; _*_)
 open import Data.Rational.Properties
@@ -189,7 +188,7 @@ mkChan s a with isEmpty a
 ... | true  = empty
 ... | false = channel s a
 
-mkSF : ℕ → Expr Γ num → Analysis Γ → Analysis Γ
+mkSF : String → Expr Γ num → Analysis Γ → Analysis Γ
 mkSF k w a with isEmpty a
 ... | true  = empty
 ... | false = withSF k (simp w) a
@@ -200,7 +199,7 @@ private
   data Pruned : Gen Γ Δ → Set where
     pruneᵏ : (c : Expr Γ bool) → Pruned (keepᵍ c)
     pruneᶜ : (s : String) → Pruned (withinᵍ {Γ} s)
-    pruneʷ : (k : ℕ) (w : Expr Γ num) → Pruned (weighᵍ k w)
+    pruneʷ : (k : String) (w : Expr Γ num) → Pruned (weighᵍ k w)
 
   pruned? : (g : Gen Γ Δ) → Maybe (Pruned g)
   pruned? (keepᵍ c)    = just (pruneᵏ c)
@@ -287,7 +286,7 @@ private
   ... | true  | pa = sym (trans (eval-within s a ctx) (pa refl))
   ... | false | _  = refl
 
-  mkSF-sound : ∀ (k : ℕ) (w : Expr Γ num) (a : Analysis Γ) ctx
+  mkSF-sound : ∀ (k : String) (w : Expr Γ num) (a : Analysis Γ) ctx
              → evalCtx (mkSF k w a) ctx ≡ evalCtx (withSF k w a) ctx
   mkSF-sound k w a ctx
     with isEmpty a

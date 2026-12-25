@@ -22,8 +22,8 @@ open import Data.List.Relation.Unary.Unique.Propositional using (Unique)
 import Data.List.Relation.Unary.Unique.Propositional.Properties as UniqueP
 open import Data.Maybe.Base using (just; nothing)
 open import Data.Maybe.Properties using (just-injective)
-open import Data.Nat.Base using (ℕ; suc; _≡ᵇ_)
-open import Data.Nat.Properties using (_≟_; suc-injective; ≡⇒≡ᵇ)
+open import Data.Nat.Base using (ℕ; suc)
+open import Data.Nat.Properties using (suc-injective)
 open import Data.Product.Base using (Σ; _×_; _,_; proj₁; proj₂)
 open import Data.Rational.Base using (ℚ)
 open import Data.String.Base using (String)
@@ -32,13 +32,15 @@ import Data.String.Properties as StrP
 open import Data.Unit.Base using (⊤; tt)
 open import Relation.Binary.PropositionalEquality
   using (_≡_; _≢_; refl; sym; trans; cong; subst)
-open import Relation.Nullary.Decidable.Core using (yes; no; T?)
+open import Relation.Nullary.Decidable.Core using (yes; no; T?; proof)
+open import Relation.Nullary.Reflects using (Reflects; invert)
 
 open import HEP.DSL.Types using (Schema; Axis; Row; innerRow; lookupRow; bindRow)
 open import HEP.DSL.Analysis
 open import HEP.DSL.Arrow using (valuesOf)
 open import HEP.DSL.Generators using (varsˡ; varsᵍ)
-open import HEP.DSL.Variations using (Universe; universes; unionℕ; exprVars; exprsVars; variations)
+open import HEP.DSL.Param using (Param; unionᵖ; _≟ᵖ_; _≡ᵖ_)
+open import HEP.DSL.Variations using (Universe; universes; exprVars; exprsVars; variations)
 open import HEP.DSL.Dependence using (reaches; selects)
 open import HEP.Backend.Eval using (evalExprs; evalExpr)
 open import HEP.Core.Program
@@ -57,20 +59,17 @@ private
 ------------------------------------------------------------------------
 
 private
-  absent : ∀ k zs → any (k ≡ᵇ_) zs ≡ false → All (k ≢_) zs
+  absent : ∀ k zs → any (k ≡ᵖ_) zs ≡ false → All (k ≢_) zs
   absent k []       _ = []
-  absent k (z ∷ zs) p with k ≡ᵇ z in eq
-  ... | false = differ ∷ absent k zs p
-    where
-      differ : k ≢ z
-      differ k≡z = subst T eq (≡⇒≡ᵇ k z k≡z)
+  absent k (z ∷ zs) p with k ≡ᵖ z in eq
+  ... | false = invert (subst (Reflects (k ≡ z)) eq (proof (k ≟ᵖ z))) ∷ absent k zs p
 
-unionℕ-unique : ∀ xs {ys} → Unique ys → Unique (unionℕ xs ys)
-unionℕ-unique []       u = u
-unionℕ-unique (k ∷ xs) {ys} u
-  with any (k ≡ᵇ_) (unionℕ xs ys) in eq
-... | true  = unionℕ-unique xs u
-... | false = absent k _ eq ∷ unionℕ-unique xs u
+unionᵖ-unique : ∀ xs {ys} → Unique ys → Unique (unionᵖ xs ys)
+unionᵖ-unique []       u = u
+unionᵖ-unique (k ∷ xs) {ys} u
+  with any (k ≡ᵖ_) (unionᵖ xs ys) in eq
+... | true  = unionᵖ-unique xs u
+... | false = absent k _ eq ∷ unionᵖ-unique xs u
 
 exprVars-unique : ∀ {Γ τ} (e : Expr Γ τ) → Unique (exprVars e)
 exprsVars-unique : ∀ {Γ fs} (es : Exprs Γ fs) → Unique (exprsVars es)
@@ -78,29 +77,29 @@ exprVars-unique (col _)      = []
 exprVars-unique (lit _)      = []
 exprVars-unique (litB _)     = []
 exprVars-unique (fold _ items start step result) =
-  unionℕ-unique (exprsVars items)
-    (unionℕ-unique (exprsVars start)
-      (unionℕ-unique (exprsVars step) (exprVars-unique result)))
-exprVars-unique (add a b)    = unionℕ-unique (exprVars a) (exprVars-unique b)
-exprVars-unique (mul a b)    = unionℕ-unique (exprVars a) (exprVars-unique b)
-exprVars-unique (ge a b)     = unionℕ-unique (exprVars a) (exprVars-unique b)
-exprVars-unique (eqN a b)    = unionℕ-unique (exprVars a) (exprVars-unique b)
-exprVars-unique (andB a b)   = unionℕ-unique (exprVars a) (exprVars-unique b)
-exprVars-unique (orB a b)    = unionℕ-unique (exprVars a) (exprVars-unique b)
+  unionᵖ-unique (exprsVars items)
+    (unionᵖ-unique (exprsVars start)
+      (unionᵖ-unique (exprsVars step) (exprVars-unique result)))
+exprVars-unique (add a b)    = unionᵖ-unique (exprVars a) (exprVars-unique b)
+exprVars-unique (mul a b)    = unionᵖ-unique (exprVars a) (exprVars-unique b)
+exprVars-unique (ge a b)     = unionᵖ-unique (exprVars a) (exprVars-unique b)
+exprVars-unique (eqN a b)    = unionᵖ-unique (exprVars a) (exprVars-unique b)
+exprVars-unique (andB a b)   = unionᵖ-unique (exprVars a) (exprVars-unique b)
+exprVars-unique (orB a b)    = unionᵖ-unique (exprVars a) (exprVars-unique b)
 exprVars-unique (notB a)     = exprVars-unique a
 exprVars-unique (ite c t f)  =
-  unionℕ-unique (exprVars c) (unionℕ-unique (exprVars t) (exprVars-unique f))
+  unionᵖ-unique (exprVars c) (unionᵖ-unique (exprVars t) (exprVars-unique f))
 exprVars-unique (varied v a b) =
-  unionℕ-unique (v ∷ []) (unionℕ-unique (exprVars a) (exprVars-unique b))
+  unionᵖ-unique (v ∷ []) (unionᵖ-unique (exprVars a) (exprVars-unique b))
 
 exprsVars-unique done         = []
-exprsVars-unique (n ≔ e ⨾ es) = unionℕ-unique (exprVars e) (exprsVars-unique es)
+exprsVars-unique (n ≔ e ⨾ es) = unionᵖ-unique (exprVars e) (exprsVars-unique es)
 
 variations-unique : ∀ (a : Analysis Γ) → Unique (variations a)
 variations-unique empty     = []
-variations-unique (a ∥ b)   = unionℕ-unique (variations a) (variations-unique b)
-variations-unique (leaf l)  = unionℕ-unique (varsˡ l) []
-variations-unique (act g a) = unionℕ-unique (varsᵍ g) (variations-unique a)
+variations-unique (a ∥ b)   = unionᵖ-unique (variations a) (variations-unique b)
+variations-unique (leaf l)  = unionᵖ-unique (varsˡ l) []
+variations-unique (act g a) = unionᵖ-unique (varsᵍ g) (variations-unique a)
 
 universes-unique : ∀ {vs} → Unique vs → Unique (universes vs)
 universes-unique {vs} u = fresh vs ∷ UniqueP.map⁺ just-injective u
@@ -121,7 +120,7 @@ private
   -- `findVarIdx (just v) xs` is one more than the position of `v`.
   just-inj : ∀ {v w} xs → v ∈ xs → w ∈ xs
            → findVarIdx (just v) xs ≡ findVarIdx (just w) xs → v ≡ w
-  just-inj {v} {w} (x ∷ xs) p q e with v ≟ x | w ≟ x
+  just-inj {v} {w} (x ∷ xs) p q e with v ≟ᵖ x | w ≟ᵖ x
   ... | yes v≡x | yes w≡x = trans v≡x (sym w≡x)
   just-inj (x ∷ xs) (here v≡x) q e | no v≢x | _ = ⊥-elim (v≢x v≡x)
   just-inj (x ∷ xs) p (here w≡x) e | _ | no w≢x = ⊥-elim (w≢x w≡x)
@@ -199,10 +198,10 @@ module _ (a : Analysis Γ) where
     vs = planVars p
     hs = planHists p
 
-    slot : ℕ → String × Axis → ℕ × ℕ
+    slot : Param → String × Axis → ℕ × ℕ
     slot v h = findVarIdx (just v) vs , findHistIdx (proj₁ h) hs
 
-    unreached : ℕ → List (String × Axis)
+    unreached : Param → List (String × Axis)
     unreached v = filterᵇ (λ h → not (reaches a v (proj₁ h))) hs
 
     to-T : ∀ {b} → b ≡ false → T (not b)
@@ -220,7 +219,7 @@ module _ (a : Analysis Γ) where
 
   nominalCopies-sound
     : ∀ {x} → x ∈ nominalCopies a
-    → Σ ℕ λ v → Σ (String × Axis) λ h →
+    → Σ Param λ v → Σ (String × Axis) λ h →
         v ∈ vs × h ∈ hs × reaches a v (proj₁ h) ≡ false × x ≡ slot v h
   nominalCopies-sound m
     with find (∈-concatMap⁻ (λ v → map (slot v) (unreached v)) m)
@@ -229,7 +228,7 @@ module _ (a : Analysis Γ) where
   ... | h∈hs , t = v , h , v∈ , h∈hs , from-T t , eq
 
   private
-    unselected : List ℕ
+    unselected : List Param
     unselected = filterᵇ (λ v → not (selects v a)) vs
 
   cutCopies-complete
@@ -240,7 +239,7 @@ module _ (a : Analysis Γ) where
 
   cutCopies-sound
     : ∀ {x} → x ∈ cutCopies a
-    → Σ ℕ λ v → v ∈ vs × selects v a ≡ false × x ≡ findVarIdx (just v) vs
+    → Σ Param λ v → v ∈ vs × selects v a ≡ false × x ≡ findVarIdx (just v) vs
   cutCopies-sound m with ∈-map⁻ (λ v → findVarIdx (just v) vs) m
   ... | v , v∈ , eq with ∈-filter⁻ (λ v → T? (not (selects v a))) {xs = vs} v∈
   ... | v∈vs , t = v , v∈vs , from-T t , eq

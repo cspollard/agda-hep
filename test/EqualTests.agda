@@ -50,5 +50,5 @@ private
   vanishes : guard (ge ptScaled (litN 25)) (empty {Toy}) ≈ᵗ empty
   vanishes = FreeAnalyses.act-none _
 
-  _ : variations (guard (ge ptScaled (litN 25)) (empty {Toy})) ≡ 1 ∷ []
+  _ : variations (guard (ge ptScaled (litN 25)) (empty {Toy})) ≡ jes ∷ []
   _ = refl

@@ -45,6 +45,7 @@ open import Relation.Nullary.Decidable using (Dec; yes; no; does; dec-true; dec-
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
+open import HEP.DSL.Param using (Param)
 open import HEP.DSL.Variations using (Universe; universes)
 open import HEP.DSL.Dependence using (reaches; selects; sameHist)
 open import HEP.Backend.StaticProofs using (MemHist)
@@ -409,7 +410,7 @@ module _ (env : Env) {Γ : Schema} {event : ℕ → Event Γ} (st : Stores env e
     n : ℕ
     n = nCuts a
 
-    vs : List ℕ
+    vs : List Param
     vs = planVars p
 
     s : Scratch

@@ -46,7 +46,7 @@ open import HEP.DSL.Generators
 open import HEP.DSL.Notation using (_≥_; _*_)
 open import HEP.DSL.Step using (Step; via; _⨾_; whereˢ; arrˢ)
 open import HEP.Semantics.Expr using (⟦_⟧⇒)
-open import HEP.Examples.Jets using (Jets; JetFields; jet; jetEvent; htAxis; metAxis)
+open import HEP.Examples.Jets using (Jets; JetFields; jes; jet; jetEvent; htAxis; metAxis)
 open import HEP.Semantics using (_≋_)
 open import HEP.Semantics.Generators
 open import HEP.Semantics.Meaning
@@ -173,11 +173,11 @@ moving : ∀ {Γ Δ} u (k : Step Γ Δ) (a : Analysis Δ) → ∀ w r
 moving = transport
 ```
 
-There is one proof, for all steps at once. For a calibration it says that an analysis of calibrated events *is* an analysis of raw events. Here is one that doubles `met` in variation 1 and leaves the other columns alone:
+There is one proof, for all steps at once. For a calibration it says that an analysis of calibrated events *is* an analysis of raw events. Here is one that doubles `met` when `jes` is shifted and leaves the other columns alone:
 
 ```agda
 calibrate : Jets ⇒ Jets
-calibrate = varied 1 (# "met") (# "met" * litN 2) ∷ᵉ #* "jets" ∷ᶜ # "pass_trig" ∷ᵉ []
+calibrate = varied jes (# "met") (# "met" * litN 2) ∷ᵉ #* "jets" ∷ᶜ # "pass_trig" ∷ᵉ []
 
 metHist : Analysis Jets
 metHist = hist1D "met" metAxis (# "met")
@@ -189,7 +189,7 @@ opaque
       ≡ [ filled [] "met" metAxis (q 40) (q 2) ]
   _ = refl
 
-  _ : meaning (just 1) (along calibrate metHist) ([] , q 2) (row event)
+  _ : meaning (just jes) (along calibrate metHist) ([] , q 2) (row event)
       ≡ [ filled [] "met" metAxis (q 80) (q 2) ]
   _ = refl
 ```
@@ -257,9 +257,9 @@ Section 5 calibrated one histogram. Here is the same statement for any analysis 
 
 ```agda
 calibrated : ∀ (a : Analysis Jets) w r
-           → meaning (just 1) (along calibrate a) w r
-             ≡ meaning (just 1) a w (⟦ calibrate ⟧⇒ (just 1) r)
-calibrated a w r = meaning-arr (just 1) calibrate a w r
+           → meaning (just jes) (along calibrate a) w r
+             ≡ meaning (just jes) a w (⟦ calibrate ⟧⇒ (just jes) r)
+calibrated a w r = meaning-arr (just jes) calibrate a w r
 ```
 
 On the left the calibration is part of the analysis, and runs on raw events. On the right the events were calibrated first, as in an ntuple made by somebody else. The two never disagree, so you may choose whichever is faster.
@@ -299,16 +299,16 @@ So the people who write calibrations and the people who write outputs need not k
 
 ### When the answer is no
 
-The same mathematics says when a rearrangement is *wrong*. In variation 1, `calibrate` doubles `met` from 40 to 80. Whether our event passes `met ≥ 60` depends on whether the cut comes before or after:
+The same mathematics says when a rearrangement is *wrong*. When `jes` is shifted, `calibrate` doubles `met` from 40 to 80. Whether our event passes `met ≥ 60` depends on whether the cut comes before or after:
 
 ```agda
 met≥60 : Expr Jets bool
 met≥60 = # "met" ≥ litN 60
 
-_ : length (Functor.₁ (𝕄 (just 1)) (arrˢ calibrate ⨾ whereˢ met≥60) (row event)) ≡ 1
+_ : length (Functor.₁ (𝕄 (just jes)) (arrˢ calibrate ⨾ whereˢ met≥60) (row event)) ≡ 1
 _ = refl
 
-_ : length (Functor.₁ (𝕄 (just 1)) (whereˢ met≥60 ⨾ arrˢ calibrate) (row event)) ≡ 0
+_ : length (Functor.₁ (𝕄 (just jes)) (whereˢ met≥60 ⨾ arrˢ calibrate) (row event)) ≡ 0
 _ = refl
 ```
 
@@ -316,7 +316,7 @@ The law `arr-where` says exactly what is needed to swap them: a cut on the raw e
 
 ```agda
 raw≥60 : Expr Jets bool
-raw≥60 = varied 1 (# "met") (# "met" * litN 2) ≥ litN 60
+raw≥60 = varied jes (# "met") (# "met" * litN 2) ≥ litN 60
 
 swap : (a : Analysis Jets)
      → via (arrˢ calibrate ⨾ whereˢ met≥60) a ≋ via (whereˢ raw≥60 ⨾ arrˢ calibrate) a

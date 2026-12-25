@@ -75,8 +75,8 @@ _ : ∀ u b es → binState "signal/pt" b (runEvents u (elaborate demoAnalysis) 
              ≡ histState "signal/pt" b (runStream u (elaborate demoAnalysis) es)
 _ = binState-checked demoAnalysis "signal/pt" refl
 
-_ : binState "signal/pt" 4 (runEvents (just 1) (elaborate demoAnalysis) demoEvents)
-    ≡ histState "signal/pt" 4 (runStream (just 1) (elaborate demoAnalysis) demoEvents)
+_ : binState "signal/pt" 4 (runEvents (just jes) (elaborate demoAnalysis) demoEvents)
+    ≡ histState "signal/pt" 4 (runStream (just jes) (elaborate demoAnalysis) demoEvents)
 _ = refl
 
 ------------------------------------------------------------------------

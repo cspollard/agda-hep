@@ -49,30 +49,38 @@ open import HEP.MLIR.LowerAnalysis using (nCuts; emitCutNames)
 open import HEP.Backend.Check using (Problem; showProblem)
 open import HEP.MLIR.Compile using (compile)
 
+-- The parameters shifted here, beside `jes`: of a weight, of a selection, of
+-- something else, and the scale of `met`.
+wgt sel alt mes : Param
+wgt = param "wgt"
+sel = param "sel"
+alt = param "alt"
+mes = param "mes"
+
 -- A second analysis exercising what the demo does not: `branch` without SFs,
 -- `orB`, `eqN`, `ite`, `mul`, fractional weights, a negative axis, repeated
 -- fills of one histogram, and several variations reaching a branch condition,
 -- a weight, a boolean column and observables.
 edgeAnalysis : Analysis Toy
 edgeAnalysis =
-  withSF 1 (varied 2 (lit (dec 95 2)) (lit (dec 105 2)))
-    (branch (orB (eqN (varied 3 (# "njets") (add (# "njets") (litN 1))) (litN 2))
+  withSF "trig" (varied wgt (lit (dec 95 2)) (lit (dec 105 2)))
+    (branch (orB (eqN (varied sel (# "njets") (add (# "njets") (litN 1))) (litN 2))
                  (notB (# "pass_trig")))
       (channel "a" (hist1D "d" (mkAxis 5 (negD 25 1) (dec 25 1))
                       (add (mul (# "njets") (lit (dec 5 1))) (lit (negD 2 0)))))
       (channel "b"
-         (hist1D "x" ptAxis (ite (varied 7 (# "is_barrel") (notB (# "is_barrel")))
+         (hist1D "x" ptAxis (ite (varied alt (# "is_barrel") (notB (# "is_barrel")))
                                  (# "pt") (lit (dec 3050 1))))
-        ∥ channel "b" (hist1D "x" ptAxis (varied 7 (# "pt") (mul (# "pt") (lit (dec 75 2)))))
+        ∥ channel "b" (hist1D "x" ptAxis (varied alt (# "pt") (mul (# "pt") (lit (dec 75 2)))))
         ∥ channel "b" (when (ge ptScaled (litN 100)) (hist1D "x" ptAxis (# "pt")))))
 
 -- Variations that each reach only some histograms, so most slots are copied
--- from nominal. `c/njets` is filled twice and only one fill depends on 3.
+-- from nominal. `c/njets` is filled twice and only one fill depends on `sel`.
 splitAnalysis : Analysis Toy
 splitAnalysis =
     channel "a" (hist1D "pt" ptAxis ptScaled)
-  ∥ channel "b" (withSF 0 (varied 2 (litN 2) (litN 3)) ptH)
-  ∥ channel "c" (when (varied 3 (# "pass_trig") (# "is_barrel")) nJetsH)
+  ∥ channel "b" (withSF "id" (varied wgt (litN 2) (litN 3)) ptH)
+  ∥ channel "c" (when (varied sel (# "pass_trig") (# "is_barrel")) nJetsH)
   ∥ channel "c" nJetsH
 
 -- No cuts at all, so the cutflow tensor has no rows.
@@ -85,9 +93,9 @@ flatAnalysis = hist1D "pt" ptAxis ptScaled
 twiceAnalysis : Analysis Toy
 twiceAnalysis =
     channel "alike" (ptH ∥ ptH)
-  ∥ channel "thrice" (ptH ∥ withSF 0 (varied 2 (litN 2) (litN 3)) ptH
+  ∥ channel "thrice" (ptH ∥ withSF "id" (varied wgt (litN 2) (litN 3)) ptH
                           ∥ hist1D "pt" ptAxis ptScaled)
-  ∥ channel "cancel" (nJetsH ∥ withSF 1 (lit (negD 1 0)) nJetsH)
+  ∥ channel "cancel" (nJetsH ∥ withSF "trig" (lit (negD 1 0)) nJetsH)
   ∥ channel "once" ptH
 
 -- Few bins, so most events have several jets in one, and the lanes of a batch
@@ -95,8 +103,8 @@ twiceAnalysis =
 coarseAnalysis : Analysis Jets
 coarseAnalysis =
   channel "all"
-    (  forEach "jets" (hist1D "pt" coarse (varied 1 (# "pt") (mul (# "pt") (lit (dec 125 2)))))
-     ∥ forEach "jets" (when (# "btag") (withSF 0 (varied 2 (lit (dec 5 1)) (negated 1))
+    (  forEach "jets" (hist1D "pt" coarse (varied jes (# "pt") (mul (# "pt") (lit (dec 125 2)))))
+     ∥ forEach "jets" (when (# "btag") (withSF "id" (varied wgt (lit (dec 5 1)) (negated 1))
                         (hist1D "pt" coarse (# "pt"))))
      ∥ when (# "pass_trig") (hist1D "pt" coarse (# "met")))
   ∥ channel "once" (hist1D "met" coarse (# "met"))
@@ -111,11 +119,11 @@ coarseAnalysis =
 -- Analyses that run on bound values
 ------------------------------------------------------------------------
 
--- `pt` is half the input's, and one and a half times it in variation 1. It
+-- `pt` is half the input's, and one and a half times it when `jes` is shifted. It
 -- hides the input's `pt`, which nothing here may read.
 calibration : Toy ⇒ Toy
 calibration =
-     varied 1 (mul (# "pt") (lit (dec 5 1))) (mul (# "pt") (lit (dec 15 1)))
+     varied jes (mul (# "pt") (lit (dec 5 1))) (mul (# "pt") (lit (dec 15 1)))
   ∷ᵉ # "njets" ∷ᵉ # "pass_trig" ∷ᵉ # "is_barrel" ∷ᵉ []
 
 calibratedAnalysis : Analysis Toy
@@ -123,7 +131,7 @@ calibratedAnalysis = along calibration
   (  channel "sel"
        (when (andB (# "pass_trig") (ge (# "pt") (litN 50)))
          (  hist1D "pt" ptAxis (# "pt")
-          ∥ withSF 0 (ite (ge (# "pt") (litN 100)) (litN 2) (litN 1)) nJetsH))
+          ∥ withSF "id" (ite (ge (# "pt") (litN 100)) (litN 2) (litN 1)) nJetsH))
    -- The same bin twice for one event, so through the scratch.
    ∥ channel "twice" (ptH ∥ ptH))
 
@@ -136,8 +144,8 @@ Relative = "rel" ∶ num ∷ WithHt
 
 addHt : Jets ⇒ WithHt
 addHt =
-     varied 2 (add (# "met") (litN 25)) (mul (# "met") (litN 2))
-  ∷ᵉ sumOver "jets" (varied 1 (# "pt") (mul (# "pt") (lit (dec 125 2))))
+     varied mes (add (# "met") (litN 25)) (mul (# "met") (litN 2))
+  ∷ᵉ sumOver "jets" (varied jes (# "pt") (mul (# "pt") (lit (dec 125 2))))
   ∷ᵉ ge (sumOver "jets" (# "pt")) (add (# "met") (litN 100))
   ∷ᵉ #* "jets" ∷ᶜ # "pass_trig" ∷ᵉ []
 
@@ -159,7 +167,7 @@ boundAnalysis =
      ∥ hist1D "rel" htAxis (# "rel")
      ∥ channel "cut"
          (when (andB (ge (# "ht") (litN 100)) (ge (# "rel") (# "met")))
-           (withSF 0 (ite (ge (# "ht") (litN 200)) (litN 2) (litN 1))
+           (withSF "id" (ite (ge (# "ht") (litN 200)) (litN 2) (litN 1))
              (  hist1D "ht" htAxis (# "ht")
               ∥ forEach "jets"
                   (when (ge (mul (# "pt") (litN 4)) (# "ht"))
@@ -192,18 +200,18 @@ movedAnalysis =
 -- Good jets, defined once (`HEP.DSL.Collection`)
 ------------------------------------------------------------------------
 
--- `pt` calibrated, and 25% higher in variation 1, so the cut on it lets other
+-- `pt` calibrated, and 25% higher when `jes` is shifted, so the cut on it lets other
 -- jets through. The factors multiply exactly in f64.
 goodJets : Coll Jets (("pt" , num) ∷ ("sf" , num) ∷ ("btag" , bool) ∷ [])
 goodJets =
   select "jets" (ge calibrated (litN 40))
     (  "pt"   ≔ calibrated
-     ⨾ "sf"   ≔ ite (# "btag") (varied 2 (lit (dec 5 1)) (lit (dec 25 2))) (litN 2)
+     ⨾ "sf"   ≔ ite (# "btag") (varied wgt (lit (dec 5 1)) (lit (dec 25 2))) (litN 2)
      ⨾ "btag" ≔ # "btag"
      ⨾ done)
   where
     calibrated : Expr (inner JetFields Jets) num
-    calibrated = varied 1 (# "pt") (mul (# "pt") (lit (dec 125 2)))
+    calibrated = varied jes (# "pt") (mul (# "pt") (lit (dec 125 2)))
 
 goodB : Coll Jets (("pt" , num) ∷ [])
 goodB = refine goodJets (# "btag") ("pt" ≔ # "pt" ⨾ done)
@@ -226,17 +234,17 @@ goodAnalysis =
   ∥ channel "jet"
       (forEachIn goodJets
         (  hist1D "pt" htAxis (# "pt")
-         ∥ withSF 4 (# "sf") (hist1D "wpt" htAxis (# "pt"))
+         ∥ withSF "obj" (# "sf") (hist1D "wpt" htAxis (# "pt"))
          ∥ whenAs "hard" (ge (# "pt") (# "met")) (hist1D "hard" htAxis (# "pt"))))
   ∥ channel "b" (forEachIn goodB (hist1D "pt" htAxis (# "pt")))
   ∥ channel "joint"
-      (via (weighAll 3 goodJets (# "sf"))
+      (via (weighAll "jet" goodJets (# "sf"))
         (  hist1D "met" metAxis (# "met")
          ∥ forEachIn goodB (hist1D "pt" htAxis (# "pt"))))
   -- The jets that fail have a factor too, so over the source.
   ∥ channel "ineff"
-      (via (weighAll 6 (from "jets")
-             (ite (ge (varied 1 (# "pt") (mul (# "pt") (lit (dec 125 2)))) (litN 40))
+      (via (weighAll "ineff" (from "jets")
+             (ite (ge (varied jes (# "pt") (mul (# "pt") (lit (dec 125 2)))) (litN 40))
                   (ite (# "btag") (lit (dec 5 1)) (litN 2))
                   (lit (dec 5 1))))
         (hist1D "met" metAxis (# "met")))

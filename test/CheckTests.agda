@@ -28,17 +28,17 @@ private
   _ = refl
 
   -- A scale factor inside itself, also around a loop over objects.
-  _ : check (withSF 0 (litN 2) (withSF 0 (litN 3) ptH)) ≡ duplicateSF 0 ∷ []
+  _ : check (withSF "id" (litN 2) (withSF "id" (litN 3) ptH)) ≡ duplicateSF "id" ∷ []
   _ = refl
 
-  _ : check {Jets} (withSF 1 (litN 2)
-                (forEach "jets" (withSF 1 (litN 2) (hist1D "pt" htAxis (# "pt")))))
-      ≡ duplicateSF 1 ∷ []
+  _ : check {Jets} (withSF "trig" (litN 2)
+                (forEach "jets" (withSF "trig" (litN 2) (hist1D "pt" htAxis (# "pt")))))
+      ≡ duplicateSF "trig" ∷ []
   _ = refl
 
   -- Siblings and the arms of a branch may share a slot.
-  _ : check (branch (# "pass_trig") (withSF 0 (litN 2) ptH) (withSF 0 (litN 3) ptH)
-             ∥ withSF 0 (litN 2) nJetsH) ≡ []
+  _ : check (branch (# "pass_trig") (withSF "id" (litN 2) ptH) (withSF "id" (litN 3) ptH)
+             ∥ withSF "id" (litN 2) nJetsH) ≡ []
   _ = refl
 
   _ : check (ptH ∥ hist1D "pt" (axis 20 0 300) (# "pt")) ≡ histogramClash "pt" ∷ []

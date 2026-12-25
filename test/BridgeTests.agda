@@ -23,7 +23,7 @@ private
   q = fromℕℚ
 
   step : Step Toy Toy
-  step = whereˢ (# "pass_trig") ⨾ weighˢ 0 (litN 3)
+  step = whereˢ (# "pass_trig") ⨾ weighˢ "id" (litN 3)
 
 -- A passing event is multiplied by the weight.
 _ : kept (simStep step (row (toyEvent 1 40 3 true false)) nothing)

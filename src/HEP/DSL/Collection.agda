@@ -27,7 +27,6 @@ open import Data.Bool.Base using (T; true)
 open import Data.Empty using (⊥; ⊥-elim)
 open import Data.List.Base using ([]; _∷_) renaming (_++_ to _++ˡ_)
 open import Data.Maybe.Base using (is-just)
-open import Data.Nat.Base using (ℕ)
 open import Data.Product.Base using (_,_; proj₁; proj₂)
 open import Data.String.Base using (String)
 
@@ -218,5 +217,5 @@ countObjects n (selectRef c k _) = each c done (tally n k)
 -- of the value. The slot is counted once per application, not once per object.
 -- A factor of the objects that fail, such as an inefficiency, needs the product
 -- over the source: `weighAll s (from "jets") (ite keep sf ineff)`.
-weighAll : ℕ → (C : Coll Γ gs) → Expr (inner gs Γ) num → Step Γ Γ
+weighAll : String → (C : Coll Γ gs) → Expr (inner gs Γ) num → Step Γ Γ
 weighAll s C w = weighˢ s (foldᶜ C ("x" ≔ w ⨾ done) F.product)

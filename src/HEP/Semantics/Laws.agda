@@ -11,7 +11,6 @@ open import Data.List.Properties using (++-assoc; ++-identityʳ)
 open import Data.List.Relation.Binary.Permutation.Propositional.Properties
   using (++-comm)
 open import Data.Maybe.Base using (nothing)
-open import Data.Nat.Base using (ℕ)
 open import Data.Rational.Base using (ℚ; _*_)
 import Data.Rational.Properties as ℚP
 open import Data.String.Base using (String)

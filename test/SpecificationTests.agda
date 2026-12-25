@@ -84,10 +84,10 @@ _ = refl
 ------------------------------------------------------------------------
 
 private
-  -- `pt` doubled in variation 1, which the trigger does not see.
+  -- `pt` doubled when `jes` is shifted, which the trigger does not see.
   calibrate : Toy ⇒ Toy
   calibrate =
-       varied 1 (# "pt") (mul (# "pt") (litN 2))
+       varied jes (# "pt") (mul (# "pt") (litN 2))
     ∷ᵉ # "njets" ∷ᵉ # "pass_trig" ∷ᵉ # "is_barrel" ∷ᵉ []
 
   calibrated : Analysis Toy
@@ -98,7 +98,7 @@ opaque
 
   _ : streamCutflow calibrated (toyEvent 2 40 3 true false ∷ [])
       ≡ mkCutEntry nothing "" "trigger" 1 0 (q 2) 0ℚ
-      ∷ mkCutEntry (just 1) "" "trigger" 1 0 (q 2) 0ℚ
+      ∷ mkCutEntry (just jes) "" "trigger" 1 0 (q 2) 0ℚ
       ∷ []
   _ = refl
 
@@ -108,7 +108,7 @@ opaque
 
 private
   step : Pipeline Toy Toy
-  step = cut (# "pass_trig") ⨾ᶜ plain (weighˢ 0 (litN 2)) ⨾ᶜ cut (ge (# "pt") (litN 25))
+  step = cut (# "pass_trig") ⨾ᶜ plain (weighˢ "id" (litN 2)) ⨾ᶜ cut (ge (# "pt") (litN 25))
 
   after : Analysis Toy
   after = when (# "is_barrel") ptH

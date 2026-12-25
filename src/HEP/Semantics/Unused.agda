@@ -9,7 +9,6 @@ open import Data.List.Base using ([]; _∷_)
 open import Data.Maybe.Base using (just; nothing)
 open import Data.Rational.Base using (_+_; _*_; _≤ᵇ_)
 import Data.Rational.Properties as ℚP
-open import Data.Nat.Base using (ℕ; _≡ᵇ_)
 open import Relation.Binary.PropositionalEquality
   using (_≡_; refl; sym; trans; cong; cong₂)
 open import Relation.Nullary.Decidable.Core using (does)

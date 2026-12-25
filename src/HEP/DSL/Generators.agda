@@ -24,7 +24,6 @@ open import Data.Bool.Base using (Bool; false; true; if_then_else_)
 open import Data.List.Base using (List; []; _∷_; [_]; foldl) renaming (_++_ to _++ˡ_)
 open import Data.List.Membership.Propositional using (_∉_)
 open import Data.Maybe.Base using (Maybe; just; nothing)
-open import Data.Nat.Base using (ℕ; _≡ᵇ_)
 open import Data.Nat.Show using (show)
 open import Data.Quiver using (Quiver)
 open import Data.String.Base using (String; _++_)
@@ -38,6 +37,7 @@ open import HEP.DSL.Types
 open import HEP.DSL.Expr
   using (Expr; Exprs; done; _≔_⨾_; lit; mul; showExpr; showExprAlg; foldExprs)
 open import HEP.DSL.Arrow
+open import HEP.DSL.Param using (Param)
 open import HEP.DSL.Renaming
 open import HEP.DSL.Uses
 
@@ -50,8 +50,8 @@ data Gen (Γ : Schema) : Schema → Set where
   withinᵍ : String → Gen Γ Γ
   -- A silent cut.
   keepᵍ   : Expr Γ bool → Gen Γ Γ
-  -- A scale factor, in a slot.
-  weighᵍ  : ℕ → Expr Γ num → Gen Γ Γ
+  -- A scale factor, in a named slot.
+  weighᵍ  : String → Expr Γ num → Gen Γ Γ
   -- A pure map between schemas.
   arrᵍ    : ∀ {Δ} → Γ ⇒ Δ → Gen Γ Δ
   -- Once per object of a collection, with values computed once per event.
@@ -90,7 +90,7 @@ belowᵍ : String → Gen Γ Δ → String
 belowᵍ p g = foldl joinPath p (pathᵍ g)
 
 -- Can the rows it gives, or their weights, differ from nominal under `v`?
-usesᵍ : ℕ → Gen Γ Δ → Bool
+usesᵍ : Param → Gen Γ Δ → Bool
 usesᵍ v (withinᵍ _)  = false
 usesᵍ v (keepᵍ c)    = uses v c
 usesᵍ v (weighᵍ _ w) = uses v w
@@ -99,7 +99,7 @@ usesᵍ v (eachᵍ _ es) = usesAll v es
 usesᵍ v (bindᵍ es)   = usesAll v es
 
 -- The variations its expressions name.
-varsᵍ : Gen Γ Δ → List ℕ
+varsᵍ : Gen Γ Δ → List Param
 varsᵍ (withinᵍ _)  = []
 varsᵍ (keepᵍ c)    = exprVars c
 varsᵍ (weighᵍ _ w) = exprVars w
@@ -117,7 +117,7 @@ usesᵍ-unlisted v (eachᵍ _ es)   = usesAll-unlisted v es
 usesᵍ-unlisted v (bindᵍ es)     = usesAll-unlisted v es
 
 -- The scale-factor slots its weight takes.
-slotsᵍ : Gen Γ Δ → List ℕ
+slotsᵍ : Gen Γ Δ → List String
 slotsᵍ (withinᵍ _)  = []
 slotsᵍ (keepᵍ _)    = []
 slotsᵍ (weighᵍ k _) = [ k ]
@@ -126,10 +126,10 @@ slotsᵍ (eachᵍ _ _)  = []
 slotsᵍ (bindᵍ _)    = []
 
 -- With the weight of slot `k` multiplied by `c`.
-rescaleᵍ : ℕ → Decimal → Gen Γ Δ → Gen Γ Δ
+rescaleᵍ : String → Decimal → Gen Γ Δ → Gen Γ Δ
 rescaleᵍ k c (withinᵍ s)  = withinᵍ s
 rescaleᵍ k c (keepᵍ e)    = keepᵍ e
-rescaleᵍ k c (weighᵍ j w) = weighᵍ j (if j ≡ᵇ k then mul w (lit c) else w)
+rescaleᵍ k c (weighᵍ j w) = weighᵍ j (if does (j StrP.≟ k) then mul w (lit c) else w)
 rescaleᵍ k c (arrᵍ f)     = arrᵍ f
 rescaleᵍ k c (eachᵍ r es) = eachᵍ r es
 rescaleᵍ k c (bindᵍ es)   = bindᵍ es
@@ -155,7 +155,7 @@ kindᵍ (bindᵍ _)    = maps
 -- The generators of plain steps (`HEP.DSL.Step`): cuts, weights and arrows.
 data Plainly : Gen Γ Δ → Set where
   isKeep  : (c : Expr Γ bool) → Plainly (keepᵍ c)
-  isWeigh : (k : ℕ) (w : Expr Γ num) → Plainly (weighᵍ k w)
+  isWeigh : (k : String) (w : Expr Γ num) → Plainly (weighᵍ k w)
   isArr   : (f : Γ ⇒ Δ) → Plainly (arrᵍ f)
 
 plain? : (g : Gen Γ Δ) → Maybe (Plainly g)
@@ -170,7 +170,7 @@ plain? (bindᵍ _)    = nothing
 headerᵍ : Gen Γ Δ → String
 headerᵍ (withinᵍ s)  = "channel " ++ s
 headerᵍ (keepᵍ c)    = "where " ++ showExpr c
-headerᵍ (weighᵍ k w) = "sf " ++ show k ++ " " ++ showExpr w
+headerᵍ (weighᵍ k w) = "sf " ++ k ++ " " ++ showExpr w
 headerᵍ (arrᵍ f)     = "along " ++ showArr f
 headerᵍ (eachᵍ c es) = "each " ++ refName c ++ bound es
   where
@@ -273,16 +273,16 @@ rowNamesˡ (histᵍ _ _ _) = []
 rowNamesˡ (tallyᵍ n _)  = [ n ]
 
 -- Can what it counts, or how often, differ from nominal under `v`?
-selectsˡ : ℕ → Leaf Γ → Bool
+selectsˡ : Param → Leaf Γ → Bool
 selectsˡ v (histᵍ _ _ _) = false
 selectsˡ v (tallyᵍ _ c)  = uses v c
 
 -- Can a value it observes?
-observesˡ : ℕ → Leaf Γ → Bool
+observesˡ : Param → Leaf Γ → Bool
 observesˡ v (histᵍ _ _ e) = uses v e
 observesˡ v (tallyᵍ _ _)  = false
 
-varsˡ : Leaf Γ → List ℕ
+varsˡ : Leaf Γ → List Param
 varsˡ (histᵍ _ _ e) = exprVars e
 varsˡ (tallyᵍ _ c)  = exprVars c
 

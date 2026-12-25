@@ -25,7 +25,7 @@ private
   q : ℕ → ℚ
   q = fromℕℚ
 
-  summary : List FillRecord → List (String × Maybe ℕ × ℚ × ℚ)
+  summary : List FillRecord → List (String × Maybe Param × ℚ × ℚ)
   summary = map (λ f → histPath f , varId f , value f , fillWgt f)
 
   one : ℕ → List (Event Jets)
@@ -35,7 +35,7 @@ _ : showExpr nTags
     ≡ "fold(jets; x = (btag ? 1.0 : 0.0), ; s = 0.0, ; s = (s + x), ; s)"
 _ = refl
 
-_ : variations jetAnalysis ≡ 1 ∷ []
+_ : variations jetAnalysis ≡ jes ∷ []
 _ = refl
 
 -- Jets of 60 (tagged) and 30: 90 GeV of jets fails the cut; scaled up 25% it passes. `hard` keeps jets at
@@ -55,24 +55,24 @@ _ : summary (evalStream jetAnalysis (one 0))
     ∷ ("rel/ht" , nothing , q 90 , q 1)
     ∷ ("rel/big" , nothing , q 30 , q 1)
     ∷ ("rel/ht" , nothing , q 90 , q 1)
-    ∷ ("sel/ht" , just 1 , toℚ (dec 1125 1) , q 1)
-    ∷ ("sel/njets" , just 1 , q 2 , q 1)
-    ∷ ("sel/hard" , just 1 , q 60 , q 2)
-    ∷ ("all/met" , just 1 , q 40 , q 1)
-    ∷ ("obj/lead" , just 1 , q 75 , q 1)
-    ∷ ("obj/second" , just 1 , toℚ (dec 375 1) , q 1)
-    ∷ ("obj/leadtag" , just 1 , q 60 , q 1)
-    ∷ ("obj/nhard" , just 1 , q 2 , q 1)
-    ∷ ("combo/taght" , just 1 , q 60 , q 1)
-    ∷ ("combo/gap" , just 1 , toℚ (dec 375 1) , q 1)
-    ∷ ("combo/three" , just 1 , q 3 , q 1)
-    ∷ ("jet/pt" , just 1 , q 75 , q 2)
-    ∷ ("jet/hard" , just 1 , q 60 , q 4)
-    ∷ ("jet/pt" , just 1 , toℚ (dec 375 1) , q 2)
+    ∷ ("sel/ht" , just jes , toℚ (dec 1125 1) , q 1)
+    ∷ ("sel/njets" , just jes , q 2 , q 1)
+    ∷ ("sel/hard" , just jes , q 60 , q 2)
+    ∷ ("all/met" , just jes , q 40 , q 1)
+    ∷ ("obj/lead" , just jes , q 75 , q 1)
+    ∷ ("obj/second" , just jes , toℚ (dec 375 1) , q 1)
+    ∷ ("obj/leadtag" , just jes , q 60 , q 1)
+    ∷ ("obj/nhard" , just jes , q 2 , q 1)
+    ∷ ("combo/taght" , just jes , q 60 , q 1)
+    ∷ ("combo/gap" , just jes , toℚ (dec 375 1) , q 1)
+    ∷ ("combo/three" , just jes , q 3 , q 1)
+    ∷ ("jet/pt" , just jes , q 75 , q 2)
+    ∷ ("jet/hard" , just jes , q 60 , q 4)
+    ∷ ("jet/pt" , just jes , toℚ (dec 375 1) , q 2)
     -- With `ht` up at 112.5 the second jet, at 30, drops below 0.3 of it.
-    ∷ ("rel/big" , just 1 , q 60 , q 1)
-    ∷ ("rel/ht" , just 1 , toℚ (dec 1125 1) , q 1)
-    ∷ ("rel/ht" , just 1 , toℚ (dec 1125 1) , q 1)
+    ∷ ("rel/big" , just jes , q 60 , q 1)
+    ∷ ("rel/ht" , just jes , toℚ (dec 1125 1) , q 1)
+    ∷ ("rel/ht" , just jes , toℚ (dec 1125 1) , q 1)
     ∷ []
 _ = refl
 
@@ -81,9 +81,9 @@ _ : summary (evalStream jetAnalysis (one 1))
     ≡ ("all/met" , nothing , q 20 , q 1) ∷ ("obj/nhard" , nothing , q 0 , q 1)
     ∷ ("combo/taght" , nothing , q 0 , q 1) ∷ ("combo/gap" , nothing , q 0 , q 1)
     ∷ ("combo/three" , nothing , q 3 , q 1)
-    ∷ ("all/met" , just 1 , q 20 , q 1) ∷ ("obj/nhard" , just 1 , q 0 , q 1)
-    ∷ ("combo/taght" , just 1 , q 0 , q 1) ∷ ("combo/gap" , just 1 , q 0 , q 1)
-    ∷ ("combo/three" , just 1 , q 3 , q 1) ∷ []
+    ∷ ("all/met" , just jes , q 20 , q 1) ∷ ("obj/nhard" , just jes , q 0 , q 1)
+    ∷ ("combo/taght" , just jes , q 0 , q 1) ∷ ("combo/gap" , just jes , q 0 , q 1)
+    ∷ ("combo/three" , just jes , q 3 , q 1) ∷ []
 _ = refl
 
 -- A cut inside `forEach` counts jets: of the two, one is at least as hard as
@@ -92,6 +92,6 @@ _ : map (λ c → cutVar c , passN c , failN c)
         (filterᵇ (λ c → does (cutPath c StrP.≟ "jet"))
                  (cutflowStream jetAnalysis (one 0)))
     ≡ (nothing , 1 , 0) ∷ (nothing , 1 , 1)
-    ∷ (just 1 , 1 , 0) ∷ (just 1 , 1 , 1) ∷ []
+    ∷ (just jes , 1 , 0) ∷ (just jes , 1 , 1) ∷ []
 _ = refl
 

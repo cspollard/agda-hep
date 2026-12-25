@@ -47,7 +47,7 @@ private
 
   nom up : Universe
   nom = nothing
-  up  = just 1
+  up  = just jes
 
   n : _ → _
   n = fromℕℚ

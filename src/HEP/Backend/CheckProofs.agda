@@ -18,10 +18,10 @@ open import Data.List.Properties using (++-conicalˡ; ++-conicalʳ)
 open import Data.List.Relation.Binary.Pointwise using (Pointwise; []; _∷_)
   renaming (++⁺ to Pointwise-++)
 open import Data.List.Relation.Binary.Pointwise using () renaming (refl to Pointwise-refl)
-open import Data.Nat.Base using (ℕ; _≡ᵇ_)
-open import Data.Nat.Properties using (_≟_; ≡ᵇ⇒≡)
 open import Data.Rational.Base using (ℚ; _*_)
 import Data.Rational.Properties as ℚP
+open import Data.String.Base using (String)
+open import Data.String.Properties using (_≟_)
 open import Data.Sum.Base using (_⊎_; inj₁; inj₂)
 open import Relation.Binary.PropositionalEquality
   using (_≡_; _≢_; refl; sym; trans; cong; subst)
@@ -57,7 +57,7 @@ unrepeated _≟′_ (x ∷ xs) () | yes _
 unrepeated _≟′_ (x ∷ xs) q  | no x∉ = ¬Any⇒All¬ xs x∉ ∷ unrepeated _≟′_ xs q
 
 -- `a` with every weight of slot `k` multiplied by `c`.
-rescale : ∀ {Γ} → ℕ → Decimal → Analysis Γ → Analysis Γ
+rescale : ∀ {Γ} → String → Decimal → Analysis Γ → Analysis Γ
 rescale k c empty     = empty
 rescale k c (a ∥ b)   = rescale k c a ∥ rescale k c b
 rescale k c (leaf l)  = leaf l
@@ -90,7 +90,7 @@ private
   concatMap-pw f g h (x ∷ xs) = Pointwise-++ (h x) (concatMap-pw f g h xs)
 
   -- The membership test of `reapplied`.
-  elemᵇ : ℕ → List ℕ → Bool
+  elemᵇ : String → List String → Bool
   elemᵇ n = any (λ x → does (n ≟ x))
 
   elem-true : ∀ n xs → n ∈ xs → elemᵇ n xs ≡ true

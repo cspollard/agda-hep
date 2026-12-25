@@ -17,7 +17,6 @@ open import Data.List.Relation.Binary.Permutation.Propositional
   using (_↭_; refl; ↭-reflexive; ↭-trans)
 open import Data.List.Relation.Binary.Permutation.Propositional.Properties
   using (map⁺)
-open import Data.Nat.Base using (ℕ)
 open import Data.Product.Base using (_,_)
 open import Data.String.Base using (String)
 open import Relation.Binary.PropositionalEquality using (_≡_; sym; trans; cong)

@@ -16,6 +16,7 @@ open import Relation.Nullary.Decidable.Core using (Dec; yes; no)
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
+open import HEP.DSL.Param using (_≟ᵖ_)
 
 private
   variable
@@ -82,7 +83,7 @@ notB a    ≟ᴱ notB b    with a ≟ᴱ b
 ite a b c ≟ᴱ ite d e f with a ≟ᴱ d | b ≟ᴱ e | c ≟ᴱ f
 ... | just refl | just refl | just refl = just refl
 ... | _         | _         | _         = nothing
-varied v a b ≟ᴱ varied u c d with v ≟ᴺ u | a ≟ᴱ c | b ≟ᴱ d
+varied v a b ≟ᴱ varied u c d with v ≟ᵖ u | a ≟ᴱ c | b ≟ᴱ d
 ... | yes refl | just refl | just refl = just refl
 ... | _        | _         | _         = nothing
 fold r a b c o ≟ᴱ fold s d e f p with refEq r s

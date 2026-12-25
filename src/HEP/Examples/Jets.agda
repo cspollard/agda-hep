@@ -11,6 +11,7 @@ open import Data.Product.Base using (_×_; _,_)
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.DSL.Notation
+open import HEP.Examples.Toy public using (jes)
 -- Qualified, like `Control.Foldl`: `F.sum`, `F.zipWith` and so on.
 open import HEP.DSL.Fold as F
   using (Fold; mkFold; over; sumOver; countOf; maxOver; anyOf; allOf; leadingOf)
@@ -33,20 +34,20 @@ htAxis    = axis 20 0 500
 metAxis   = axis 10 0 200
 countAxis = axis 8 0 8
 
--- Variation 1 scales every jet's `pt` up by 25%, which moves sums, the cut on
+-- `jes` scales every jet's `pt` up by 25%, which moves sums, the cut on
 -- them, and the number of jets above `met`.
 ht nJets nTags hardHt : Expr Jets num
-ht     = sumOver "jets" (varied 1 (# "pt") (# "pt" * lit (dec 125 2)))
+ht     = sumOver "jets" (varied jes (# "pt") (# "pt" * lit (dec 125 2)))
 nJets  = countOf "jets"
 nTags  = sumOver "jets" (ite (# "btag") (litN 1) (litN 0))
 hardHt = sumOver "jets"
-           (ite (varied 1 (# "pt") (# "pt" * lit (dec 125 2)) ≥ # "met")
+           (ite (varied jes (# "pt") (# "pt" * lit (dec 125 2)) ≥ # "met")
                 (# "pt") (litN 0))
 
 private
-  -- `pt` of one jet, shifted by variation 1.
+  -- `pt` of one jet, shifted by `jes`.
   ptUp : Expr (inner JetFields Jets) num
-  ptUp = varied 1 (# "pt") (# "pt" * lit (dec 125 2))
+  ptUp = varied jes (# "pt") (# "pt" * lit (dec 125 2))
 
 -- Folds that are not sums. `secondLargest` is written out: the state is the
 -- two largest values seen, and the result is one of them.
@@ -92,7 +93,7 @@ jetAnalysis =
       (when (# "pass_trig" ∧ ht ≥ litN 100)
         (hist1D "ht" htAxis ht
          ∥ hist1D "njets" countAxis nJets
-         ∥ withSF 0 (litN 1 + nTags) (hist1D "hard" htAxis hardHt)))
+         ∥ withSF "btag" (litN 1 + nTags) (hist1D "hard" htAxis hardHt)))
   ∥ channel "all" (hist1D "met" metAxis (# "met"))
   ∥ channel "obj"
       ( when anyTag
@@ -108,11 +109,11 @@ jetAnalysis =
   -- inside it counts jets.
   ∥ channel "jet"
       (when (# "pass_trig")
-        (withSF 1 (litN 1 + nTags)
+        (withSF "btag" (litN 1 + nTags)
           (forEach "jets"
-            ( hist1D "pt" htAxis (varied 1 (# "pt") (# "pt" * lit (dec 125 2)))
-            ∥ when (varied 1 (# "pt") (# "pt" * lit (dec 125 2)) ≥ # "met")
-                (withSF 2 (ite (# "btag") (litN 2) (litN 1))
+            ( hist1D "pt" htAxis (varied jes (# "pt") (# "pt" * lit (dec 125 2)))
+            ∥ when (varied jes (# "pt") (# "pt" * lit (dec 125 2)) ≥ # "met")
+                (withSF "jet-btag" (ite (# "btag") (litN 2) (litN 1))
                   (hist1D "hard" htAxis (# "pt")))))))
   -- Event values inside the loop: `ht` is computed once per event, moves with
   -- the variation, and each jet is compared with it.

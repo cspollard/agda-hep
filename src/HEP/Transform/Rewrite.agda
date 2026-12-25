@@ -15,7 +15,6 @@ module HEP.Transform.Rewrite where
 open import Data.Bool.Base using (Bool; true; false; _∧_)
 open import Data.List.Base using (List; []; _∷_; _++_)
 open import Data.Maybe.Base using (Maybe; just; nothing)
-open import Data.Nat.Properties using () renaming (_≟_ to _≟ᴺ_)
 open import Data.Nat.Show using (show)
 open import Data.String.Base using (String) renaming (_++_ to _++ₛ_)
 import Data.String.Properties as StrP
@@ -145,12 +144,12 @@ combine (guard c a) (guard d b) with c ≟ᴱ d
   in just (rewritten (guard c e)
              (≋-trans (≋-sym guard-∥) (guard-cong c p))
              (("share cut " ++ₛ showExpr c) ∷ l))
-combine (withSF k v a) (withSF j w b) with k ≟ᴺ j | v ≟ᴱ w
+combine (withSF k v a) (withSF j w b) with k StrP.≟ j | v ≟ᴱ w
 ... | yes refl | just refl =
   let rewritten c p l = merge a b
   in just (rewritten (withSF k v c)
              (≋-trans (≋-sym (withSF-∥ k v)) (withSF-cong k v p))
-             (("share sf " ++ₛ show k ++ₛ " " ++ₛ showExpr v) ∷ l))
+             (("share sf " ++ₛ k ++ₛ " " ++ₛ showExpr v) ∷ l))
 ... | _ | _ = nothing
 combine _ _ = nothing
 

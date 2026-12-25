@@ -17,6 +17,7 @@ open import Data.Nat.Base using (ℕ; suc; _∸_)
 open import Data.Rational.Base using (ℚ; _*_; _-_; _≤ᵇ_)
 open import Data.String.Base using (String)
 
+open import HEP.DSL.Param using (Param)
 open import HEP.DSL.Types
 open import HEP.DSL.Variations using (Universe)
 open import HEP.DSL.Generators using (Leaf; histᵍ; tallyᵍ)
@@ -39,7 +40,7 @@ record FillRecord : Set where
   constructor mkFill
   field
     histPath : String
-    varId    : Maybe ℕ
+    varId    : Maybe Param
     fillAxis : Axis
     value    : ℚ
     fillWgt  : ℚ

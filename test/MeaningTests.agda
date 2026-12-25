@@ -64,7 +64,7 @@ opaque
 
 private
   loop : Analysis Jets
-  loop = withSF 0 (litN 3) (forEach "jets" (channel "jet" (hist1D "pt" htAxis (# "pt"))))
+  loop = withSF "id" (litN 3) (forEach "jets" (channel "jet" (hist1D "pt" htAxis (# "pt"))))
 
 opaque
   unfolding meaning
@@ -80,10 +80,10 @@ opaque
 ------------------------------------------------------------------------
 
 private
-  -- `pt` doubled in variation 1.
+  -- `pt` doubled with `jes` shifted.
   calibrate : Toy ⇒ Toy
   calibrate =
-       varied 1 (# "pt") (mul (# "pt") (litN 2))
+       varied jes (# "pt") (mul (# "pt") (litN 2))
     ∷ᵉ # "njets" ∷ᵉ # "pass_trig" ∷ᵉ # "is_barrel" ∷ᵉ []
 
   calibrated : Analysis Toy
@@ -99,7 +99,7 @@ opaque
 opaque
   unfolding meaning
 
-  _ : meaningEvent (just 1) calibrated event
+  _ : meaningEvent (just jes) calibrated event
       ≡ ticked [] "(pt >= 50.0)" true (q 2)
       ∷ filled [] "pt" ptAxis (q 80) (q 2)
       ∷ []
