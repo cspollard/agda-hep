@@ -55,7 +55,7 @@ evalExpr u row e = foldExpr (evalExprAlg u) e row
 evalExprs : ∀ {Γ fs} → Universe → Row Γ → Exprs Γ fs → ORow fs
 evalExprs u row es = foldExprs (evalExprAlg u) es row
 
--- What an arrow between schemas means (`docs/Categories.md`, "Arrows"): a function
+-- What an arrow between schemas means (`docs/Language.md`): a function
 -- on rows, one for each universe. What it does is in `HEP.Semantics.Arrow`.
 ⟦_⟧⇒ : ∀ {Γ Δ} → Γ ⇒ Δ → Universe → Row Γ → Row Δ
 ⟦ f ⟧⇒ u row = readArr (evalExpr u row) row f

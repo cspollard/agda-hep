@@ -1,6 +1,6 @@
 {-# OPTIONS --without-K --safe #-}
 
--- The bridge to the effects of `docs/Categories.md`: a plain step is a
+-- The bridge to the effects of `docs/Language.md`: a plain step is a
 -- Kleisli arrow of `P X = V → ℚ × (1 + X)` (`Sim` of `HEP.Category.Effect`),
 -- and it is the map that `𝕄` (`HEP.Semantics.Generators`) gives.
 --

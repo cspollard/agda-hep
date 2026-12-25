@@ -1,12 +1,10 @@
 # agda-hep: notes for agents
 
-An Agda DSL for HEP analyses with proofs, compiled through MLIR. **The purpose is simulation-based inference** ([`docs/Model.md`](docs/Model.md)): read that first. **The means is an algebra of analyses**: steps are Kleisli arrows of weighted bags, analyses are observations of them in commutative monoids, transport is precomposition. Read [`docs/Categories.md`](docs/Categories.md) before adding any construct, [`docs/Semantics.md`](docs/Semantics.md) before touching the DSL or rewrites, and [`docs/roadmap.md`](docs/roadmap.md) for what is next and what is open. [`README.md`](README.md) has the layout and the list of documents.
+An Agda DSL for HEP analyses with proofs, compiled through MLIR. **The purpose is simulation-based inference** ([`docs/Model.md`](docs/Model.md)): read that first. **The means is an algebra of analyses.** Read [`docs/Language.md`](docs/Language.md) before adding a construct or touching the DSL, its meaning or the rewrites. [`docs/roadmap.md`](docs/roadmap.md) is the only plan. [`README.md`](README.md) has the layout.
 
 ## State
 
-**Stage L1 of `docs/Model.md` is done**: the inference pipeline end to end, with one worked example (`HEP.Examples.Counting`). What comes next is in `docs/roadmap.md`, "After L1". The theory is in `HEP.Stats`, over the interfaces `HEP.Stats.Measures` and `Processes`, which `qbs` satisfies (`HEP.QBS.Instance`); `HEP.Stats.Model` is an older toy.
-
-The loop over events is built:
+The loop over events is built, and so is the theory from simulation to a likelihood (`HEP.Stats`, over the interfaces `Measures` and `Processes`, which `qbs` satisfies: `HEP.QBS.Instance`), with one example (`HEP.Examples.Counting`). `HEP.Stats.Model` is an older toy.
 
 - `Analysis` is the free presheaf of commutative monoids on the leaves and generators of `HEP.DSL.Generators`. `guard`, `each`, `hist1D` and the rest are pattern synonyms for its terms. A `Step` is a chain of generators and `via` its action; a `Pipeline` also records on the way, and is what a `do` block builds.
 - `meaning` (`HEP.Semantics.Meaning`) is the one meaning. `HEP.Semantics.Specification` defines fills, bins and cutflows as images of it. `Eval`, `Cutflow`, the core and the kernels are proved to agree (`HEP.Semantics.Meaning.*`, `HEP.MLIR.KernelSpec`).
@@ -33,8 +31,8 @@ make rt-test             # compile kernels with LLVM/MLIR 23 and compare with th
 - Do not edit `deps/*`: they are separate repositories.
 - `HEP.Semantics.Specification` is the specification of fills, histogram bins and cutflows: images of `meaning`. It must not import `HEP.Backend.Eval` or `HEP.Backend.Cutflow`, even indirectly. A change to meaning starts at `meaning` (`records` and `gen`) and the specification, then the laws, then the evaluators and the core with their agreement proofs (`HEP.Semantics.Meaning.*`), then the lowering, then `rt-test`.
 - Say what is proved and what is only tested.
-- Do not over-document. A document gives the big picture and points to code; details go in module comments; finished plans are deleted, as git keeps them.
-- A new construct is a pure map, a step or an observation (`docs/Categories.md`), and comes with its meaning and its laws. In the syntax it is a new generator or leaf (`HEP.DSL.Generators`), with one clause in `gen` (`HEP.Semantics.Generators`) or `payloadˡ` (`HEP.Semantics.Output`). That file also lists what else it needs. Weights multiply and are never merged by addition (`Σw²`).
+- Do not over-document. A document gives the big picture and points to code; details go in module comments. Plans go in `docs/roadmap.md` and nowhere else, and are deleted when finished, as git keeps them. A new document needs the user's agreement.
+- A new construct is a pure map, a step or an observation (`docs/Language.md`), and comes with its meaning and its laws. In the syntax it is a new generator or leaf (`HEP.DSL.Generators`), with one clause in `gen` (`HEP.Semantics.Generators`) or `payloadˡ` (`HEP.Semantics.Output`). That file also lists what else it needs. Weights multiply and are never merged by addition (`Σw²`).
 - New test modules are `test/*Tests.agda`; `make check` picks them up. `HEP.Everything` is generated, do not edit it.
 
 ## Things that cost time

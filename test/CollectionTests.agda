@@ -1,7 +1,7 @@
 {-# OPTIONS --without-K --safe #-}
 
--- Collections as values (`HEP.DSL.Collection`): the examples of
--- `docs/Collections.md` over `Jets`, what goes wrong without them, the weights
+-- Collections as values (`HEP.DSL.Collection`): examples
+-- over `Jets`, what goes wrong without them, the weights
 -- and the cutflow rows. All by evaluation, so these are tests on a few events;
 -- the laws are in `HEP.Semantics.Collection`.
 module CollectionTests where

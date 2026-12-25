@@ -1,6 +1,6 @@
 {-# OPTIONS --without-K --safe #-}
 
--- Renamings (`docs/Categories.md`, "Arrows") and their action on expressions. A
+-- Renamings (`docs/Language.md`) and their action on expressions. A
 -- renaming from `Δ` into `Γ` gives, for each column of `Δ`, a column of `Γ` of
 -- the same type. Identity and composite renamings act as the identity and the
 -- composite (`rename-id`, `rename-∘`), as equalities of syntax.

@@ -1,6 +1,6 @@
 {-# OPTIONS --without-K --safe #-}
 
--- What an arrow between schemas means (`docs/Categories.md`, "Arrows"):
+-- What an arrow between schemas means (`docs/Language.md`):
 -- `⟦ f ⟧⇒`, a function on rows for each universe (`HEP.Semantics.Expr`).
 --
 --   * `lookup-val`, `lookup-coll`: column by column, what it holds;

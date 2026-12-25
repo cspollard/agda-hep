@@ -1,6 +1,6 @@
 {-# OPTIONS --without-K --safe #-}
 
--- From a histogram of the DSL to a likelihood (`docs/Model.md`, L1c). If each
+-- From a histogram of the DSL to a likelihood (`docs/Model.md`). If each
 -- event fills it at most once, then
 --
 --   * on data, its contents are the counts that the likelihood is about;

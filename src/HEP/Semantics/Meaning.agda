@@ -1,6 +1,6 @@
 {-# OPTIONS --without-K --safe #-}
 
--- THE meaning (`docs/Semantics.md`): `meaning u a` gives, for an event, a bag of
+-- THE meaning (`docs/Language.md`): `meaning u a` gives, for an event, a bag of
 -- records in the universe `u`. A record holds values, never expressions.
 --
 --   * `meaning` is `HEP.Category.FreePresheaf.Extend.interpret` in the presheaf of

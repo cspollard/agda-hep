@@ -1,6 +1,6 @@
 {-# OPTIONS --without-K --safe #-}
 
--- Bags of weighted values (`docs/Categories.md`), here
+-- Bags of weighted values (`docs/Language.md`), here
 -- lists read up to order. Weights multiply and are never added together, since
 -- `Σw²` is not a function of the merged weight.
 module HEP.Category.Bag where

@@ -16,7 +16,7 @@
 -- all that are used is proved here (`usesᵍ-unlisted`, `selectsˡ-unlisted`,
 -- `observesˡ-unlisted`), the listing being syntax too. What is proved of these
 -- facts against the meaning is in `HEP.Semantics.Constructs`, and their lowering
--- to the core in `HEP.Core.Elaborate`. `docs/Categories.md`, "Adding a generator
+-- to the core in `HEP.Core.Elaborate`. `docs/Language.md`, "Adding a generator
 -- or a leaf", lists what a new one needs.
 module HEP.DSL.Generators where
 

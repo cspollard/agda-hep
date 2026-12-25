@@ -1,7 +1,7 @@
 {-# OPTIONS --without-K --safe #-}
 
 -- Covariances between bins, `Σ yᵢyⱼ` over events, transform correctly under any
--- two linear maps of the bins (`docs/Categories.md`). The theorem is
+-- two linear maps of the bins (`docs/Language.md`). The theorem is
 -- `HEP.Semantics.Counters.Cov.cov-lin`; here it is used on two events.
 module CovarianceTests where
 

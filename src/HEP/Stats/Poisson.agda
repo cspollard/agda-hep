@@ -1,6 +1,6 @@
 {-# OPTIONS --without-K --safe #-}
 
--- Poisson data (`docs/Model.md`, §4, L1c): its likelihood is one case of
+-- Poisson data (`docs/Model.md`, §4): its likelihood is one case of
 -- `HEP.Stats.Likelihood`, unbinned or binned, and is a count times a shape.
 module HEP.Stats.Poisson where
 

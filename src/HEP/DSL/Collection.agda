@@ -1,6 +1,6 @@
 {-# OPTIONS --without-K --safe #-}
 
--- Collections as values (`docs/Collections.md`, stage 1). A `Coll Γ gs` is a
+-- Collections as values (`docs/Language.md`). A `Coll Γ gs` is a
 -- collection computed from one of the row: for each object of a source column,
 -- in order, those that pass one cut, each with a tuple of computed fields `gs`.
 -- It is a pure map: it has no weights and records nothing.

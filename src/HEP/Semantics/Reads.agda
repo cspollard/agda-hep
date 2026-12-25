@@ -1,7 +1,7 @@
 {-# OPTIONS --without-K --safe #-}
 
 -- What a renaming means on rows, expressions and core programs
--- (`docs/Categories.md`, "Arrows"). `Reads ρ r r′` says that `r` holds, at the
+-- (`docs/Language.md`). `Reads ρ r r′` says that `r` holds, at the
 -- column `ρ` gives, what `r′` holds at each column. Then on `r` the renaming of
 -- a thing does what the thing does on `r′`:
 --

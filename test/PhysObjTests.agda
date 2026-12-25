@@ -1,7 +1,7 @@
 {-# OPTIONS --without-K --safe #-}
 
 -- Steps with weights only, `P X = K × (1 + X)`: laws, and the counterexamples
--- that shaped the design (`docs/Categories.md`). Self-contained; the
+-- that shaped the design (`docs/Language.md`). Self-contained; the
 -- general versions are in `HEP.Category.Effect`.
 module PhysObjTests where
 

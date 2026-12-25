@@ -1,6 +1,6 @@
 {-# OPTIONS --without-K --safe #-}
 
--- The likelihood of a model fitted to runs (`docs/Model.md`, L1d): a Poisson
+-- The likelihood of a model fitted to runs (`docs/Model.md`): a Poisson
 -- term for each bin, with the interpolated yields of `HEP.Stats.Interpolation`.
 --
 --   * For any interpolation `I`, it is the likelihood of the fitted model (`fit`).
@@ -146,7 +146,7 @@ module _
 
 -- One sample, run at all points: interpolating its histograms linearly is
 -- unbiased for the yields that `L̂` uses. The likelihood itself is not linear in
--- them, so this does not make `L̂` unbiased (finite simulation, after L1).
+-- them, so this does not make `L̂` unbiased (finite simulation).
 interpolated-unbiased
   : ∀ (a : Analysis Γ) h → fillsOnceAt h a ≡ true
   → ∀ (u : Fin (suc m) → Universe) (nn : ∀ s r → NonNegative (fillWeight (u s) a h r))

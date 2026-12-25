@@ -1,6 +1,6 @@
 {-# OPTIONS --without-K --safe #-}
 
--- Interpolating between runs (`docs/Model.md`, L1d). We can run at finitely
+-- Interpolating between runs (`docs/Model.md`). We can run at finitely
 -- many points only, and need yields at every `θ`:
 --
 --   runs κ₁ … κₘ ──contents──▶ m histograms ──I──▶ a histogram for each θ

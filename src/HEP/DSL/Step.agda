@@ -1,6 +1,6 @@
 {-# OPTIONS --without-K --safe #-}
 
--- Steps: what is done to an event before it is observed (`docs/Categories.md`).
+-- Steps: what is done to an event before it is observed (`docs/Language.md`).
 -- The steps from `Γ` to `Δ` are the chains of generators
 -- (`HEP.DSL.Generators`), the maps of the free category on them, and `via k a`,
 -- the analysis `a` after the step `k`, is their action on analyses
@@ -55,8 +55,7 @@ infixr 5 _⨾_
 _⨾_ : Step Γ Δ → Step Δ Θ → Step Γ Θ
 _⨾_ = _◅◅_
 
--- The cut, the weight and the arrow, to compose with `⨾`: `where`, `weigh` and
--- `arr` of `docs/Categories.md`.
+-- The cut, the weight and the arrow, to compose with `⨾`.
 whereˢ : Expr Γ bool → Step Γ Γ
 whereˢ c = keepᵍ c ◅ ε
 

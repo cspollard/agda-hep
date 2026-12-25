@@ -1,6 +1,6 @@
 {-# OPTIONS --without-K --safe #-}
 
--- The bridge to the effects of `docs/Categories.md` (`HEP.Semantics.Bridge`) on
+-- The bridge to the effects of `docs/Language.md` (`HEP.Semantics.Bridge`) on
 -- concrete events: a plain step as an arrow of `Sim`, and as the map of `𝕄`.
 module BridgeTests where
 

@@ -1,85 +1,44 @@
 # `agda-hep`
 
-A prototype Agda library (`--without-K --safe`): a language for HEP analyses with a mathematical meaning and proofs, compiled to native kernels through MLIR.
+A prototype language for HEP analyses, in Agda (`--without-K --safe`), with a mathematical meaning and proofs, compiled to native kernels through MLIR.
 
-**The purpose is simulation-based inference:** constructing, from simulated events, how to infer the parameters of a model from observed ones. A model is a family of measures, an analysis is a kernel, a loop over simulation computes a family of integrals, and those integrals determine the likelihood. [`docs/Model.md`](docs/Model.md) says what the whole pipeline means and what we do next.
+**The purpose is simulation-based inference:** constructing, from simulated events, how to infer the parameters of a model from observed ones. [`Model.md`](docs/Model.md) says what that means, and what is proved of it. **The means is an algebra of analyses:** steps that are combined, composed and moved by operations with laws. The [introduction](docs/Introduction.lagda.md) ([on the web](https://cspollard.github.io/agda-hep/)) follows one event through it.
 
-**The means is an algebra of analyses:** steps that are combined, composed and transported by operations with laws, from which the compiled code follows. [What an analysis means](docs/Introduction.lagda.md) ([on the web](https://cspollard.github.io/agda-hep/)) follows one event through it.
-
-**Status.** The loop over events is built: analyses over a typed schema of columns and collections, with systematic variations, scale factors, histograms and cutflows. They have one meaning. The evaluators, and the kernel in a model of the MLIR operations, are proved to agree with it. The printed MLIR and the compiled code are tested against it. The first stage of the inference side is done (`HEP/Stats`), with one worked example from a model to a likelihood (`HEP/Examples/Counting`). It proves that simulation estimates integrals without bias, that the likelihood is the density of the data, and when it stays so with yields interpolated between runs, all from an interface to measures and Poisson processes, which [`qbs`](https://github.com/cspollard/qbs) is proved to satisfy, assuming excluded middle. There is no convenient way yet to run a kernel on your own data, and performance is not tuned.
-
-## Architecture
-
-```mermaid
-flowchart LR
-  DSL["Analysis DSL\n(HEP.DSL.Analysis)"] --> ALG["AnalysisAlg R\nfoldAnalysis"]
-  DSL --> STATIC["Static: schema & SF audit"]
-  DSL --> SPEC["Specification\n(images of meaning)"]
-  ALG --> EVAL["Eval, Cutflow\n(proved to agree with it)"]
-  DSL --> CORE["HEP.Core\n(reducers)"]
-  CORE --> MLIR["HEP.MLIR.LowerAnalysis\n(agda-mlir)"]
-  MLIR --> C["native kernels"]
-  SPEC -. "differential test" .-> C
-  ALG --> SHOW["Show: pretty printer"]
-```
-
-## Map of the source tree
-
-Per-module detail lives in the rendered HTML (`make html`); this is only the layering.
-
-| Layer | Where | What |
-| --- | --- | --- |
-| Foundations | `HEP/Variation`, `HEP/ScaleFactor`, `HEP/Category/*` | Variation families, SF slot bitmasks, `Selective`, dense histograms; the category of commutative monoids and the free presheaf of them on leaves. |
-| DSL | `HEP/DSL/*` | Column schemas, the typed `Expr`, `Analysis` (the free presheaf of commutative monoids over the generators of `HEP.DSL.Generators`, with the usual names as notation), steps (chains of generators) and pipelines (steps that record on the way, built by `do`-notation), renamings and arrows between schemas, selections of collections as values, surface combinators, algebras, pretty printer. |
-| Backends | `HEP/Backend/*`, `HEP/Transform/*` | `Static` (+ proofs), `Check` (what must hold before compiling), `Plan` (tensor layout), `Eval` and `Cutflow` evaluators, `Optimize` (proved `deadBranchElim`). |
-| Examples | `HEP/Examples/*` | A toy schema of scalar columns and one with jets, each with a demo analysis, and `Counting`, a binned experiment from model to likelihood. |
-| Semantics | `HEP/Semantics*`, `HEP/Transform/Rewrite` | Equivalence of analyses, proven laws, and proof-carrying rewrites. `HEP/Semantics/Meaning*`: one meaning of an analysis, a natural transformation, with the evaluators proved to be its images. |
-| Core | `HEP/Core/*` | Reducers, fold algebras, and the core program an analysis elaborates into (proved against the specification). |
-| MLIR lowering | `HEP/MLIR/*`, `runtime/` | `Compile` (checked entry point), lowerings through `agda-mlir` (the analysis one proved against a model), stats AD, the kernels' C header and differential test. |
-| Inference | `HEP/Stats/{Measures,Finite,Estimate,Likelihood,Poisson,Histogram,Interpolation,Fit}` | The interface to measures and a finite instance, unbiased estimates from simulation, likelihoods in general and for Poisson data, the likelihood of a DSL histogram, and interpolation between runs. |
-| Physics | `HEP/Physics/*`, `HEP/Stats/Model`, `HEP/Reals/*`, `HEP/Jet/*` | Kinematics, IRC-safety interface, a toy `profileNLL`; adapters to `agda-reals` and `agda-jet`. |
-| `qbs` | `HEP/QBS/Instance*` | `qbs` satisfies the interface of the inference side (`make qbs`). `HEP/QBS/Adapter` is an unused stub. |
-| Entry points | `HEP.agda`, `exe/Main.agda`, `exe/Emit.agda` (kernel test generator), `test/`, `docs/*.lagda.md` | `HEP.Everything` is generated by `make everything`; tests, the introduction and the tutorial are checked by `make check`. |
-
-## Quick Start
-
-Requires Agda 2.7.0.1, with `agda-stdlib` v2.3 and `agda-categories` (tested at `02be9337`) listed in `~/.agda/libraries`. The other libraries are submodules (in an existing clone, `git submodule update --init`):
-
-```bash
-git clone --recurse-submodules https://github.com/cspollard/agda-hep.git
-cd agda-hep
-
-# Check layout, library, tests and tutorial (--safe), and the executables
-make RAMLIMIT=4G check
-
-# Compile the MLIR kernels and compare them with the specification
-# (needs LLVM with MLIR, e.g. `brew install llvm`; override with LLVM_BIN=...)
-make rt-test
-
-# Render the documentation site to ./html (optionally serve on :8888); needs pandoc
-make html
-make htmlserve
-```
-
-To invoke Agda directly:
-
-```bash
-agda -i src -i test -i exe test/Tests.agda
-```
+**Status.** Built: analyses over typed columns and collections, with systematic variations, scale factors, histograms and cutflows. The evaluators, and the kernels in a model of MLIR, are proved to agree with one meaning; the printed MLIR and the compiled code are tested against it. From simulation to a likelihood there is a theory, proved over an interface to measures that [`qbs`](https://github.com/cspollard/qbs) satisfies, and one worked example. There is no convenient way yet to run a kernel on your own data, and performance is not tuned.
 
 ## Documentation
 
-Start with the first three. Details are in the comments of the modules they point to.
-
 | | |
 |---|---|
-| [`Model.md`](docs/Model.md) | the big picture: what simulation-based inference means here, and the plan |
+| [`Model.md`](docs/Model.md) | what simulation-based inference means here |
 | [`Introduction.lagda.md`](docs/Introduction.lagda.md) | what an analysis means, following one event (checked by Agda) |
 | [`Tutorial.lagda.md`](docs/Tutorial.lagda.md) | from an analysis to a compiled kernel (checked by Agda) |
-| [`Categories.md`](docs/Categories.md) | the design of the language, and how to add to it |
-| [`Semantics.md`](docs/Semantics.md) | what each construct means, and which laws are proved |
-| [`Collections.md`](docs/Collections.md) | collections as values |
-| [`Parameters.md`](docs/Parameters.md) | a proposal, for review: named parameters and points of parameter space |
-| [`backends.md`](docs/backends.md) | from an analysis to a kernel: what is proved, what is tested |
-| [`roadmap.md`](docs/roadmap.md) | what is next, and what is open |
-| [`qbs-requests.md`](docs/qbs-requests.md) | what [`qbs`](https://github.com/cspollard/qbs) gives the theory, and what could move there |
+| [`Language.md`](docs/Language.md) | the reference: constructs, laws, kernels, and how to add to them |
+| [`roadmap.md`](docs/roadmap.md) | the plan |
+
+## Source
+
+| Where | What |
+| --- | --- |
+| `HEP/DSL` | the language: schemas, expressions, steps, analyses, `do`-notation |
+| `HEP/Semantics`, `HEP/Category` | the meaning, the specification, the laws, and the category theory under them |
+| `HEP/Backend`, `HEP/Transform` | static report, checks, evaluators, rewrites |
+| `HEP/Core`, `HEP/MLIR`, `runtime` | the core of reducers, the lowering to MLIR, the C interface and its test |
+| `HEP/Stats`, `HEP/QBS` | estimates and likelihoods over an interface to measures, and its instance from `qbs` |
+| `HEP/Examples` | two schemas with analyses, and `Counting`, from a model to a likelihood |
+| `HEP/Physics`, `HEP/Reals`, `HEP/Jet` | adapters to `agda-reals` and `agda-jet`, not connected to the language |
+
+## Quick start
+
+Requires Agda 2.7.0.1, with `agda-stdlib` v2.3 and `agda-categories` (tested at `02be9337`) in `~/.agda/libraries`. The other libraries are submodules, pinned to commits of their `main`.
+
+```bash
+git clone https://github.com/cspollard/agda-hep.git
+cd agda-hep
+git submodule update --init
+
+make RAMLIMIT=4G check   # layout, library, tests, tutorial, executables
+make rt-test             # compile kernels and compare them with the specification (LLVM/MLIR 23; LLVM_BIN=...)
+make qbs                 # the instance from qbs (slow the first time)
+make html                # the documentation site, in ./html (needs pandoc)
+```

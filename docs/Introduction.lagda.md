@@ -6,14 +6,6 @@ The idea in one paragraph:
 
 > An event is a row of values. A **step** (a cut, a weight, a calibration, a loop over jets) turns one row into some weighted rows, and steps compose. An **analysis** is built from histograms and cutflow rows by adding analyses together and putting steps in front of them. Its **meaning** is the bag of records it makes from an event. There is only one sensible way to define that meaning, and every output (fills, histogram bins, cutflows, compiled kernels) is computed from it.
 
-**Why bother with categories?** Because analysts already rely on facts such as these, usually without saying so:
-
-- calibrating the events and then running an analysis is the same as running an analysis with the calibration built in;
-- two histograms of the same jets need one loop, not two;
-- a sample can be split into files and the results added.
-
-In most frameworks each fact is a convention that every piece of code must keep. Here each follows from what kind of thing a step, an analysis or an output *is*, so it holds for every analysis you can write. The kinds have names, such as functor and natural transformation. Each name is a short way of saying "you may rearrange this, and nothing changes". Sections 2 to 6 introduce them one at a time, and section 7 collects what they buy.
-
 The code blocks are checked by Agda when the library is built. An equation proved by `refl` is a computation that Agda has run.
 
 ```agda
@@ -29,11 +21,7 @@ open import Data.Product.Base using (_,_)
 open import Data.Rational.Base using (ℚ; 1ℚ)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _◅_)
 open import Relation.Binary.PropositionalEquality using (_≡_; refl; trans)
-open import Categories.Category.Core using (Category)
 open import Categories.Functor.Core using (Functor)
-open import Categories.NaturalTransformation.Core using (NaturalTransformation)
-
-open import HEP.Category.CMon using (CMon)
 
 open import HEP.Category.Fold using (mkMoments)
 open import HEP.Core.Elaborate using (elaborate)
@@ -50,7 +38,7 @@ open import HEP.Examples.Jets using (Jets; JetFields; jet; jetEvent; htAxis; met
 open import HEP.Semantics using (_≋_)
 open import HEP.Semantics.Generators
 open import HEP.Semantics.Meaning
-open import HEP.Semantics.Observe using (module Output; module Post)
+open import HEP.Semantics.Observe using (module Output)
 open import HEP.Semantics.Step using (via-fuse; arr-where)
 open import HEP.Semantics.Weighted using (extend)
 open import HEP.Semantics.Meaning.Cutflow using (count)
@@ -224,17 +212,7 @@ _ = refl
 
 **What this gives you.** Homomorphisms are what makes it correct to split a sample into chunks and add the results, in any order. That is `hadd`. For bins it is `binState-++` in [`HEP.Semantics.PerEvent`](../src/HEP/Semantics/PerEvent.agda).
 
-## 7. What the categorical view buys you
-
-Each question on the left is one that comes up in a real analysis. Each answer holds for *every* analysis, because it comes from the kind of thing involved and not from looking inside.
-
-| You ask | Answer | Because |
-|---|---|---|
-| May I name a selection and reuse it anywhere? | yes | the meaning of steps is a **functor** |
-| Is calibrating first the same as calibrating inside? | yes | the meaning of analyses is **natural** |
-| Can two analyses share one loop over the jets? | yes | steps act on **commutative monoids** |
-| Can I split the sample, and add the results? | yes | outputs over events are **homomorphisms** |
-| May I move a cut before a calibration? | only if you rewrite the cut | they are different maps in `𝕂` |
+## 7. What this buys
 
 ### A functor: chains mean chains
 
@@ -276,27 +254,6 @@ oneLoop a b = via-fuse eachJet
 
 `≋` means that every event gives the same fills, up to order. The order does change: two loops fill all of `a` first, and one loop takes turns. That is why the monoid must be *commutative*, and why it matters that a histogram does not depend on the order of its fills.
 
-### Two ends: a profunctor
-
-An analysis has an input end and an output end, and each can be extended on its own:
-
-```text
-raw event ──step──▶ event ══analysis══▶ records ──homomorphism──▶ result
-          (goes in front)                        (goes behind)
-```
-
-At the input end things run *backwards*. A calibration takes raw events to calibrated ones, and so it takes an analysis of *calibrated* events to an analysis of *raw* ones. This is called contravariance. At the output end things run forwards: a way to summarise records turns an analysis that gives records into one that gives counts. Something with one end of each kind is called a **profunctor**. In Haskell, `dimap before after` extends both ends of one.
-
-What this buys is that **the two ends do not interfere**. You may summarise and then add up over the rows of a step, or add up and then summarise. This says that a homomorphism `h` at the output end is natural in the input end:
-
-```agda
-output-end : ∀ {X} (h : Category._⇒_ CMon Bag X)
-           → NaturalTransformation (Output.𝕆 Bag) (Output.𝕆 X)
-output-end = Post.post
-```
-
-So the people who write calibrations and the people who write outputs need not know about each other. It is also why a kernel can keep running totals, and never store a list of records. (The library proves the two halves and that they commute, as above. It does not yet package them as an `agda-categories` profunctor.)
-
 ### When the answer is no
 
 The same mathematics says when a rearrangement is *wrong*. In variation 1, `calibrate` doubles `met` from 40 to 80. Whether our event passes `met ≥ 60` depends on whether the cut comes before or after:
@@ -325,62 +282,8 @@ swap = arr-where calibrate met≥60 raw≥60 (λ { u (_ ∷ _ ∷ _ ∷ []) → 
 
 This is worth having when the calibration is expensive and the cut removes most events. The other "no" is in section 6: squaring is not a homomorphism, so `Σy²` cannot be added up fill by fill.
 
-### The primitives, by what they are
+## 8. Where to read next
 
-| Primitive | What it is | What you may do |
-|---|---|---|
-| `_⨾_` | composition in `𝕊` | regroup a chain; cut it and name the parts |
-| `guard`, `withSF`, `channel`, `each`, `along` | a step acting on analyses, at the input end | move it onto the events; share it between analyses |
-| `_∥_`, `empty` | the commutative monoid of analyses | reorder and regroup; drop what is empty |
-| `hist1D`, `tally` | leaves | choose what they mean: the rest follows |
-| a variation `u` | a choice of functor, `𝕄 u` | treat each variation as an analysis of its own |
-| counts, sums | homomorphisms, at the output end | split the work, and add the results |
-
-### Why it scales
-
-Suppose there are ten kinds of step and five kinds of output. If each pair can interact, there are fifty cases to get right, and a new step adds five more. Here a step is described once, by the rows it gives, and an output once, by how it adds, and the naturality above covers every pair.
-
-That is the state of the mathematics. The code is close to that. The evaluators read a step only through its rows, so they need nothing new. A new step still says a few things about its syntax, such as which variations it reads and how to rename it, proves that they agree with its rows, and gives its lowering into the core ([the list](Categories.md#adding-a-generator-or-a-leaf)).
-
-## 8. From here to a kernel
-
-```text
-DSL = terms  ──meaning──▶  bag of records  ──homomorphisms──▶  fills, bins, cutflow
-     │                                                                  ║
-     └──elaborate──▶ core ──lower──▶ kernel ─────────────────────────▶  the same bins
-```
-
-| Claim | Status |
-|---|---|
-| Fills, bins and the cutflow are *defined* from `meaning` | `HEP.Semantics.Specification` |
-| The evaluator's fills are those, in the same order | proved: `embeds-event`, `embeds-stream` |
-| The cutflow evaluator agrees. The keys must be distinct, which `compile` checks | proved: `cutflow-event`, `cutflow-stream` |
-| The core's bins agree | proved: `binState-content` |
-| The core emits the records of `meaning`, in order, if the keys are distinct | proved: `core-meaning` |
-| The kernel fills what the specification says, for an analysis that compiles | proved, in a model of the MLIR operations: `kernel-bin-spec`, `kernel-cut-spec` |
-| The printed MLIR and the compiled code do the same | tested: `make rt-test` |
-
-**What is the definition.** [`HEP.Semantics.Specification`](../src/HEP/Semantics/Specification.agda): each output is an image of `meaning`. The evaluator [`HEP.Backend.Eval`](../src/HEP/Backend/Eval.agda) is a fast way to compute the same, and is proved to.
-
-**What is missing.** "The good jets" can be a value that folds and loops use ([`HEP.DSL.Collection`](../src/HEP/DSL/Collection.agda)), but an arrow cannot yet pass it to an existing analysis. Results are not yet typed, so ratios, efficiencies and merged bins are outside the library.
-
-## 9. Words
-
-| Word | Here |
-|---|---|
-| category | things, and arrows between them that compose. `𝕊`: schemas and steps |
-| functor | a translation that respects composition. `𝕄 u`: from steps to functions on rows |
-| commutative monoid | things that can be added in any order, with a zero: bags, histograms, counts |
-| homomorphism | a map that respects adding: a sum, a count, a projection |
-| presheaf (of commutative monoids) | one commutative monoid for each schema, which steps act on backwards |
-| contravariant | running backwards: a step from `Γ` to `Δ` takes analyses of `Δ` to analyses of `Γ` |
-| profunctor | something with an input end and an output end, each of which can be extended without disturbing the other |
-| free | satisfying the laws and nothing else, so that choosing what leaves mean decides everything |
-| natural transformation | a map between presheaves that respects steps: transport |
-
-## 10. Where to read next
-
-- [`Tutorial.lagda.md`](Tutorial.lagda.md): using the DSL, from an analysis to a compiled kernel.
+- [`Tutorial.lagda.md`](Tutorial.lagda.md): from an analysis to a compiled kernel.
 - [`Model.md`](Model.md): what the whole pipeline means, from parameters to inference.
-- [`Categories.md`](Categories.md): the design, the table of laws, and how to add a construct.
-- [`Semantics.md`](Semantics.md): what each construct of the DSL means, and the laws for rewriting analyses.
+- [`Language.md`](Language.md): the reference, with the laws and what is proved.

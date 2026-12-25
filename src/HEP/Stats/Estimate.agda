@@ -1,6 +1,6 @@
 {-# OPTIONS --without-K --safe #-}
 
--- Simulation estimates integrals (`docs/Model.md`, L1b): a run of any analysis,
+-- Simulation estimates integrals (`docs/Model.md`): a run of any analysis,
 -- on enough draws that stand for a measure, is unbiased for the integral of its
 -- integrand.
 open import HEP.Stats.Measures using (Measures)

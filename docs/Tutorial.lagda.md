@@ -173,4 +173,4 @@ make RAMLIMIT=4G check
 make rt-test
 ```
 
-[`backends.md`](backends.md) describes the kernels, and what `rt-test` does and does not show.
+[`Language.md`](Language.md#kernels) says how to call the kernels, what is proved of them, and what is only tested.

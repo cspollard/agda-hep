@@ -1,11 +1,27 @@
-# Simulation-based inference: what it means, and the plan
+# Simulation-based inference: what it means
 
-**The purpose of this project is simulation-based inference (SBI).** We cannot evaluate the density of what a detector records, but we can simulate it. From simulation we construct how to infer parameters from observed data. Steps, folds, weights and kernels are plumbing for that. This document says what the whole pipeline means, so that each part has a place in it.
+**The goal is the likelihood** `L(θ) = p(data | θ)`: how probable the observed data are, for each value of the model's parameters. We cannot compute it, because it integrates over everything in an event that is not observed. We can simulate events. This is simulation-based inference (SBI), and the purpose of this project.
 
-How sure each claim is:
+**We approximate it by integrals, and the integrals by finite weighted samples.**
+
+```
+target        ∫ f dμ_θ              fixed, and unknown
+estimator     Σᵢ wᵢ f(xᵢ)           random, because the sample is
+its variance  estimated from the same sample, by Σᵢ (wᵢ f(xᵢ))²
+```
+
+With the normalisation in the weights the estimator is unbiased, and it tends to the target as the sample grows. The likelihood built from such estimates then tends to the true one in the limits, and under the conditions, of §3 and §4. The data need not be binned: a histogram is one choice of `f`, with a convenient likelihood.
+
+**Independent events give the structure we use.**
+
+- Every analysis of a sample is a sum over events, `Σᵢ φ(eᵢ)`. That is our choice, and it is what makes samples split, merge and reorder. It also gives the coherence laws: changing the events and then summing is one sum (§2).
+- For independent events of the same law, such a sum is what the law of large numbers is about, so it converges and its error can be estimated (§3).
+- The event is the unit. What one event gives, such as its jets, may be correlated, and is combined before events are added.
+
+Steps, folds, weights and kernels are the plumbing for this. How sure each claim below is:
 
 - **[proved]** in the library;
-- **[checked]** proved in [`ModelTests`](../test/ModelTests.agda), for finite measures with rational weights;
+- **[checked]** proved in [`ModelTests`](../test/ModelTests.agda), for finite measures with rational weights, or in [`SampleTests`](../test/SampleTests.agda);
 - **[qbs]** proved in `qbs`, for s-finite measures;
 - **[argued]** a standard fact or a short argument, not formalised here.
 
@@ -18,7 +34,7 @@ data                                                                            
 inference   Θ × Bag Y ──likelihood──▶ [0,∞)      then      (Θ → [0,∞)) ──▶ answer
 ```
 
-`Θ` holds the parameters, `Z` what happened in an event (never observed), `X` what is recorded, and `Y` what the analysis keeps: a bin, a few variables, the output of a network. `M` is measures, which are rates and not probabilities.
+`Θ` holds the parameters, `Z` what happened in an event (never observed), `X` what is recorded, and `Y` what the analysis keeps: a few variables, the output of a network, a bin. `M` is measures, which are rates and not probabilities.
 
 1. **The model is a family of measures** `μ_θ : M X`. It is an integral over all of `Z`. That is why its density cannot be computed, and why it can be sampled.
 2. **An analysis is a step `X → M Y`**, the same for data and simulation. It gives the measure `ν_θ` on `Y`.
@@ -26,15 +42,15 @@ inference   Θ × Bag Y ──likelihood──▶ [0,∞)      then      (Θ →
 4. **The likelihood is a density** between Poisson processes, and `ν_θ` determines it (§4).
 5. **Inference is a function of the likelihood**: maximise it, profile it, or integrate it against a prior (§5).
 
-**There are three ways to use simulation**, all of them folds over events:
+**There are three main ways to use simulation**, all of them folds over events:
 
 | Method | What the fold computes | What is learned |
 |---|---|---|
-| Template fit | the integrals `ν_θ(bin)` | the density on a finite `Y`: a histogram *is* a density **[checked]** (`is-density`) |
 | Learned ratio | a loss, and its gradient | the density ratio itself, for any `Y` |
+| Template fit | the integrals `ν_θ(bin)` | the density on a finite `Y`: a histogram *is* a density **[checked]** (`is-density`) |
 | Learned summary | features of each event | a better `Y`, for either of the above |
 
-For the second, let `p = r ⊙ q`, the measure with density `r` against `q`. The loss `∫ s² dq − 2 ∫ s dp` is two integrals that simulation estimates without knowing `r`, and `s = r` minimises it **[checked]** (`loss`). So training a network is this same integration, with the network's weights as further parameters.
+For the first, let `p = r ⊙ q`, the measure with density `r` against `q`. The loss `∫ s² dq − 2 ∫ s dp` is two integrals that simulation estimates without knowing `r`, and `s = r` minimises it **[checked]** (`loss`). So training a network is this same integration, with the network's weights as further parameters.
 
 ## 2. Steps, and folds as families of integrals
 
@@ -52,7 +68,9 @@ A step is a kernel. It pushes measures forward and pulls integrands back:
 - `B → V`: an integral for each `b`. A histogram is the case of indicators of bins;
 - `Θ → V`: an integral for each `θ`, which is *a function of the parameters* **[checked]** (`one-pass`).
 
-Histograms are not special here. They are on the data side (§4).
+Histograms are not special here.
+
+**Events that are independent stay so.** A step applied to `n` independent draws gives `n` independent draws, from the image of their law **[checked]** (`draws-step`). So a calibrated or smeared sample is again a sample.
 
 A fold over the *objects* of one event is part of the integrand, and need not be an integral itself: `leading` is not additive.
 
@@ -65,8 +83,10 @@ E[Σᵢ wᵢ f(xᵢ)] = n · ∫ f dμ          E[Σᵢ φ(eᵢ)] = n · E_P[φ]
 ```
 
 - **A sample is more than the measure it stands for.** `Σw²` depends on the entries and not only on the measure, so weights are never merged by addition **[checked]** (`same-measure`).
-- **`Σy²` estimates the variance**, with `y` an event's total in a bin, if the number of events is Poisson **[argued]**. For a fixed number of events it is too large **[checked]** (`square-of-total`).
+- **`Σy²` estimates the variance of the estimator**, with `y` what one event adds to it, if the number of events is Poisson: the variance is then `∫ y²` **[qbs]** (`campbell-var`), which `Σy²` estimates like any other integral. For a fixed number of events it is too large **[checked]** (`square-of-total`). It is an estimate too, and a poor one from few entries or a few large weights. It covers the size of the simulated sample, and neither systematics nor the fluctuation of the data.
 - **Negative weights need no signed measures.** The weight is part of the entry, and `w · f x` is a signed *integrand* **[checked]** (`split`).
+
+**The estimates converge.** If `w · f x` has a finite variance `σ²`, the mean of `n` independent draws is off by `ε` or more with probability at most `σ²/(n ε²)` **[qbs]** (`weak-law-rate`). It is not yet stated for a run of an analysis: `Measures` has no order on its numbers, so it cannot say this.
 
 **Scale factors are importance sampling from the simulated measure to the data measure:**
 
@@ -89,14 +109,26 @@ In general, a likelihood is the density of a model's data against one reference 
 PPP ν_θ = L(θ, –) ⊙ Exp ρ          L(θ; y₁ … yₙ) = e^(−ν_θ(Y)) · ∏ᵢ g_θ(yᵢ)          Exp ρ = Σₙ ρⁿ / n!
 ```
 
-So the extended likelihood is derived, not chosen. For `n` events it is also **[checked]** (`likelihood`). Every method of §1 supplies `g_θ`:
+So the extended likelihood is derived, not chosen. For `n` events it is also **[checked]** (`likelihood`). It holds for any `Y`, binned or not.
 
-- **Binned:** `ρ` counts bins and `g_θ` is the histogram. This is the product of Poisson terms, up to a factor without `θ` **[proved]** (`bins`).
-- **Learned:** `ρ = ν_{θ₀}` and `g_θ` is the learned ratio. The yield `ν_θ(Y)` is still an integral.
+**What simulation must supply is `ν_θ(Y)` and `g_θ`.** The first is an integral. The second is a density, and *a density at a point is not an integral over a finite sample*. There are several ways to get it from integrals:
 
-**An event must give at most one `y`.** If one event can fill two bins, the counts are not independent and neither formula holds. This is where disjoint bins matter. `fillsOnceAt` finds the safe case. For such a histogram the contents on data are the counts, and on simulation they are unbiased for the yields in the likelihood, provided simulation with its scale factors describes the data (`Describes`) **[proved]** (`data-counts`, `estimates-data`).
+| `Y` | `g_θ` | Error beyond that of the integrals |
+|---|---|---|
+| any | a learned ratio to `ν_{θ₀}`, the minimum of a loss (§1) | the class of functions, and the training |
+| continuous | a smoothed sample | the width of the smoothing |
+| finite: bins | the histogram | none, for the binned data |
 
-A poor choice of `Y` makes the likelihood less informative, not wrong. An error in `ν_θ` makes it wrong. Independent measurements multiply, so a constraint term is the likelihood of other data that shares some of `θ`.
+If `ν_θ = Σₛ cₛ(θ) νₛ`, such as signal and background, only the finitely many `gₛ` are needed (§5).
+
+**In the limit** of a large sample, for fixed data and at each `θ` that is simulated, `L̂(θ) → L(θ)` if the estimated `g_θ` converges at the observed `yᵢ` **[argued]**. For bins this follows from the convergence of the yields, since a Poisson term is continuous in its yield. Otherwise the last column must vanish too: more simulation alone is not enough. That the best fit converges needs more, a limit that is uniform in `θ`.
+
+**A lemma: disjoint bins are independent.** If each event gives at most one bin, the likelihood of Poisson data is a product of Poisson terms, one for each bin, up to a factor without `θ` **[proved]** (`observed`, `bins`): the counts are independent. It is useful, and nothing above requires it.
+
+- In general *an event must give at most one `y`*, or the `y`s are not a Poisson process and the formula fails. Several values from one event are one `y`, a tuple. If one event can fill two bins the counts are correlated.
+- `fillsOnceAt` finds the safe histograms. For such a histogram the contents on data are the counts, and on simulation they are unbiased for the yields in the likelihood, provided simulation with its scale factors describes the data (`Describes`) **[proved]** (`data-counts`, `estimates-data`).
+
+A poor choice of `Y` makes the likelihood less informative, not wrong: binning is such a choice. An error in `ν_θ` makes it wrong. Independent measurements multiply, so a constraint term is the likelihood of other data that shares some of `θ`.
 
 ## 5. Parameters
 
@@ -121,16 +153,16 @@ A point may shift several parameters. At a point that is run, nothing is assumed
 | Finite simulation | `ν̂` in place of `ν` | its variance; a likelihood term for the sample itself |
 | Normalising by the sum of generated weights | `ν̂` becomes a ratio of sums | a normalisation known beforehand |
 | Points and interpolation | `I`, by the hypothesis `Interpolates` | more points |
-| A learned ratio is not the minimum | `g_θ` | the loss, calibration on simulation |
+| A learned ratio is not the minimum, or a smoothed density is too wide | `g_θ` | the loss, calibration on simulation; the width |
 | Asymptotic formulas | the answer | the size of the data |
 
-The likelihood is not linear in `ν`, so an unbiased `ν̂` does not give an unbiased likelihood **[argued]**.
+More simulation does nothing for a wrong model, for the interpolation, or for the asymptotic formulas. The likelihood is not linear in `ν`, so an unbiased `ν̂` does not give an unbiased likelihood, but it can still converge (§4) **[argued]**.
 
 ## 7. Two instances
 
 The theory is stated against a small interface with two instances:
 
-| | Finite, in the core | [`qbs`](qbs-requests.md) |
+| | Finite, in the core | [`qbs`](https://github.com/cspollard/qbs) |
 |---|---|---|
 | Measures | bags of weighted points | s-finite |
 | Numbers | `ℚ`, any sign | `[0,∞]`, signed integrands |
@@ -139,18 +171,16 @@ The theory is stated against a small interface with two instances:
 
 Rows hold rational data, so every analysis is measurable with nothing to prove **[qbs]** (`Disc⊣Forget`).
 
-## 8. Plan
+## 8. What is built
 
-**L1. The pipeline, end to end.** The first stage, and the one to get right. It adds no construct to the DSL and changes no kernel.
-
-| Part | Deliverable | State |
+| Part | What is proved | Where |
 |---|---|---|
-| L1a. Interface | measures, integrals, kernels, densities; a finite instance | proved: `HEP.Stats.{Measures,Finite}`; `qbs` is an instance, with its Poisson processes, assuming excluded middle: `HEP.QBS.Instance` |
-| L1b. Folds | one run of *any* analysis estimates its integrals, without bias | proved: `HEP.Semantics.Meaning.Integrand`, `HEP.Stats.Estimate` |
-| L1c. Likelihood | in general; for Poisson data, unbinned and binned; for a shape alone | proved: `HEP.Stats.{Likelihood,Poisson}`, and `HEP.Stats.Histogram` for histograms of the DSL |
-| L1d. Inference | results at points, any interpolation, the homomorphism criterion | proved: `HEP.Stats.{Interpolation,Fit}`, for histograms of the DSL |
-| L1e. One example | a histogram of four bins with a background and one systematic, from model to likelihood, simulated through the DSL | proved, from the theorems above: [`HEP.Examples.Counting`](../src/HEP/Examples/Counting.agda) |
+| Interface | measures, integrals, kernels and densities, with a finite instance and `qbs` | `HEP.Stats.{Measures,Finite}`, `HEP.QBS.Instance` |
+| Folds | one run of *any* analysis estimates its integrals, without bias | `HEP.Semantics.Meaning.Integrand`, `HEP.Stats.Estimate` |
+| Likelihood | in general; for Poisson data, unbinned and binned; for a shape alone; for histograms of the language | `HEP.Stats.{Likelihood,Poisson,Histogram}` |
+| Inference | results at points, any interpolation, and when it is a homomorphism | `HEP.Stats.{Interpolation,Fit}` |
+| One example | four bins, a background and one systematic, from model to likelihood, simulated by an analysis | [`HEP.Examples.Counting`](../src/HEP/Examples/Counting.agda) |
 
-- *Done:* the example's likelihood is proved to be the density of its data, given exact `ν` at the points and `Interpolates` between them, and its `ν̂` is proved unbiased. Every approximation it uses is a named hypothesis or a named function, listed at the top of the module.
+The example's likelihood is the density of its data, given exact `ν` at the points and `Interpolates` between them, and its `ν̂` is unbiased. Every approximation it uses is a named hypothesis or function, listed at the top of the module.
 
-What follows L1 is in the [roadmap](roadmap.md).
+**Not yet proved: convergence** (§§3, 4), of a run of any analysis and then of the likelihood. It is on the [roadmap](roadmap.md).

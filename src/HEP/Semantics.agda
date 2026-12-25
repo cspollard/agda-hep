@@ -8,7 +8,7 @@
 -- deliberately ignored: every histogram content is a sum over fills
 -- (`≋-observe`). Cutflows are NOT preserved by `≋`.
 --
--- See `docs/Semantics.md`.
+-- See `docs/Language.md`.
 module HEP.Semantics where
 
 open import Data.Bool.Base using (true; false; if_then_else_)

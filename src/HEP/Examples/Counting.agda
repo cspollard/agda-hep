@@ -1,6 +1,6 @@
 {-# OPTIONS --without-K --safe #-}
 
--- One experiment, from a model to an inference (stage L1 of `docs/Model.md`): a
+-- One experiment, from a model to an inference (`docs/Model.md`): a
 -- signal, a background, one systematic, and a histogram of four bins. It is
 -- built from the theorems of `HEP.Stats`, over any `Measures` and `Processes`;
 -- `qbs` has both (`HEP.QBS.Instance`).
