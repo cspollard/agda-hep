@@ -49,7 +49,7 @@ ptAxis    = axis 30 0 300
 nJetsAxis = axis 10 0 10
 ```
 
-The selection is that of `demoAnalysis` in [`HEP.Examples.Toy`](../src/HEP/Examples/Toy.agda), written as a pipeline:
+The selection is that of `demoAnalysis` in [`HEP.Examples.Toy`](../src/HEP/Examples/Toy.agda), written as a `do` block:
 
 - in the channel `"signal"`, keep events that pass the trigger and have $p_T \ge 25$;
 - apply a scale factor in the slot `id`: `2` in the barrel, `3` in the endcap;
@@ -74,7 +74,7 @@ demo = buildAnalysis do
   fillHist "njets" nJetsAxis (# "njets")
 ```
 
-`# "pt"` looks the column up at type-checking time, so a misspelled name or a wrong type does not typecheck. The operators are in [`HEP.DSL.Notation`](../src/HEP/DSL/Notation.agda): `*`, `+`, the comparisons `≥ ≤ > < ==`, `¬`, `∧` and `∨`, from tightest to loosest. They have the standard library's names, so import the ones you use. The `do` block ([`HEP.DSL.Surface`](../src/HEP/DSL/Surface.agda)) builds a `Pipeline`, and `buildAnalysis` turns it into an `Analysis`: first-order data that every backend can inspect.
+`# "pt"` looks the column up at type-checking time, so a misspelled name or a wrong type does not typecheck. The operators are in [`HEP.DSL.Notation`](../src/HEP/DSL/Notation.agda): `*`, `+`, the comparisons `≥ ≤ > < ==`, `¬`, `∧` and `∨`, from tightest to loosest. They have the standard library's names, so import the ones you use. The `do` block ([`HEP.DSL.Surface`](../src/HEP/DSL/Surface.agda)) builds a `Step` ([`HEP.DSL.Step`](../src/HEP/DSL/Step.agda)), and `buildAnalysis` turns it into an `Analysis`: first-order data that every backend can inspect.
 
 `applyCondSF` is one weight that chooses, so what follows it runs once. `demoAnalysis` uses `condSF`, which runs the body once in each arm. The two mean the same (`HEP.Semantics.Step.meaning-condSF`).
 

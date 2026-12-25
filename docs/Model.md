@@ -169,7 +169,7 @@ The theory is stated against a small interface with two instances:
 | Logic | constructive | excluded middle, as a parameter |
 | Gives | all but `exp`: the likelihood for `n` events | all of it |
 
-Rows hold rational data, so every analysis is measurable with nothing to prove **[qbs]** (`Disc⊣Forget`).
+Rows hold rational data, so every analysis is measurable with nothing to prove **[qbs]** (`Disc⊣Forget`). `HEP.Stats.Measures` takes every space to be discrete, `Θ` too, so it does not say that a likelihood is measurable in `θ` ([roadmap](roadmap.md)).
 
 ## 8. What is built
 

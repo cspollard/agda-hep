@@ -4,7 +4,7 @@ Start here. The purpose of `agda-hep` is simulation-based inference: we cannot w
 
 The idea in one paragraph:
 
-> An event is a row of values. A **step** (a cut, a weight, a calibration, a loop over jets) turns one row into some weighted rows, and steps compose. An **analysis** is built from histograms and cutflow rows by adding analyses together and putting steps in front of them. Its **meaning** is the bag of records it makes from an event. There is only one sensible way to define that meaning, and every output (fills, histogram bins, cutflows, compiled kernels) is computed from it.
+> An event is a row of values. A **step** (a cut, a weight, a calibration, a loop over jets) turns one row into some weighted rows, may record things on the way, and steps compose. An **analysis** is a step that passes no row on: it is built from histograms and cutflow rows by adding analyses together and putting steps in front of them. Its **meaning** is the bag of records it makes from an event. There is only one sensible way to define that meaning, and every output (fills, histogram bins, cutflows, compiled kernels) is computed from it.
 
 The code blocks are checked by Agda when the library is built. An equation proved by `refl` is a computation that Agda has run.
 
@@ -14,13 +14,11 @@ The code blocks are checked by Agda when the library is built. An equation prove
 module Introduction where
 
 open import Data.Bool.Base using (true; false)
-open import Data.List.Base using (List; []; _∷_; [_]; map; length)
+open import Data.List.Base using (List; []; _∷_; [_]; _++_; map; length)
 open import Data.List.Relation.Binary.Permutation.Propositional using (_↭_)
 open import Data.Product.Base using (_,_)
 open import Data.Rational.Base using (ℚ; 1ℚ)
-open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _◅_)
-open import Relation.Binary.PropositionalEquality using (_≡_; refl; trans)
-open import Categories.Functor.Core using (Functor)
+open import Relation.Binary.PropositionalEquality using (_≡_; refl)
 
 open import HEP.Category.Fold using (mkMoments)
 open import HEP.Core.Elaborate using (elaborate)
@@ -31,14 +29,13 @@ open import HEP.DSL.Analysis hiding (tally)
 open import HEP.DSL.Arrow
 open import HEP.DSL.Generators
 open import HEP.DSL.Notation using (_≥_; _*_)
-open import HEP.DSL.Step using (Step; via; _⨾_; whereˢ; arrˢ)
+open import HEP.DSL.Step using (Step; pass; _⨾_; whereˢ; arrˢ)
 open import HEP.Semantics.Expr using (⟦_⟧⇒)
 open import HEP.Examples.Jets using (Jets; JetFields; jes; jet; jetEvent; htAxis; metAxis)
 open import HEP.Semantics using (_≋_)
-open import HEP.Semantics.Generators
 open import HEP.Semantics.Meaning
 open import HEP.Semantics.Observe using (module Output)
-open import HEP.Semantics.Step using (via-fuse; arr-where)
+open import HEP.Semantics.Step using (rows; rows-⨾; recorded; meaning-⨾; ⨾-fuse; arr-where)
 open import HEP.Semantics.Weighted using (extend)
 open import HEP.Semantics.Meaning.Cutflow using (count)
 open import HEP.Semantics.Specification using (meaningEvent)
@@ -60,7 +57,7 @@ event = jetEvent 2 40 ((60 , true) ∷ (70 , false) ∷ []) true
 
 ## 2. Steps
 
-A **step** from a schema `Γ` to a schema `Δ` says what is done to an event before anything is recorded. What follows it reads `Δ`. The basic ones are the *generators*:
+A **step** from a schema `Γ` to a schema `Δ` says what is done to an event before what follows it, which reads `Δ`. It is built from `pass`, which passes the row on, by putting *generators* in front:
 
 | Generator | From one row, it gives |
 |---|---|
@@ -71,30 +68,30 @@ A **step** from a schema `Γ` to a schema `Δ` says what is done to an event bef
 | `withinᵍ s` | the row, now in the channel `s` |
 | `eachᵍ r es` | one row for each object of the collection `r`, with values `es` computed once |
 
-Steps are chained with `◅`, and `ε` ends the chain. They are in [`HEP.DSL.Generators`](../src/HEP/DSL/Generators.agda). This one enters a channel, asks for the trigger, and then looks at each jet. `# "pass_trig"` is a scalar column by name, and `#* "jets"` a collection:
+The generators are in [`HEP.DSL.Generators`](../src/HEP/DSL/Generators.agda) and steps in [`HEP.DSL.Step`](../src/HEP/DSL/Step.agda). `guard`, `channel` and `each` are notation for `keepᵍ`, `withinᵍ` and `eachᵍ` in front of something. This step enters a channel, asks for the trigger, and then looks at each jet. `# "pass_trig"` is a scalar column by name, and `#* "jets"` a collection:
 
 ```agda
 eachJet : Step Jets (inner JetFields Jets)
-eachJet = withinᵍ "sr" ◅ keepᵍ (# "pass_trig") ◅ eachᵍ (#* "jets") done ◅ ε
+eachJet = channel "sr" (guard (# "pass_trig") (each (#* "jets") done pass))
 ```
 
-All have the same form: they take a row to a *list of rows, each with a channel path and a weight*. `𝕄` gives this function for any chain. The last argument is a point of parameter space, which says which systematics are shifted, and `nominal` is the empty one. On our event it gives two rows, one for each jet:
+A step takes a row to a *list of rows, each with a channel path and a weight*. `rows` gives this list. Its first argument is a point of parameter space, which says which systematics are shifted, and `nominal` is the empty one. On our event it gives two rows, one for each jet:
 
 ```agda
-_ : map (λ { (label , o ∷ _) → label , o }) (Functor.₁ (𝕄 nominal) eachJet (row event))
+_ : map (λ { (label , o ∷ _) → label , o }) (rows nominal eachJet (row event))
     ≡ (([ "sr" ] , 1ℚ) , q 60)
     ∷ (([ "sr" ] , 1ℚ) , q 70)
     ∷ []
 _ = refl
 ```
 
-**In categorical terms.** Schemas and chains of steps are a category, `𝕊`: chains can be joined, joining is associative, and the empty chain does nothing. Functions from rows to weighted lists of rows are another, `𝕂`. There, composition runs the second function on every row the first one gave, multiplying the weights and joining the channel paths. `𝕄 u` is a **functor** from `𝕊` to `𝕂`: *the meaning of two steps in a row is the composite of their meanings*.
+**In categorical terms.** Schemas and steps are a category: `_⨾_` joins two steps, joining is associative, and `pass` does nothing. Functions from rows to weighted lists of rows are another. There, composition runs the second function on every row the first one gave, multiplying the weights and joining the channel paths. `rows u` is a **functor** between them: *the meaning of two steps in a row is the composite of their meanings* (section 7).
 
 **What this gives you.** A selection can be written once, named, and reused in front of anything. It means the same wherever it is used.
 
 ## 3. Analyses
 
-An analysis records something: a histogram, or a row of a cutflow. These are the **leaves**. Everything else is built from them in two ways: `_∥_` puts analyses side by side, and a step goes in front of an analysis.
+An analysis records something: a histogram, or a row of a cutflow. These are the **leaves**. Everything else is built from them in two ways: `_∥_` puts analyses side by side, and a generator goes in front of an analysis. So steps and analyses are one kind of term, a **flow**: an analysis is a flow that only records, and a step may also `pass` rows on.
 
 In the DSL one writes:
 
@@ -139,25 +136,26 @@ Records form a **bag**: their order carries no meaning.
 
 ## 5. Moving an analysis along a step
 
-`meaning` is a **natural transformation**. In plain words:
+`k ⨾ a` is the analysis `a` after the step `k`: `a` wherever `k` passes a row on. `meaning` is **natural** in this. In plain words:
 
-> Putting a step in front of an analysis, and then running it on an event, is the same as running the step on the event, and then the analysis on every row it gives.
+> Putting a step in front of an analysis, and then running it on an event, records the same as running the step on the event, and then the analysis on every row it gives.
 
 ```text
-        row  ────── the step, 𝕄 u k ──────▶  weighted rows
+        row  ────── the step, rows u k ─────▶  weighted rows
          │                                         │
-  via k a, the analysis                     a, on each row,
-  with the step in front                    added together
-         ▼                                         ▼
+  k ⨾ a, the analysis                       a, on each row,
+  with the step in front                    added together,
+         ▼                                  with what k records
       records  ═════════ the same bag ═════════ records
 ```
 
-Both ways round the square give the same records. In Agda, `via k a` is `a` with the step `k` in front, `add` adds up over weighted rows, and `↭` is equality of bags:
+Both ways round the square give the same records. In Agda, `recorded u k` is what the step records by itself, such as a counted cut, `add` adds up over weighted rows, and `↭` is equality of bags:
 
 ```agda
 moving : ∀ {Γ Δ} u (k : Step Γ Δ) (a : Analysis Δ) → ∀ w r
-       → meaning u (via k a) w r ↭ Output.add Bag (meaning u a) w (Functor.₁ (𝕄 u) k r)
-moving = transport
+       → meaning u (k ⨾ a) w r
+         ↭ recorded u k w r ++ Output.add Bag (meaning u a) w (rows u k r)
+moving = meaning-⨾
 ```
 
 There is one proof, for all steps at once. For a calibration it says that an analysis of calibrated events *is* an analysis of raw events. Here is one that doubles `met` when `jes` is shifted and leaves the other columns alone:
@@ -183,7 +181,7 @@ opaque
 
 Here `along calibrate` is notation for `act (arrᵍ calibrate)`.
 
-**What this gives you.** An analysis written for one schema can be run on another, given a step between them. Systematic variations need no special treatment: each has its own functor `𝕄 u`, so nothing in one variation can depend on another.
+**What this gives you.** An analysis written for one schema can be run on another, given a step between them. Systematic variations need no special treatment: each has its own functor `rows u`, so nothing in one variation can depend on another.
 
 ## 6. Outputs
 
@@ -215,15 +213,12 @@ _ = refl
 
 ### A functor: chains mean chains
 
-`_⨾_` joins two steps. The meaning of the joined step is the second meaning run on every row that the first one gives:
+`_⨾_` joins two steps. The rows of the joined step are those of the second run on every row that the first one gives:
 
 ```agda
 chaining : ∀ {Γ Δ Θ} u (k : Step Γ Δ) (l : Step Δ Θ) r
-         → Functor.₁ (𝕄 u) (k ⨾ l) r
-           ≡ extend (Functor.₁ (𝕄 u) l) (Functor.₁ (𝕄 u) k r)
-chaining u k l r =
-  trans (Functor.homomorphism (𝕄 u) {f = k} {g = l} r)
-        (∘-extend (Functor.₁ (𝕄 u) l) (Functor.₁ (𝕄 u) k) r)
+         → rows u (k ⨾ l) r ≡ extend (rows u l) (rows u k r)
+chaining = rows-⨾
 ```
 
 So a step has no hidden state, and no knowledge of what came before it other than the row, the weight and the channel. You can understand a long selection by understanding its parts.
@@ -247,8 +242,8 @@ On the left the calibration is part of the analysis, and runs on raw events. On 
 
 ```agda
 oneLoop : (a b : Analysis (inner JetFields Jets))
-        → (via eachJet a ∥ via eachJet b) ≋ via eachJet (a ∥ b)
-oneLoop a b = via-fuse eachJet
+        → (eachJet ⨾ a ∥ eachJet ⨾ b) ≋ (eachJet ⨾ (a ∥ b))
+oneLoop a b = ⨾-fuse eachJet
 ```
 
 `≋` means that every event gives the same fills, up to order. The order does change: two loops fill all of `a` first, and one loop takes turns. That is why the monoid must be *commutative*, and why it matters that a histogram does not depend on the order of its fills.
@@ -261,10 +256,10 @@ The same mathematics says when a rearrangement is *wrong*. When `jes` is shifted
 met≥60 : Expr Jets bool
 met≥60 = # "met" ≥ litN 60
 
-_ : length (Functor.₁ (𝕄 (jes at up)) (arrˢ calibrate ⨾ whereˢ met≥60) (row event)) ≡ 1
+_ : length (rows (jes at up) (arrˢ calibrate ⨾ whereˢ met≥60) (row event)) ≡ 1
 _ = refl
 
-_ : length (Functor.₁ (𝕄 (jes at up)) (whereˢ met≥60 ⨾ arrˢ calibrate) (row event)) ≡ 0
+_ : length (rows (jes at up) (whereˢ met≥60 ⨾ arrˢ calibrate) (row event)) ≡ 0
 _ = refl
 ```
 
@@ -275,11 +270,11 @@ raw≥60 : Expr Jets bool
 raw≥60 = varied jes up (# "met") (# "met" * litN 2) ≥ litN 60
 
 swap : (a : Analysis Jets)
-     → via (arrˢ calibrate ⨾ whereˢ met≥60) a ≋ via (whereˢ raw≥60 ⨾ arrˢ calibrate) a
+     → ((arrˢ calibrate ⨾ whereˢ met≥60) ⨾ a) ≋ ((whereˢ raw≥60 ⨾ arrˢ calibrate) ⨾ a)
 swap = arr-where calibrate met≥60 raw≥60 (λ { u (_ ∷ _ ∷ _ ∷ []) → refl })
 ```
 
-This is worth having when the calibration is expensive and the cut removes most events. The other "no" is in section 6: squaring is not a homomorphism, so `Σy²` cannot be added up fill by fill.
+This is worth having when the calibration is expensive and the cut removes most events. `oneLoop` has a "no" too: a step that records, such as a counted cut, would record twice if it were copied, so it does not distribute over `∥`. The last "no" is in section 6: squaring is not a homomorphism, so `Σy²` cannot be added up fill by fill.
 
 ## 8. Where to read next
 

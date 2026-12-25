@@ -36,7 +36,7 @@ module Free (Gen : Quiver 0ℓ 0ℓ 0ℓ) (Leaf : Quiver.Obj Gen → Set) where
 
   private variable X Y Z : Obj
 
-  -- Steps: chains of generators.
+  -- Chains of generators.
   𝕊 : Category 0ℓ 0ℓ 0ℓ
   𝕊 = PathCategory Gen
 

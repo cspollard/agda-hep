@@ -1,12 +1,15 @@
 {-# OPTIONS --without-K --safe #-}
 
 -- The notation of the DSL is the generators and leaves of the free presheaf, a
--- step is a chain of generators, and moving an analysis along an arrow is one of
--- them. All by `refl`, except what an evaluator does with a step, which is a
--- lemma (`HEP.Semantics.eval-arr`).
+-- step is a term over the same generators, a chain of generators is a step, and
+-- moving an analysis along an arrow is one of them. All by `refl`, except that
+-- chains act as `actˢ` does, and what an evaluator does with an arrow, which are
+-- lemmas (`HEP.DSL.Step.chain-actˢ`, `HEP.Semantics.eval-arr`).
 module FreeSyntaxTests where
 
+open import Data.Maybe.Base using (nothing)
 open import Data.Product.Base using (_,_)
+open import Function.Base using (_∋_)
 open import Relation.Binary.PropositionalEquality using (_≡_; refl)
 
 open import HEP.DSL.Types
@@ -20,12 +23,16 @@ open import HEP.Semantics using (⟦_⟧; eval-arr)
 open import HEP.Backend.Eval using (mkCtx)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _◅_)
 
-open FreeAnalyses using (leaf; act; actˢ; none; _⊕_)
+open FreeAnalyses using (leaf; act; actˢ; _⇒ˢ_; none; _⊕_)
 
 private variable
   Γ Δ Θ : Schema
 
-_ : empty {Γ} ≡ none
+-- A flow that passes nothing on is an analysis.
+_ : Flow Γ nothing ≡ Analysis Γ
+_ = refl
+
+_ : (Analysis Γ ∋ empty) ≡ none
 _ = refl
 
 _ : (a b : Analysis Γ) → (a ∥ b) ≡ (a ⊕ b)
@@ -56,13 +63,13 @@ _ : (f : Γ ⇒ Δ) (a : Analysis Δ) → along f a ≡ act (arrᵍ f) a
 _ = λ f a → refl
 
 _ : (c : Expr Γ bool) (w : Expr Γ num)
-  → whereˢ c ⨾ weighˢ "id" w ≡ keepᵍ c ◅ weighᵍ "id" w ◅ ε
+  → whereˢ c ⨾ weighˢ "id" w ≡ chain (keepᵍ c ◅ weighᵍ "id" w ◅ ε)
 _ = λ c w → refl
 
-_ : (k : Step Γ Δ) (a : Analysis Δ) → via k a ≡ actˢ k a
-_ = λ k a → refl
+_ : (k : Γ ⇒ˢ Δ) (a : Analysis Δ) → chain k ⨾ a ≡ actˢ k a
+_ = chain-actˢ
 
 -- An arrow's transport, for fills.
 _ : (f : Γ ⇒ Δ) (a : Analysis Δ) → ∀ r p w u
-  → ⟦ via (arrˢ f) a ⟧ (mkCtx r p w u) ≡ ⟦ a ⟧ (mkCtx (⟦ f ⟧⇒ u r) p w u)
+  → ⟦ arrˢ f ⨾ a ⟧ (mkCtx r p w u) ≡ ⟦ a ⟧ (mkCtx (⟦ f ⟧⇒ u r) p w u)
 _ = λ f a r p w u → eval-arr f a r p w u

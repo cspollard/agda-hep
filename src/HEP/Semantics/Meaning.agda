@@ -5,8 +5,8 @@
 --
 --   * `meaning` is `HEP.Category.FreePresheaf.Extend.interpret` in the presheaf of
 --     observations, so it is a natural transformation: `natural` is transport,
---     along any chain of generators. `transport` says it up to order, and
---     `transport-exact` on the nose, which lists allow.
+--     along any chain of generators (`transport`). `HEP.Semantics.Step` says
+--     the same of every flow.
 --   * `Image`: every homomorphism out of bags of records gives an output, and it
 --     is the same to apply it to `meaning` or to compute with it on the leaves.
 --     `reducing` makes such a homomorphism from a reducer.
@@ -32,7 +32,6 @@ open import Data.Rational.Base using (ℚ; 1ℚ; _*_)
 import Data.Rational.Properties as ℚP
 open import Data.String.Base using (String)
 open import Level using (0ℓ)
-open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _◅_)
 open import Relation.Binary.PropositionalEquality
   using (_≡_; refl; sym; trans; cong; cong₂)
 
@@ -131,14 +130,14 @@ private
   add-single : (o : W → A → List Record) → ∀ w v (x : A) → add o w [ v , x ] ≡ o (w · v) x
   add-single o w v x = LP.++-identityʳ _
 
-  add-𝟏 : (o : W → A → List Record) → ∀ w (x : A) → add o w [ 𝟏 , x ] ≡ o w x
-  add-𝟏 o w x = trans (add-single o w 𝟏 x) (cong (λ z → o z x) (·-identityʳ w))
-
   add-ones : ∀ {B : Set} (o : W → A → List Record) (f : B → A) → ∀ w xs
            → add o w (map (λ x → 𝟏 , f x) xs) ≡ concatMap (λ x → o w (f x)) xs
   add-ones o f w []       = refl
   add-ones o f w (x ∷ xs) =
     cong₂ _++_ (cong (λ z → o z (f x)) (·-identityʳ w)) (add-ones o f w xs)
+
+add-𝟏 : (o : W → A → List Record) → ∀ w (x : A) → add o w [ 𝟏 , x ] ≡ o w x
+add-𝟏 o w x = trans (add-single o w 𝟏 x) (cong (λ z → o z x) (·-identityʳ w))
 
 -- Adding up over an extension is adding up twice. `HEP.Semantics.Observe` has
 -- this for any commutative monoid, up to its equality.
@@ -163,21 +162,6 @@ add-extend-exact o f w m =
       trans (LP.concatMap-map h _ (f x))
         (trans (LP.concatMap-cong (λ (v′ , y) → cong (λ z → o z y) (sym (·-assoc w v v′))) (f x))
                (sym (add-concatMap o (w · v) (f x))))
-
--- So transport holds on the nose, order and all.
-transport-exact : ∀ u (k : Γ ⇒ˢ Δ) (a : Analysis Δ) → ∀ w r
-                → meaning u (actˢ k a) w r ≡ add (meaning u a) w (Functor.₁ (𝕄 u) k r)
-transport-exact u ε       a w r = sym (add-𝟏 (meaning u a) w r)
-transport-exact u (g ◅ k) a w r =
-  trans (act-meaning u g (actˢ k a) w r)
-    (trans (cong-add (gen u g r))
-      (trans (sym (add-extend-exact (meaning u a) (Functor.₁ (𝕄 u) k) w (gen u g r)))
-             (cong (add (meaning u a) w) (sym (𝕄-◅ u g k r)))))
-  where
-    cong-add : ∀ m → add (meaning u (actˢ k a)) w m
-                     ≡ add (λ v x → add (meaning u a) v (Functor.₁ (𝕄 u) k x)) w m
-    cong-add []            = refl
-    cong-add ((v , x) ∷ m) = cong₂ _++_ (transport-exact u k a _ x) (cong-add m)
 
 meaning-within : ∀ u s (a : Analysis Γ) p w r
             → meaning u (channel s a) (p , w) r ≡ meaning u a (p ++ [ s ] , w) r

@@ -110,7 +110,7 @@ private
     ∷ jetEvent 1 20 ((10 , false) ∷ (10 , false) ∷ (10 , true) ∷ []) true
     ∷ []
 
-  _ : evalStream (via steps relative) events
+  _ : evalStream (steps ⨾ relative) events
       ≡ mkFill "rel" nominal htAxis (q 60) (q 1)
       ∷ mkFill "lead" nominal htAxis (q 90) (q 1)
       ∷ []
@@ -118,7 +118,7 @@ private
 
   -- One event passes the outer cut; in it one of two jets passes the inner one,
   -- and none of the three jets of the other.
-  _ : rows (cutflowStream (via steps relative) events)
+  _ : rows (cutflowStream (steps ⨾ relative) events)
       ≡ mkCounts 1 1 (q 1) (q 1) ∷ mkCounts 1 4 (q 1) (q 4) ∷ []
   _ = refl
 
@@ -140,15 +140,15 @@ private
   one : Event Toy
   one = toyEvent 1 30 2 true true
 
-  _ : evalStream (via (double ⨾ above) ptH) (one ∷ [])
+  _ : evalStream ((double ⨾ above) ⨾ ptH) (one ∷ [])
       ≡ mkFill "pt" nominal ptAxis (q 60) (q 1) ∷ []
   _ = refl
 
-  _ : evalStream (via (above ⨾ double) ptH) (one ∷ [])
+  _ : evalStream ((above ⨾ double) ⨾ ptH) (one ∷ [])
       ≡ []
   _ = refl
 
-_ : ¬ (via (double ⨾ above) ptH ≋ via (above ⨾ double) ptH)
+_ : ¬ ((double ⨾ above) ⨾ ptH ≋ (above ⨾ double) ⨾ ptH)
 _ = λ p → one-none (↭-length (_≋_.at p (mkCtx (row one) "" (q 1) nominal)))
   where
     one-none : ¬ (1 ≡ 0)
@@ -159,8 +159,8 @@ _ = λ p → one-none (↭-length (_≋_.at p (mkCtx (row one) "" (q 1) nominal)
 ------------------------------------------------------------------------
 
 private
-  _ : evalStream (via (letˢ "pt2" (# "pt" + # "pt"))
-                      (hist1D "x" ptAxis (# "pt2" + # "pt")))
+  _ : evalStream (letˢ "pt2" (# "pt" + # "pt")
+                      ⨾ hist1D "x" ptAxis (# "pt2" + # "pt"))
                  (one ∷ [])
       ≡ mkFill "x" nominal ptAxis (q 90) (q 1) ∷ []
   _ = refl
@@ -177,9 +177,9 @@ private
   _ = refl
 
   -- Jet by jet, a calibrated histogram needs it as the plain one does.
-  _ : needScratch (via steps (forEach "jets" (hist1D "pt" htAxis (# "pt"))))
+  _ : needScratch (steps ⨾ forEach "jets" (hist1D "pt" htAxis (# "pt")))
       ≡ needScratch {Jets} (forEach "jets" (hist1D "pt" htAxis (# "pt")))
   _ = refl
 
-  _ : needScratch (via steps relative) ≡ "lead" ∷ []
+  _ : needScratch (steps ⨾ relative) ≡ "lead" ∷ []
   _ = refl

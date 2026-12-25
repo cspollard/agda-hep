@@ -5,7 +5,8 @@
 -- (`HEP.Category.FreePresheaf`) on the leaves and over the steps of
 -- `HEP.DSL.Generators`: a leaf, `empty`, a sum `∥`, or a step's action on an
 -- analysis. The names below are notation for these terms: pattern synonyms, so
--- they build and match them.
+-- they build and match them. Those for `empty`, `∥` and the generators also
+-- build steps, which may pass rows on (`HEP.DSL.Step`).
 --
 --   * No host closures: every expression and branch is data.
 --   * `∥` runs both analyses on the same events.
@@ -32,8 +33,14 @@ open import HEP.DSL.Expr public
          varied; varied±; fold; done; _≔_⨾_; litN; #_; #*_)
 
 module FreeAnalyses = Free Gens Leaf
-open FreeAnalyses using (leaf; act)
-open FreeAnalyses public using () renaming (Term to Analysis; none to empty; _⊕_ to _∥_)
+open FreeAnalyses public using () renaming (Term to Analysis)
+
+-- The constructors at any leaves: `HEP.DSL.Step` has other terms, with the
+-- same generators, so the notation below builds and matches those too.
+private
+  open module Generic {L : Schema → Set} = Free Gens L using (leaf; act)
+open module Sums {L : Schema → Set} = Free Gens L public
+  using () renaming (none to empty; _⊕_ to _∥_)
 
 -- Named channel scoping (corresponds to `channelWithLabel`).
 pattern channel s a = act (withinᵍ s) a

@@ -332,7 +332,7 @@ muAnalysis =
 _ : evalEvent muAnalysis muEvent ≡ mkFill "x" nominal (axis 10 0 100) (q 25) (q 1) ∷ []
 _ = refl
 
--- Ergonomic `do`-notation pipeline:
+-- Ergonomic `do`-notation:
 doPipeline : Analysis Toy
 doPipeline = runPipeline
   (do

@@ -5,6 +5,7 @@
 -- the order of fills; the others hold up to permutation.
 module HEP.Semantics.Laws where
 
+open import Function.Base using (_∋_)
 open import Data.Bool.Base using (Bool; true; false; _∧_; not; if_then_else_)
 open import Data.List.Base using (List; []; _∷_; _++_; concatMap)
 open import Data.List.Properties using (++-assoc; ++-identityʳ)
@@ -108,7 +109,7 @@ guard-comm {p = p} {q = q} {a = a} = exact λ ctx →
         go false true  xs = refl
         go false false xs = refl
 
-guard-empty : guard p (empty {Γ}) ≋ empty
+guard-empty : guard p (Analysis Γ ∋ empty) ≋ empty
 guard-empty {p = p} = exact λ ctx → trans (eval-keep p empty ctx) (go (evalIn ctx p))
   where go : ∀ x → (if x then [] else []) ≡ []
         go true  = refl
@@ -128,7 +129,7 @@ when-when : when p (when q a) ≋ when (andB p q) a
 when-when {p = p} = ≋-trans when-guard
   (≋-trans (guard-cong p when-guard) (≋-trans guard-guard (≋-sym when-guard)))
 
-when-empty : when p (empty {Γ}) ≋ empty
+when-empty : when p (Analysis Γ ∋ empty) ≋ empty
 when-empty = ≋-trans when-guard guard-empty
 
 when-true : when (litB true) a ≋ a
@@ -150,7 +151,7 @@ channel-∥ {a = a} {b} s = exact λ ctx →
   trans (eval-within s (a ∥ b) ctx)
         (sym (cong₂ _++_ (eval-within s a ctx) (eval-within s b ctx)))
 
-channel-empty : ∀ s → channel s (empty {Γ}) ≋ empty
+channel-empty : ∀ s → channel s (Analysis Γ ∋ empty) ≋ empty
 channel-empty s = exact λ ctx → eval-within s empty ctx
 
 private

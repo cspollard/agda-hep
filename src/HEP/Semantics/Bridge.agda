@@ -6,30 +6,29 @@
 --
 --   * `where′`, `weigh′`, `arrow′`: the arrows of a cut, a weight and an arrow
 --     between schemas; `simStep` composes them along a plain step.
---   * `𝕄-sim`: at every point, the rows of `𝕄 u k` are the row of `simStep k`,
---     with its weight, if the event passes. A failed event still has a weight in
---     `Sim`, which `𝕂` does not keep.
+--   * `rows-sim`: at every point, the rows that `k` passes on are the row of
+--     `simStep k`, with its weight, if the event passes. A failed event still has
+--     a weight in `Sim`, which `HEP.Semantics.Weighted` does not keep.
 --
 -- What an analysis gives is not defined here. It is `meaning`
--- (`HEP.Semantics.Meaning`); what a pipeline records is
--- `HEP.Semantics.Step.meaning-applyᶜ`.
+-- (`HEP.Semantics.Meaning`); what a step followed by an analysis records is
+-- `HEP.Semantics.Step.meaning-⨾`.
 module HEP.Semantics.Bridge where
 
 open import Data.Bool.Base using (true; false; if_then_else_)
+open import Data.Empty using (⊥-elim-irr)
 open import Data.List.Base using (List; []; [_])
 import Data.List.Properties as LP
 open import Data.Maybe.Base using (Maybe; just; nothing)
+open import Data.Sum.Base using (inj₁; inj₂)
 open import Data.Product.Base using (_×_; _,_; proj₁; proj₂)
 open import Data.Rational.Base using (ℚ; 1ℚ; _*_)
 import Data.Rational.Properties as ℚP
-open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (_◅_)
 open import Relation.Binary.PropositionalEquality
   using (_≡_; refl; sym; trans; cong)
 
-open import Categories.Functor.Core using (Functor)
-
 open import HEP.DSL.Types
-open import HEP.DSL.Analysis using (Expr)
+open import HEP.DSL.Analysis using (Expr; empty; _∥_)
 open import HEP.DSL.Arrow using (_⇒_)
 open import HEP.DSL.Step
 open import HEP.DSL.Generators
@@ -37,10 +36,14 @@ open import HEP.DSL.Point using (Point)
 open import HEP.Category.Effect using (Effect; Sim; module Steps)
 open import HEP.Semantics.Expr using (evalExpr; ⟦_⟧⇒)
 open import HEP.Semantics.Weighted
-open import HEP.Semantics.Generators
+open import HEP.Semantics.Generators using (gen)
+open import HEP.Semantics.Step using (rows)
+open import HEP.Category.FreePresheaf using (module Free)
 
-private variable
-  Γ Δ : Schema
+private
+  open module Generic {L : Schema → Set} = Free Gens L using (leaf; act)
+  variable
+    Γ Δ : Schema
 
 -- Variations and weights: `V = Point`, `K = ℚ` under multiplication.
 SimE : Effect
@@ -69,10 +72,13 @@ arrowᵍ (isArr f)     = arrow′ f
 
 -- A plain step, composed in `Sim`.
 simStep : (k : Step Γ Δ) .{_ : Plain k} → Arrow Γ Δ
-simStep idˢ         r = η r
-simStep (g ◅ k) {p} r = bind (simStep k {proj₂ p}) (arrowᵍ (plainly g (proj₁ p)) r)
+simStep empty           {p} = ⊥-elim-irr p
+simStep (_ ∥ _)         {p} = ⊥-elim-irr p
+simStep (leaf (inj₁ _)) {p} = ⊥-elim-irr p
+simStep pass                r = η r
+simStep (act g k)       {p} r = bind (simStep k {proj₂ p}) (arrowᵍ (plainly g (proj₁ p)) r)
 
--- What `𝕂` keeps of a weighted event that may have failed.
+-- What the rows keep of a weighted event that may have failed.
 kept : {X : Set} → ℚ × Maybe X → Weighted X
 kept (w , just x)  = [ ([] , w) , x ]
 kept (w , nothing) = []
@@ -88,32 +94,31 @@ private
   kept-stamp v (w , nothing) = refl
 
 private
-  -- One plain generator before a step whose map is known.
+  -- One plain generator before a step whose rows are known.
   sim-before
     : ∀ {Θ} {g : Gen Γ Δ} (v : Plainly g) (k : Step Δ Θ) (h : Arrow Δ Θ) → ∀ u
-    → (∀ r → Functor.₁ (𝕄 u) k r ≡ kept (h r u))
-    → ∀ r → Functor.₁ (𝕄 u) (g ◅ k) r ≡ kept (bind h (arrowᵍ v r) u)
-  sim-before (isKeep c) k h u ih r =
-    trans (𝕄-◅ u (keepᵍ c) k r) (either (evalExpr u r c))
+    → (∀ r → rows u k r ≡ kept (h r u))
+    → ∀ r → rows u (act g k) r ≡ kept (bind h (arrowᵍ v r) u)
+  sim-before (isKeep c) k h u ih r = either (evalExpr u r c)
     where
-      either : ∀ b → extend (Functor.₁ (𝕄 u) k) (if b then [ 𝟏 , r ] else [])
+      either : ∀ b → extend (rows u k) (if b then [ 𝟏 , r ] else [])
                      ≡ kept (bind h (λ _ → 1ℚ , (if b then just r else nothing)) u)
       either true  =
-        trans (extend-one (Functor.₁ (𝕄 u) k) r)
-          (trans (ih r) (sym (kept-unit (h r u))))
+        trans (extend-one (rows u k) r) (trans (ih r) (sym (kept-unit (h r u))))
       either false = refl
   sim-before (isWeigh s w) k h u ih r =
-    trans (𝕄-◅ u (weighᵍ s w) k r)
-      (trans (LP.++-identityʳ _)
-        (trans (cong (stamp ([] , evalExpr u r w)) (ih r))
-               (kept-stamp (evalExpr u r w) (h r u))))
+    trans (LP.++-identityʳ _)
+      (trans (cong (stamp ([] , evalExpr u r w)) (ih r))
+             (kept-stamp (evalExpr u r w) (h r u)))
   sim-before (isArr f) k h u ih r =
-    trans (𝕄-◅ u (arrᵍ f) k r)
-      (trans (extend-one (Functor.₁ (𝕄 u) k) (⟦ f ⟧⇒ u r))
-        (trans (ih (⟦ f ⟧⇒ u r)) (sym (kept-unit (h (⟦ f ⟧⇒ u r) u)))))
+    trans (extend-one (rows u k) (⟦ f ⟧⇒ u r))
+      (trans (ih (⟦ f ⟧⇒ u r)) (sym (kept-unit (h (⟦ f ⟧⇒ u r) u))))
 
-𝕄-sim : (k : Step Γ Δ) .{z : Plain k} → ∀ u r
-      → Functor.₁ (𝕄 u) k r ≡ kept (simStep k {z} r u)
-𝕄-sim idˢ u r = refl
-𝕄-sim (g ◅ k) {p} u r =
-  sim-before (plainly g (proj₁ p)) k (simStep k {proj₂ p}) u (𝕄-sim k {proj₂ p} u) r
+rows-sim : (k : Step Γ Δ) .{z : Plain k} → ∀ u r
+         → rows u k r ≡ kept (simStep k {z} r u)
+rows-sim empty           {p} u r = ⊥-elim-irr p
+rows-sim (_ ∥ _)         {p} u r = ⊥-elim-irr p
+rows-sim (leaf (inj₁ _)) {p} u r = ⊥-elim-irr p
+rows-sim pass                u r = refl
+rows-sim (act g k)       {p} u r =
+  sim-before (plainly g (proj₁ p)) k (simStep k {proj₂ p}) u (rows-sim k {proj₂ p} u) r

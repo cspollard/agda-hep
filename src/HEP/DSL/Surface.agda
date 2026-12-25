@@ -7,10 +7,11 @@
 --   * Applicative / monoidal fan-out: `channelsWithLabels` (schema-specific
 --     bundles such as `ptH` live with their schema, see `HEP.Examples.Toy`)
 --   * Selective control flow: `cut`, `whenS`, `condSF`
---   * Pipelines in `do`-notation. A `do` block builds a `Pipeline`
---     (`HEP.DSL.Step`): syntax, with a composition and its laws, applied to a
---     body with `runPipeline`. It carries NO static grading; variation and SF
---     usage are checked afterwards by `HEP.Backend.Static.analyze`.
+--   * Selections in `do`-notation. A `do` block builds a `Step`
+--     (`HEP.DSL.Step`) from the row to the row, which may record on the way,
+--     applied to a body with `runPipeline`. It carries NO static grading;
+--     variation and SF usage are checked afterwards by
+--     `HEP.Backend.Static.analyze`.
 module HEP.DSL.Surface where
 
 open import Data.List.Base using (List; []; _∷_)
@@ -19,12 +20,11 @@ open import Data.String.Base using (String)
 
 open import HEP.DSL.Types using (Schema; BTy; num; bool; _∶_; Axis)
 open import HEP.DSL.Analysis
-  using (Expr; Analysis; empty; _∥_; ite; when; whenAs; hist1D; channelWithCut)
+  using (Expr; Analysis; empty; _∥_; ite; when; whenAs; hist1D; tally; channel; channelWithCut)
 open import HEP.DSL.Arrow using (_⇒_)
-open import HEP.DSL.Generators using (withinᵍ)
 open import HEP.DSL.Show using (showExpr)
 import HEP.DSL.Step as S
-open S public using (Pipeline)
+open S public using (Step)
 
 ------------------------------------------------------------------------
 -- Channel & cut combinators (Selective, statically inspectable)
@@ -46,7 +46,7 @@ channelsWithLabels ((label , pred) ∷ xs) body =
   channelWithCut label pred body ∥ channelsWithLabels xs body
 
 ------------------------------------------------------------------------
--- Pipelines (Agda `do`-notation)
+-- Selections in Agda `do`-notation
 ------------------------------------------------------------------------
 
 private
@@ -57,53 +57,53 @@ private
 -- One step, then the next (inside the same fused event pass).
 infixr 1 _>>_
 
-_>>_ : Pipeline Γ Δ → Pipeline Δ Θ → Pipeline Γ Θ
-_>>_ = S._⨾ᶜ_
+_>>_ : Step Γ Δ → Step Δ Θ → Step Γ Θ
+_>>_ = S._⨾_
 
 -- A cut, counted in the cutflow.
-require : Expr Γ bool → Pipeline Γ Γ
+require : Expr Γ bool → Step Γ Γ
 require = S.cut
 
-requireAs : String → Expr Γ bool → Pipeline Γ Γ
+requireAs : String → Expr Γ bool → Step Γ Γ
 requireAs = S.cutAs
 
 -- A scale factor, in a slot.
-applySFStep : String → Expr Γ num → Pipeline Γ Γ
-applySFStep slot wExpr = S.weighᶜ slot wExpr S.idᶜ
+applySFStep : String → Expr Γ num → Step Γ Γ
+applySFStep = S.weighˢ
 
-inChannel : String → Pipeline Γ Γ
-inChannel label = S.genᶜ (withinᵍ label) S.idᶜ
+inChannel : String → Step Γ Γ
+inChannel label = channel label S.pass
 
 -- A conditional scale factor: one row in the cutflow for the condition, and one
 -- weight that chooses. What follows runs once, not once in each arm as in
 -- `condSF` (`HEP.Semantics.Step.meaning-condSF`).
-applyCondSFAs : String → Expr Γ bool → String → Expr Γ num → Expr Γ num → Pipeline Γ Γ
+applyCondSFAs : String → Expr Γ bool → String → Expr Γ num → Expr Γ num → Step Γ Γ
 applyCondSFAs name cond slot thenSF elseSF =
-  S.countᶜ name cond (S.weighᶜ slot (ite cond thenSF elseSF) S.idᶜ)
+  S.aside (tally name cond) ∥ S.weighˢ slot (ite cond thenSF elseSF)
 
-applyCondSF : Expr Γ bool → String → Expr Γ num → Expr Γ num → Pipeline Γ Γ
+applyCondSF : Expr Γ bool → String → Expr Γ num → Expr Γ num → Step Γ Γ
 applyCondSF cond = applyCondSFAs (showExpr cond) cond
 
 -- One more scalar column for the steps that follow, under a name that may hide
 -- an old one.
-letStep : (name : String) → Expr Γ τ → Pipeline Γ (name ∶ τ ∷ Γ)
-letStep name e = S.plain (S.letˢ name e)
+letStep : (name : String) → Expr Γ τ → Step Γ (name ∶ τ ∷ Γ)
+letStep = S.letˢ
 
 -- What follows reads the columns that the arrow makes.
-alongStep : Γ ⇒ Δ → Pipeline Γ Δ
-alongStep f = S.arrᶜ f S.idᶜ
+alongStep : Γ ⇒ Δ → Step Γ Δ
+alongStep = S.arrˢ
 
--- Emit a histogram fill alongside the rest of the pipeline (single fused pass).
-fillHist : String → Axis → Expr Γ num → Pipeline Γ Γ
-fillHist name x obs = S.recordᶜ (hist1D name x obs) S.idᶜ
+-- Emit a histogram fill alongside the rest of the block (single fused pass).
+fillHist : String → Axis → Expr Γ num → Step Γ Γ
+fillHist name x obs = S.aside (hist1D name x obs) ∥ S.pass
 
--- Run a sub-pipeline without leaking its cuts/SFs to following steps.
-scoped : Pipeline Γ Δ → Pipeline Γ Γ
-scoped p = S.recordᶜ (S.applyᶜ p empty) S.idᶜ
+-- Run a block without leaking its cuts/SFs to following steps.
+scoped : Step Γ Δ → Step Γ Γ
+scoped p = S.aside (S._⨾_ p empty) ∥ S.pass
 
--- The analysis after a pipeline: around a body, or with `empty`.
-runPipeline : Pipeline Γ Δ → Analysis Δ → Analysis Γ
-runPipeline = S.applyᶜ
+-- The analysis after a block: around a body, or with `empty`.
+runPipeline : Step Γ Δ → Analysis Δ → Analysis Γ
+runPipeline = S._⨾_
 
-buildAnalysis : Pipeline Γ Δ → Analysis Γ
-buildAnalysis p = S.applyᶜ p empty
+buildAnalysis : Step Γ Δ → Analysis Γ
+buildAnalysis p = S._⨾_ p empty

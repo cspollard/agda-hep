@@ -1,7 +1,7 @@
 {-# OPTIONS --without-K --safe #-}
 
--- Pipelines (`HEP.DSL.Surface`): the analyses they build are those written by
--- hand, one pipeline on two bodies, a pipeline that changes the schema, and the
+-- `do` blocks (`HEP.DSL.Surface`): the analyses they build are those written by
+-- hand, one block on two bodies, a block that changes the schema, and the
 -- conditional scale factor.
 module PipelineTests where
 
@@ -15,12 +15,13 @@ open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.DSL.Arrow using (idᵃ; _∷ᵉ_)
 open import HEP.DSL.Surface
-  using (Pipeline; _>>_; require; requireAs; applySFStep; inChannel; applyCondSF;
+  using (Step; _>>_; require; requireAs; applySFStep; inChannel; applyCondSF;
          letStep; alongStep; fillHist; scoped; runPipeline; buildAnalysis)
-open import HEP.DSL.Step using (Once; stepOf; via; whereˢ; weighˢ; _⨾_)
+open import HEP.DSL.Step using (whereˢ; weighˢ; _⨾_)
 open import HEP.Backend.Eval
 open import HEP.Backend.Cutflow
 open import HEP.Examples.Toy
+open import HEP.Semantics.Step using (rows)
 
 private
   q : ℕ → ℚ
@@ -56,11 +57,11 @@ _ : all ≡ byHand
 _ = refl
 
 ------------------------------------------------------------------------
--- One pipeline, two bodies
+-- One block, two bodies
 ------------------------------------------------------------------------
 
 private
-  preselection : Pipeline Toy Toy
+  preselection : Step Toy Toy
   preselection = do
     require (# "pass_trig")
     applySFStep "trig" (litN 2)
@@ -71,22 +72,19 @@ _ = refl
 _ : runPipeline preselection nJetsH ≡ when (# "pass_trig") (withSF "trig" (litN 2) nJetsH)
 _ = refl
 
-_ : stepOf preselection ≡ whereˢ (# "pass_trig") ⨾ weighˢ "trig" (litN 2)
-_ = refl
-
--- No generator of it repeats a row, which is found by itself.
-_ : Once preselection
-_ = _
+-- It passes on what the cut and the weight alone do.
+_ : ∀ u r → rows u preselection r ≡ rows u (whereˢ (# "pass_trig") ⨾ weighˢ "trig" (litN 2)) r
+_ = λ u r → refl
 
 ------------------------------------------------------------------------
--- A pipeline that changes the schema
+-- A block that changes the schema
 ------------------------------------------------------------------------
 
 private
   Doubled : Schema
   Doubled = "pt2" ∶ num ∷ Toy
 
-  doubled : Pipeline Toy Doubled
+  doubled : Step Toy Doubled
   doubled = do
     require (# "pass_trig")
     letStep "pt2" (mul (# "pt") (litN 2))

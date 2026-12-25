@@ -24,7 +24,8 @@ open import HEP.Examples.Toy
 open import HEP.Examples.Jets
 open import HEP.Semantics.Meaning
 open import HEP.Semantics.Specification hiding (at)  -- `_at_` makes points
-open import HEP.Semantics.Step using (recordedᶜ)
+open import HEP.Semantics.Step using (recorded; rows)
+open import HEP.Semantics.Observe using (module Output)
 open import HEP.Semantics.Yields
 open import HEP.Core.Program using (runStream; histState)
 open import HEP.Core.Elaborate using (elaborate)
@@ -102,12 +103,12 @@ opaque
   _ = refl
 
 ------------------------------------------------------------------------
--- Pipelines
+-- Steps that record
 ------------------------------------------------------------------------
 
 private
-  step : Pipeline Toy Toy
-  step = cut (# "pass_trig") ⨾ᶜ plain (weighˢ "id" (litN 2)) ⨾ᶜ cut (ge (# "pt") (litN 25))
+  step : Step Toy Toy
+  step = cut (# "pass_trig") ⨾ weighˢ "id" (litN 2) ⨾ cut (ge (# "pt") (litN 25))
 
   after : Analysis Toy
   after = when (# "is_barrel") ptH
@@ -118,11 +119,12 @@ private
 opaque
   unfolding meaning
 
-  -- Both sides of `meaning-applyᶜ`, computed: two ticks from `step`, then what
-  -- the analysis after it records on the weighted event.
-  _ : recordedᶜ nominal step ([] , weight event) (row event)
-      ++ meaning nominal (via (stepOf step) after) ([] , weight event) (row event)
-      ≡ meaningEvent nominal (applyᶜ step after) event
+  -- Both sides of `meaning-⨾`, computed: two ticks from `step`, then what the
+  -- analysis after it records on the weighted row that it passes on.
+  _ : recorded nominal step ([] , weight event) (row event)
+      ++ Output.add Bag (meaning nominal after) ([] , weight event)
+           (rows nominal step (row event))
+      ≡ meaningEvent nominal (step ⨾ after) event
   _ = refl
 
 ------------------------------------------------------------------------

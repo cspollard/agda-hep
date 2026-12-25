@@ -2,21 +2,24 @@
 
 The reference for analyses: what they are, what they mean, which laws hold, and how they become kernels. [`Model.md`](Model.md) says what they are for. For a first look read the [introduction](Introduction.lagda.md) or the [tutorial](Tutorial.lagda.md). Read this before adding a construct.
 
-## Three kinds of thing
+## Two kinds of thing
 
 | Kind | What it is | Code |
 |---|---|---|
 | **Pure map** | a function of one row: an expression, a fold over a collection, a selection of objects, an arrow between schemas | `HEP.DSL.{Expr,Point,Fold,Collection,Arrow}` |
-| **Step** | a row to a list of rows, each with a channel path and a weight: a cut, a weight, a calibration, a loop over objects. A chain of generators | [`HEP.DSL.Generators`](../src/HEP/DSL/Generators.agda), [`HEP.DSL.Step`](../src/HEP/DSL/Step.agda) |
-| **Observation** | what is recorded: a histogram fill or a cutflow row (the leaves), `empty`, `a ∥ b`, or a step in front of an analysis | [`HEP.DSL.Analysis`](../src/HEP/DSL/Analysis.agda) |
+| **Flow** | reads a row, records things, and may pass rows on | [`HEP.DSL.Step`](../src/HEP/DSL/Step.agda), [`HEP.DSL.Analysis`](../src/HEP/DSL/Analysis.agda) |
 
-**A new construct** is a derived form with laws if what exists can say it, and otherwise one of these three. What combines results after a run, such as an efficiency, is outside an analysis.
+A flow is built from leaves (a histogram fill, a cutflow row, and `pass`, which passes the row on), `empty`, `a ∥ b`, and a generator in front of a flow: a cut, a weight, a calibration, a loop over objects ([`HEP.DSL.Generators`](../src/HEP/DSL/Generators.agda)). `k ⨾ l` puts `l` wherever `k` passes a row on.
 
-A `Pipeline` is a step that also records on the way, such as a counted cut. A `do` block builds one.
+- An **analysis**, `Analysis Γ`, is a flow that passes nothing on.
+- A **step**, `Step Γ Δ`, may pass on rows of `Δ`, each with a channel path and a weight. It may record on the way, such as a counted cut, and may branch and rejoin. A `do` block builds one.
+- A step is **silent** if it records nothing, and **plain** if it is one path of cuts, weights and arrows.
+
+**A new construct** is a derived form with laws if what exists can say it, and otherwise a pure map, a generator or a leaf. What combines results after a run, such as an efficiency, is outside an analysis.
 
 ## The meaning
 
-`meaning u a` ([`HEP.Semantics.Meaning`](../src/HEP/Semantics/Meaning.agda)) is the bag of records that `a` makes from one event at the point `u` of parameter space. `Analysis` is the free presheaf of commutative monoids on the leaves, so what each leaf means fixes all of it, and `meaning` is natural: running `via k a` on an event is running `a` on the rows that `k` gives (`transport`).
+`meaning u a` ([`HEP.Semantics.Meaning`](../src/HEP/Semantics/Meaning.agda)) is the bag of records that `a` makes from one event at the point `u` of parameter space. `Analysis` is the free presheaf of commutative monoids on the leaves, so what each leaf means fixes all of it, and `meaning` is natural: what `k ⨾ a` records is what `k` records, and what `a` records on the rows that `k` passes on (`meaning-⨾`).
 
 **Every output is an image of it** ([`HEP.Semantics.Specification`](../src/HEP/Semantics/Specification.agda)): the fills, the bins, and the cutflow, whose rows are read off the syntax.
 
@@ -26,14 +29,16 @@ A `Pipeline` is a step that also records on the way, such as a counted cut. A `d
 
 ## Laws
 
-`≋` ([`HEP.Semantics`](../src/HEP/Semantics.agda)) is equal fills up to order, in every context and at every point. It is a congruence, and gives equal bins. It says nothing of cutflows, which have their own equality `≋ᶠ`. A *plain* step is made of cuts, weights and arrows.
+`≋` ([`HEP.Semantics`](../src/HEP/Semantics.agda)) is equal fills up to order, in every context and at every point. It is a congruence, and gives equal bins. It says nothing of cutflows, which have their own equality `≋ᶠ`.
 
 | Law | Names |
 |---|---|
 | `∥` is a commutative monoid | `∥-assoc`, `∥-identityˡ`, `∥-comm` |
-| Steps compose, and act on analyses. Equalities of syntax | `⨾-assoc`, `via-⨾`, `via-id` |
-| A step keeps `≋`, `empty` and `∥`: one loop, not two (cutflows: plain steps) | `via-cong`, `via-empty`, `via-fuse`, `via-fuseᶠ` |
-| Cuts and weights commute; two cuts are one, and two weights are their product | `via-comm`, `where-where`, `weigh-weigh` |
+| `⨾` is associative, with unit `pass`. Equalities of syntax | `⨾-assoc`, `⨾-identityˡ`, `⨾-identityʳ` |
+| Every step keeps `≋` | `⨾-cong` |
+| A silent step keeps `empty` and `∥`: one loop, not two | `⨾-empty`, `⨾-∥`, `⨾-fuse` |
+| Plain steps keep these for cutflows too | `⨾-congᶠ`, `⨾-emptyᶠ`, `⨾-fuseᶠ` |
+| Cuts and weights commute; two cuts are one, and two weights are their product | `⨾-comm`, `where-where`, `weigh-weigh` |
 | An arrow passes a cut or a weight that reads the same after it | `arr-where`, `arr-weigh` |
 | Selections of selections are one; looping over a selection is looping, then cutting | `select-fuse`, `forEachIn-meaning` |
 | Outputs add over chunks of a sample, in any order | `binState-++`, `binState-↭` |
@@ -42,7 +47,8 @@ They are in `HEP.Semantics.{Laws,Step,Collection,PerEvent}` and `HEP.DSL.Step`.
 
 **What does not hold:**
 
-- **Pipelines do not distribute over `∥`**: a count would be recorded twice. Counted cuts cannot be reordered either ([`StepTests`](../test/StepTests.agda)).
+- **A step that records does not distribute over `∥`**: a count would be recorded twice. Counted cuts cannot be reordered either ([`StepTests`](../test/StepTests.agda)).
+- **Composing after a step that passes rows on in two branches copies what follows** into each, and so into the kernel. A cutflow row in what follows is then repeated, and `check` refuses it.
 - **Weights are never merged by addition.** `Σw²` depends on the entries.
 - **A definition is never substituted into the body of a fold.** It is bound first, so arrows compose as steps (`arr f ⨾ arr g`) and not as one arrow.
 - **`weighAll` over a selection leaves out the objects that failed.** For an inefficiency, take the product over the source: `weighAll s (from "jets") (ite keep sf ineff)`.
@@ -74,4 +80,4 @@ Kernels use `f64`, so a value next to a cut or a bin edge may fall on the other 
 4. That these agree: `HEP.Semantics.Constructs`, and `HEP.Semantics.{Step,Bridge}` for a plain generator.
 5. A pattern synonym in `HEP.DSL.Analysis`, and in `HEP.Transform.Optimize` whether it can be pruned or simplified.
 
-Agda's coverage check asks for nearly all of this, and transport and the laws of `∥` then hold at once. **Nothing checks that `slotsᵍ` reports a scale factor.** A new kind of record is a new constructor of `Payload`, and everything that reads records changes.
+Agda's coverage check asks for nearly all of this, and `meaning-⨾` and the laws of `∥` then hold at once. **Nothing checks that `slotsᵍ` reports a scale factor.** A new kind of record is a new constructor of `Payload`, and everything that reads records changes.

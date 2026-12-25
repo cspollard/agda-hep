@@ -1,7 +1,7 @@
 {-# OPTIONS --without-K --safe #-}
 
 -- Transport (`docs/Language.md`): what an analysis of `Δ`, moved to `Γ`
--- by an arrow `f` (`along f`, which is `via (arrˢ f)`), does on an event of `Γ`
+-- by an arrow `f` (`along f`, which is `arrˢ f ⨾_`), does on an event of `Γ`
 -- is what it did on the event of `Δ` that `f` makes of it.
 --
 --   * `transport-fills`: the fills, in the same order, at every point;

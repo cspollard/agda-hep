@@ -19,7 +19,7 @@ open import HEP.DSL.Analysis
 open import HEP.DSL.Notation using (_*_; _≥_; ¬_)
 open import HEP.DSL.Collection
 open import HEP.DSL.Fold as F using ()
-open import HEP.DSL.Step using (via; Pipeline; recordᶜ; idᶜ; applyᶜ)
+open import HEP.DSL.Step using (Step; _⨾_; aside; pass)
 open import HEP.DSL.Dependence using (reaches)
 open import HEP.Backend.Eval using (evalStream; FillRecord; varId; fillWgt; value; histPath)
 open import HEP.Backend.Cutflow using (cutflowStream)
@@ -157,7 +157,7 @@ hpt : Analysis (inner GoodFields Jets)
 hpt = hist1D "pt" htAxis (# "pt")
 
 joint-loop apart-loop : Analysis Jets
-joint-loop = via (weighAll "jet" goodJets (# "sf")) (forEachIn goodJets hpt)
+joint-loop = weighAll "jet" goodJets (# "sf") ⨾ forEachIn goodJets hpt
 apart-loop = forEachIn goodJets (withSF "jet" (# "sf") hpt)
 
 nominalFills : Analysis Jets → List (ℚ × ℚ)
@@ -177,25 +177,25 @@ _ = refl
 
 -- A joint weight that counts the jets that failed: over the source.
 withFailed : Analysis Jets
-withFailed = via (weighAll "jet" (from "jets")
-                           (ite (pt′ ≥ litN 40) (ite (# "btag") (lit (dec 5 1)) (litN 2)) (litN 3)))
+withFailed = (weighAll "jet" (from "jets")
+                           (ite (pt′ ≥ litN 40) (ite (# "btag") (lit (dec 5 1)) (litN 2)) (litN 3))) ⨾
                  (hist1D "met" metAxis (# "met"))
 _ : nominalFills withFailed ≡ (q 50 , q 3) ∷ []
 _ = refl
 
 -- Over the good jets the same factor leaves the failing one's 3 out: 0.5 · 2.
-_ : nominalFills (via (weighAll "jet" goodJets (ite (# "pt" ≥ litN 40) (# "sf") (litN 3)))
+_ : nominalFills (weighAll "jet" goodJets (ite (# "pt" ≥ litN 40) (# "sf") (litN 3)) ⨾
                  (hist1D "met" metAxis (# "met")))
     ≡ (q 50 , q 1) ∷ []
 _ = refl
 
 -- The slot is seen, once for the product and once for the loop. Both at once is
 -- refused, and side by side is not.
-_ : reapplied [] (via (weighAll "jet" goodJets (# "sf")) apart-loop) ≡ "jet" ∷ []
+_ : reapplied [] (weighAll "jet" goodJets (# "sf") ⨾ apart-loop) ≡ "jet" ∷ []
 _ = refl
 _ : reapplied [] (joint-loop ∥ apart-loop) ≡ []
 _ = refl
-_ : check (via (weighAll "jet" goodJets (# "sf")) apart-loop) ≡ duplicateSF "jet" ∷ []
+_ : check (weighAll "jet" goodJets (# "sf") ⨾ apart-loop) ≡ duplicateSF "jet" ∷ []
 _ = refl
 
 -- What it does not see: one factor under two slots. True of any column today.
@@ -209,7 +209,7 @@ goodL = refine goodJets (¬ # "btag") (allFields GoodFields {Jets})
 goodBsf : Coll Jets GoodFields
 goodBsf = refine goodJets (# "btag") (allFields GoodFields {Jets})
 
-_ : reapplied [] (via (weighAll "jet" goodL (# "sf")) (via (weighAll "jet" goodBsf (# "sf")) (hist1D "met" metAxis (# "met"))))
+_ : reapplied [] (weighAll "jet" goodL (# "sf") ⨾ weighAll "jet" goodBsf (# "sf") ⨾ hist1D "met" metAxis (# "met"))
     ≡ "jet" ∷ []
 _ = refl
 
@@ -223,11 +223,11 @@ _ : rows (cutflowStream (countObjects "good jets" goodJets) (event₁ ∷ []))
     ≡ mkCounts 1 2 (q 1) (q 2) ∷ mkCounts 2 1 (q 2) (q 1) ∷ []
 _ = refl
 
--- As a pipeline it is recorded once, however many uses follow.
-defined : Pipeline Jets Jets
-defined = recordᶜ (countObjects "good jets" goodJets) idᶜ
+-- Beside a step it is recorded once, however many uses follow.
+defined : Step Jets Jets
+defined = aside (countObjects "good jets" goodJets) ∥ pass
 
-_ : check (applyᶜ defined goodAnalysis) ≡ []
+_ : check (defined ⨾ goodAnalysis) ≡ []
 _ = refl
 
 -- Counted at each use, two uses in one channel are refused.

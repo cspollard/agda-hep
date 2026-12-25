@@ -1,7 +1,7 @@
 {-# OPTIONS --without-K --safe #-}
 
 -- The bridge to the effects of `docs/Language.md` (`HEP.Semantics.Bridge`) on
--- concrete events: a plain step as an arrow of `Sim`, and as the map of `𝕄`.
+-- concrete events: a plain step as an arrow of `Sim`.
 module BridgeTests where
 
 open import Data.Bool.Base using (true; false)

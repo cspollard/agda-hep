@@ -29,7 +29,7 @@ open import System.Exit using (exitFailure)
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.DSL.Arrow using (_⇒_; []; _∷ᵉ_; _∷ᶜ_)
-open import HEP.DSL.Step using (along; via; arrˢ; letˢ; whereˢ; weighˢ; _⨾_)
+open import HEP.DSL.Step using (along; arrˢ; letˢ; whereˢ; weighˢ; _⨾_)
 open import HEP.DSL.Rename using (renameᵃ; byNameWith)
 open import HEP.DSL.Fold using (sumOver)
 open import HEP.DSL.Collection
@@ -163,7 +163,7 @@ addRel =
 -- beside values of its own, and a binding inside the body.
 boundAnalysis : Analysis Jets
 boundAnalysis =
-  via (arrˢ addHt ⨾ arrˢ addRel)
+  (arrˢ addHt ⨾ arrˢ addRel) ⨾
     (  hist1D "met" metAxis (# "met")
      ∥ hist1D "rel" htAxis (# "rel")
      ∥ channel "cut"
@@ -178,7 +178,7 @@ boundAnalysis =
          (forEachWith "jets" ("half" ≔ mul (# "ht") (lit (dec 5 1)) ⨾ done)
            (  when (andB (# "hard") (ge (# "half") (# "pt")))
                 (hist1D "pt" htAxis (add (# "pt") (# "met")))
-            ∥ via (letˢ "met" (add (# "met") (# "pt")) ⨾ whereˢ (ge (# "met") (# "rel")))
+            ∥ (letˢ "met" (add (# "met") (# "pt")) ⨾ whereˢ (ge (# "met") (# "rel"))) ⨾
                 (hist1D "sum" htAxis (add (# "met") (# "half"))))))
 
 -- Written on a smaller schema with other names, and moved to `Jets`.
@@ -239,18 +239,18 @@ goodAnalysis =
          ∥ whenAs "hard" (ge (# "pt") (# "met")) (hist1D "hard" htAxis (# "pt"))))
   ∥ channel "b" (forEachIn goodB (hist1D "pt" htAxis (# "pt")))
   ∥ channel "joint"
-      (via (weighAll "jet" goodJets (# "sf"))
+      (weighAll "jet" goodJets (# "sf") ⨾
         (  hist1D "met" metAxis (# "met")
          ∥ forEachIn goodB (hist1D "pt" htAxis (# "pt"))))
   -- The jets that fail have a factor too, so over the source.
   ∥ channel "ineff"
-      (via (weighAll "ineff" (from "jets")
+      (weighAll "ineff" (from "jets")
              (ite (ge (varied jes up (# "pt") (mul (# "pt") (lit (dec 125 2)))) (litN 40))
                   (ite (# "btag") (lit (dec 5 1)) (litN 2))
-                  (lit (dec 5 1))))
-        (hist1D "met" metAxis (# "met")))
+                  (lit (dec 5 1))) ⨾
+        hist1D "met" metAxis (# "met"))
   ∥ channel "rel"
-      (via (letˢ "soft" (mul (sumIn goodJets (# "pt")) (lit (dec 25 2))))
+      (letˢ "soft" (mul (sumIn goodJets (# "pt")) (lit (dec 25 2))) ⨾
         (  hist1D "n" countAxis (countIn relJets)
          ∥ hist1D "sum" htAxis (sumIn relJets (add (# "pt") (# "soft")))
          ∥ forEachIn relJets (hist1D "pt" htAxis (add (# "pt") (# "soft")))))

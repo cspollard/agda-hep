@@ -6,7 +6,7 @@ An Agda DSL for HEP analyses with proofs, compiled through MLIR. **The purpose i
 
 The loop over events is built, and so is the theory from simulation to a likelihood (`HEP.Stats`, over the interfaces `Measures` and `Processes`, which `qbs` satisfies: `HEP.QBS.Instance`), with one example (`HEP.Examples.Counting`). `HEP.Stats.Model` is an older toy.
 
-- `Analysis` is the free presheaf of commutative monoids on the leaves and generators of `HEP.DSL.Generators`. `guard`, `each`, `hist1D` and the rest are pattern synonyms for its terms. A `Step` is a chain of generators and `via` its action; a `Pipeline` also records on the way, and is what a `do` block builds.
+- `Analysis` is the free presheaf of commutative monoids on the leaves and generators of `HEP.DSL.Generators`. `guard`, `each`, `hist1D` and the rest are pattern synonyms for its terms. There is one type, `Flow` (`HEP.DSL.Step`): it reads a row, records, and may pass rows on. An `Analysis` passes nothing on; a `Step` may, and `⨾` puts a flow after it. A `do` block builds a step.
 - `meaning` (`HEP.Semantics.Meaning`) is the one meaning. `HEP.Semantics.Specification` defines fills, bins and cutflows as images of it. `Eval`, `Cutflow`, the core and the kernels are proved to agree (`HEP.Semantics.Meaning.*`, `HEP.MLIR.KernelSpec`).
 - A histogram bin holds `Σy²` with `y` an event's total (`binState`). Kernels use a per-event scratch for the histograms in `needScratch`.
 - Arrows between schemas are one generator, `arrᵍ`. Only `elaborate` turns one into a binding (`define`) and a renaming.
@@ -47,7 +47,7 @@ make rt-test             # compile kernels with LLVM/MLIR 23 and compare with th
 - MLIR text: a scalar boolean constant is `arith.constant true` with no type. Batched values print as `vector<Bxt>` although their `agda-mlir` object type says `tensor`.
 - A bound value has no input buffer and may hide a column of the same name, so loops take it as an operand, by position. Only `rt-test` checks the printed text: exercise bound values in folds and `each`, scalar and batched.
 - The DSL's `bind` clashes with the monad's in `HEP.Variation`, which `HEP` exports as `bindᵛ`. Pattern synonyms cannot be overloaded with constructors, so the core's are `onlyIf`, `forObjects` and `define`; nor do they take the schema as `{Γ}`.
-- The laws of steps for cutflows need a `Plain` step (cuts, weights, arrows); those for fills hold of every step.
+- Laws of steps: `⨾-cong` holds of every step; `empty` and `∥` need a `Silent` one (records nothing); laws for cutflows need a `Plain` one (one path of cuts, weights, arrows). The notation of `HEP.DSL.Analysis` builds steps too, so its `empty` and `∥` have an implicit leaf family: write `Analysis Γ ∋ empty`, not `empty {Γ}`.
 - Kernels are printed by `emitKernel` using `agda-mlir`'s block printer and CSE, not `Codegen.Prog`, which cannot take function arguments.
 - `runtime/test_kernel.c` and `exe/Emit.agda` hard-code the columns of `HEP.Examples.Toy` and `HEP.Examples.Jets`; a new column or schema needs both (in C, a wrapper macro per schema).
 - Do not carry the output tensors through the loop over events: with `each` loops inside, one-shot bufferization takes exponential time. `emitKernel` puts the body in a private function on the buffers.

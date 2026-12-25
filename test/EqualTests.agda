@@ -7,6 +7,7 @@ module EqualTests where
 open import Data.List.Base using (List; []; _∷_)
 open import Data.List.Relation.Binary.Permutation.Propositional using (_↭_)
 open import Data.Product.Base using (_,_)
+open import Function.Base using (_∋_)
 open import Relation.Binary.PropositionalEquality using (_≡_; refl)
 
 open import HEP.DSL.Types
@@ -47,8 +48,8 @@ private
 
 -- The variations are not kept, which is why they are a parameter.
 private
-  vanishes : guard (ge ptScaled (litN 25)) (empty {Toy}) ≈ᵗ empty
+  vanishes : guard (ge ptScaled (litN 25)) (Analysis Toy ∋ empty) ≈ᵗ empty
   vanishes = FreeAnalyses.act-none _
 
-  _ : variations (guard (ge ptScaled (litN 25)) (empty {Toy})) ≡ (jes , up) ∷ []
+  _ : variations (guard (ge ptScaled (litN 25)) (Analysis Toy ∋ empty)) ≡ (jes , up) ∷ []
   _ = refl
