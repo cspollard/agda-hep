@@ -39,6 +39,7 @@ git submodule update --init
 
 make RAMLIMIT=4G check   # layout, library, tests, tutorial, executables
 make rt-test             # compile kernels and compare them with the specification (LLVM/MLIR 23; LLVM_BIN=...)
+make trial               # rt-test, then the same for the new lowering on trial (docs/roadmap.md)
 make qbs                 # the instance from qbs (slow the first time)
 make html                # the documentation site, in ./html (needs pandoc)
 ```
