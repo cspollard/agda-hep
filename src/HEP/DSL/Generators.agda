@@ -36,7 +36,8 @@ open import HEP.DSL.Types
 open import HEP.DSL.Expr
   using (Expr; Exprs; done; _≔_⨾_; lit; mul; showExpr; showExprAlg; foldExprs)
 open import HEP.DSL.Arrow
-open import HEP.DSL.Point using (Point; Shift; Idle)
+open import HEP.DSL.Point using (Point; Shift; Idle; idleˡ)
+open import HEP.DSL.Output using (Outputˢ; histᵒ; tallyᵒ; foldᵒ)
 open import HEP.DSL.Renaming
 open import HEP.DSL.Uses
 
@@ -58,12 +59,20 @@ data Gen (Γ : Schema) : Schema → Set where
   -- New scalar columns, in front of the schema.
   bindᵍ   : ∀ {vs} → Exprs Γ vs → Gen Γ (vars vs ++ˡ Γ)
 
--- What can be recorded.
+-- What can be recorded: a value kept under a name, for an output
+-- (`HEP.DSL.Output`, `HEP.Semantics.Run`).
 data Leaf (Γ : Schema) : Set where
-  -- A 1D histogram fill: name, axis, observable.
-  histᵍ  : String → Axis → Expr Γ num → Leaf Γ
-  -- A cutflow row: its name, and the condition counted.
-  tallyᵍ : String → Expr Γ bool → Leaf Γ
+  observeᵍ : ∀ {ys} → String → Outputˢ ys → Exprs Γ ys → Leaf Γ
+
+-- A tuple of one value; the schema gives its name.
+pattern only e = _ ≔ e ⨾ done
+
+-- A 1D histogram fill: name, axis, observable.
+pattern histᵍ n x e = observeᵍ n (histᵒ x) (only e)
+-- A cutflow row: its name, and the condition counted.
+pattern tallyᵍ n c = observeᵍ n tallyᵒ (only c)
+-- A value for a written output.
+pattern foldᵍ n W es = observeᵍ n (foldᵒ W) es
 
 Gens : Quiver 0ℓ 0ℓ 0ℓ
 Gens = record { Obj = Schema ; _⇒_ = Gen ; _≈_ = _≡_ ; equiv = isEquivalence }
@@ -265,33 +274,45 @@ renameᵍ-vars ρ (bindᵍ es)   = exprsVars-rename ρ es
 histNameˡ : Leaf Γ → Maybe String
 histNameˡ (histᵍ n _ _) = just n
 histNameˡ (tallyᵍ _ _)  = nothing
+histNameˡ (foldᵍ _ _ _) = nothing
 
 -- The cutflow rows it declares, by name.
 rowNamesˡ : Leaf Γ → List String
 rowNamesˡ (histᵍ _ _ _) = []
 rowNamesˡ (tallyᵍ n _)  = [ n ]
+rowNamesˡ (foldᵍ _ _ _) = []
 
--- Can what it counts, or how often, differ from nominal at `π`?
+-- The name of a written output it keeps a value for, if it does.
+writtenNameˡ : Leaf Γ → Maybe String
+writtenNameˡ (histᵍ _ _ _) = nothing
+writtenNameˡ (tallyᵍ _ _)  = nothing
+writtenNameˡ (foldᵍ n _ _) = just n
+
+-- Can what it counts, or how often, differ from nominal at `π`? A value kept
+-- for a written output may be used in any way, so it counts as this.
 selectsˡ : Point → Leaf Γ → Bool
-selectsˡ π (histᵍ _ _ _) = false
-selectsˡ π (tallyᵍ _ c)  = uses π c
+selectsˡ π (histᵍ _ _ _)  = false
+selectsˡ π (tallyᵍ _ c)   = uses π c
+selectsˡ π (foldᵍ _ _ es) = usesAll π es
 
 -- Can a value it observes?
 observesˡ : Point → Leaf Γ → Bool
 observesˡ π (histᵍ _ _ e) = uses π e
 observesˡ π (tallyᵍ _ _)  = false
+observesˡ π (foldᵍ _ _ _) = false
 
 varsˡ : Leaf Γ → List Shift
-varsˡ (histᵍ _ _ e) = exprVars e
-varsˡ (tallyᵍ _ c)  = exprVars c
+varsˡ (observeᵍ _ _ es) = exprsVars es
 
 selectsˡ-unlisted : ∀ π (l : Leaf Γ) → Idle π (varsˡ l) → selectsˡ π l ≡ false
-selectsˡ-unlisted π (histᵍ _ _ _) _ = refl
-selectsˡ-unlisted π (tallyᵍ _ c)    = uses-unlisted π c
+selectsˡ-unlisted π (histᵍ _ _ _)  _ = refl
+selectsˡ-unlisted π (tallyᵍ _ c)   i = uses-unlisted π c (idleˡ (exprVars c) [] i)
+selectsˡ-unlisted π (foldᵍ _ _ es) i = usesAll-unlisted π es i
 
 observesˡ-unlisted : ∀ π (l : Leaf Γ) → Idle π (varsˡ l) → observesˡ π l ≡ false
-observesˡ-unlisted π (histᵍ _ _ e)  = uses-unlisted π e
-observesˡ-unlisted π (tallyᵍ _ _) _ = refl
+observesˡ-unlisted π (histᵍ _ _ e) i = uses-unlisted π e (idleˡ (exprVars e) [] i)
+observesˡ-unlisted π (tallyᵍ _ _)  _ = refl
+observesˡ-unlisted π (foldᵍ _ _ _) _ = refl
 
 -- Its line, at an indentation.
 showˡ : String → Leaf Γ → String
@@ -304,24 +325,22 @@ showˡ i (tallyᵍ n c) = i ++ "count " ++ showExpr c ++ named (showExpr c) ++ "
     -- The row's name, if it is not the printed cut.
     named : String → String
     named c = if does (n StrP.≟ c) then "" else " as " ++ n
+showˡ i (foldᵍ n _ es) = i ++ "observe " ++ n ++ " " ++ foldExprs showExprAlg es ++ "\n"
 
 renameˡ : Ren Γ Δ → Leaf Δ → Leaf Γ
-renameˡ ρ (histᵍ n x e) = histᵍ n x (rename ρ e)
-renameˡ ρ (tallyᵍ n c)  = tallyᵍ n (rename ρ c)
+renameˡ ρ (observeᵍ n o es) = observeᵍ n o (renames ρ es)
 
 renameˡ-id : (l : Leaf Γ) → renameˡ idʳ l ≡ l
-renameˡ-id (histᵍ n x e) = cong (histᵍ n x) (rename-id e)
-renameˡ-id (tallyᵍ n c)  = cong (tallyᵍ n) (rename-id c)
+renameˡ-id (observeᵍ n o es) = cong (observeᵍ n o) (renames-id es)
 
 renameˡ-∘ : (ρ : Ren Γ₀ Γ) (σ : Ren Γ Δ) (l : Leaf Δ)
           → renameˡ (ρ ∘ʳ σ) l ≡ renameˡ ρ (renameˡ σ l)
-renameˡ-∘ ρ σ (histᵍ n x e) = cong (histᵍ n x) (rename-∘ ρ σ e)
-renameˡ-∘ ρ σ (tallyᵍ n c)  = cong (tallyᵍ n) (rename-∘ ρ σ c)
+renameˡ-∘ ρ σ (observeᵍ n o es) = cong (observeᵍ n o) (renames-∘ ρ σ es)
 
 renameˡ-rows : (ρ : Ren Γ Δ) (l : Leaf Δ) → rowNamesˡ (renameˡ ρ l) ≡ rowNamesˡ l
 renameˡ-rows ρ (histᵍ _ _ _) = refl
 renameˡ-rows ρ (tallyᵍ _ _)  = refl
+renameˡ-rows ρ (foldᵍ _ _ _) = refl
 
 renameˡ-vars : (ρ : Ren Γ Δ) (l : Leaf Δ) → varsˡ (renameˡ ρ l) ≡ varsˡ l
-renameˡ-vars ρ (histᵍ _ _ e) = exprVars-rename ρ e
-renameˡ-vars ρ (tallyᵍ _ c)  = exprVars-rename ρ c
+renameˡ-vars ρ (observeᵍ _ _ es) = exprsVars-rename ρ es

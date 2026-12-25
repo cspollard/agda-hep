@@ -6,6 +6,7 @@ An Agda DSL for HEP analyses with proofs, compiled through MLIR. **The purpose i
 
 The loop over events is built, and so is the theory from simulation to a likelihood (`HEP.Stats`, over the interfaces `Measures` and `Processes`, which `qbs` satisfies: `HEP.QBS.Instance`), with one example (`HEP.Examples.Counting`). `HEP.Stats.Model` is an older toy.
 
+- An output is `(N , φ)` with `φ : Bag(ℚ × Y) → N`, and a run is the homomorphism over events (`HEP.Semantics.Run`). One leaf keeps a value under a name. `HEP.DSL.Output` writes some outputs; kernels compute only histograms and cutflows.
 - `Analysis` is the free presheaf of commutative monoids on the leaves and generators of `HEP.DSL.Generators`. `guard`, `each`, `hist1D` and the rest are pattern synonyms for its terms. There is one type, `Flow` (`HEP.DSL.Step`): it reads a row, records, and may pass rows on. An `Analysis` passes nothing on; a `Step` may, and `⨾` puts a flow after it. A `do` block builds a step.
 - `meaning` (`HEP.Semantics.Meaning`) is the one meaning. `HEP.Semantics.Specification` defines fills, bins and cutflows as images of it. `Eval`, `Cutflow`, the core and the kernels are proved to agree (`HEP.Semantics.Meaning.*`, `HEP.MLIR.KernelSpec`).
 - A histogram bin holds `Σy²` with `y` an event's total (`binState`). Kernels use a per-event scratch for the histograms in `needScratch`.
@@ -30,10 +31,11 @@ make rt-test             # compile kernels with LLVM/MLIR 23 and compare with th
 
 - `--without-K --safe` everywhere except the executables. Core directories do not import submodules or `HEP.MLIR` (`make layout`).
 - Do not edit `deps/*`: they are separate repositories.
-- `HEP.Semantics.Specification` is the specification of fills, histogram bins and cutflows: images of `meaning`. It must not import `HEP.Backend.Eval` or `HEP.Backend.Cutflow`, even indirectly. A change to meaning starts at `meaning` (`records` and `gen`) and the specification, then the laws, then the evaluators and the core with their agreement proofs (`HEP.Semantics.Meaning.*`), then the lowering, then `rt-test`.
+- `HEP.Semantics.Specification` is the specification of fills, histogram bins and cutflows: images of `meaning`, and runs of outputs. It must not import `HEP.Backend.Eval` or `HEP.Backend.Cutflow`, even indirectly. A change to meaning starts at `meaning` (`records` and `gen`) and the specification, then the laws, then the evaluators and the core with their agreement proofs (`HEP.Semantics.Meaning.*`), then the lowering, then `rt-test`.
+- Describe semantics in mathematical language, in documents, module comments and names: say which set, monoid, homomorphism, kernel or integral a thing is, and then how it is written or computed. A syntax is a way to write some of these things, never their definition.
 - Say what is proved and what is only tested.
 - Do not over-document. A document gives the big picture and points to code; details go in module comments. Plans go in `docs/roadmap.md` and nowhere else, and are deleted when finished, as git keeps them. A new document needs the user's agreement.
-- A new construct is a pure map, a step or an observation (`docs/Language.md`), and comes with its meaning and its laws. In the syntax it is a new generator or leaf (`HEP.DSL.Generators`), with one clause in `gen` (`HEP.Semantics.Generators`) or `payloadˡ` (`HEP.Semantics.Output`). That file also lists what else it needs. Weights multiply and are never merged by addition (`Σw²`).
+- A new construct is a pure map, a step or an output (`docs/Language.md`), and comes with its meaning and its laws. In the syntax a step is a new generator (`HEP.DSL.Generators`), with one clause in `gen` (`HEP.Semantics.Generators`); an output is written in `HEP.DSL.Output`, with no new leaf. That file also lists what else it needs. Weights multiply and are never merged by addition (`Σw²`).
 - New test modules are `test/*Tests.agda`; `make check` picks them up. `HEP.Everything` is generated, do not edit it.
 
 ## Things that cost time

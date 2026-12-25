@@ -49,7 +49,7 @@ open import HEP.DSL.Analysis hiding (add)
 open import HEP.DSL.Generators using (Gen; pathᵍ; belowᵍ)
 open import HEP.Semantics.Constructs using (gen-path; payload-rows; tickNames)
 open import HEP.Semantics.Generators using (gen)
-open import HEP.Semantics.Output using (fillᵖ; tickᵖ; payloadˡ; place)
+open import HEP.Semantics.Output using (fillᵖ; tickᵖ; notedᵖ; payloadˡ; place)
 open import HEP.Semantics.Weighted using (W; _·_)
 open import HEP.DSL.Point using (Point)
 open import HEP.DSL.Variations using (universes; defaultPoints)
@@ -99,15 +99,18 @@ private
 private
   Among : List Key → Record → Set
   Among ks (filled _ _ _ _ _) = ⊤
+  Among ks (noted _ _ _ _ _)  = ⊤
   Among ks (ticked p n _ _)   = (at p , n) ∈ ks
 
   widen : ∀ {ks ks′} → (∀ {K} → K ∈ ks → K ∈ ks′) → ∀ x → Among ks x → Among ks′ x
   widen f (filled _ _ _ _ _) _ = tt
+  widen f (noted _ _ _ _ _)  _ = tt
   widen f (ticked _ _ _ _)   m = f m
 
   among-leaf : ∀ p w m → All (Among (map (at p ,_) (tickNames m))) (map (place p w) m)
   among-leaf p w []                = []
   among-leaf p w (fillᵖ _ _ _ ∷ m) = tt ∷ among-leaf p w m
+  among-leaf p w (notedᵖ _ _ _ ∷ m) = tt ∷ among-leaf p w m
   among-leaf p w (tickᵖ _ _ ∷ m)   =
     here refl ∷ All.map (λ {x} → widen there x) (among-leaf p w m)
 
@@ -137,6 +140,8 @@ private
   silent : ∀ {ks K} → K ∉ ks → ∀ {xs} → All (Among ks) xs → count K xs ≡ 0#
   silent K∉ [] = refl
   silent {K = K} K∉ {filled _ _ _ _ _ ∷ _} (_ ∷ a) =
+    trans (Reducer.identityˡ countsR _) (silent K∉ a)
+  silent {K = K} K∉ {noted _ _ _ _ _ ∷ _} (_ ∷ a) =
     trans (Reducer.identityˡ countsR _) (silent K∉ a)
   silent {ks} {K} K∉ {ticked p n _ _ ∷ _} (m ∷ a)
     rewrite dec-false ((at p , n) ≟ᵏ K) (λ e → K∉ (subst (_∈ ks) e m)) =
@@ -177,6 +182,10 @@ private
                         (map (at p ,_) (tickNames m))
   leaf-rows u p w b []                _ = refl
   leaf-rows u p w b (fillᵖ h x v ∷ m) d =
+    trans (leaf-rows u p w b m d)
+      (table-cong u (map (at p ,_) (tickNames m)) λ {K} _ →
+         cong (only b) (sym (Reducer.identityˡ countsR (count K (map (place p w) m)))))
+  leaf-rows u p w b (notedᵖ _ _ _ ∷ m) d =
     trans (leaf-rows u p w b m d)
       (table-cong u (map (at p ,_) (tickNames m)) λ {K} _ →
          cong (only b) (sym (Reducer.identityˡ countsR (count K (map (place p w) m)))))

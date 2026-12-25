@@ -7,23 +7,25 @@ The reference for analyses: what they are, what they mean, which laws hold, and 
 | Kind | What it is | Code |
 |---|---|---|
 | **Pure map** | a function of one row: an expression, a fold over a collection, a selection of objects, an arrow between schemas | `HEP.DSL.{Expr,Point,Fold,Collection,Arrow}` |
-| **Flow** | reads a row, records things, and may pass rows on | [`HEP.DSL.Step`](../src/HEP/DSL/Step.agda), [`HEP.DSL.Analysis`](../src/HEP/DSL/Analysis.agda) |
+| **Flow** | reads a row, keeps values under names, and may pass rows on | [`HEP.DSL.Step`](../src/HEP/DSL/Step.agda), [`HEP.DSL.Analysis`](../src/HEP/DSL/Analysis.agda) |
 
-A flow is built from leaves (a histogram fill, a cutflow row, and `pass`, which passes the row on), `empty`, `a ∥ b`, and a generator in front of a flow: a cut, a weight, a calibration, a loop over objects ([`HEP.DSL.Generators`](../src/HEP/DSL/Generators.agda)). `k ⨾ l` puts `l` wherever `k` passes a row on.
+A flow is built from leaves (a value kept under a name for an output, such as a histogram fill or a cutflow row; and `pass`, which passes the row on), `empty`, `a ∥ b`, and a generator in front of a flow: a cut, a weight, a calibration, a loop over objects ([`HEP.DSL.Generators`](../src/HEP/DSL/Generators.agda)). `k ⨾ l` puts `l` wherever `k` passes a row on.
 
 - An **analysis**, `Analysis Γ`, is a flow that passes nothing on.
 - A **step**, `Step Γ Δ`, may pass on rows of `Δ`, each with a channel path and a weight. It may record on the way, such as a counted cut, and may branch and rejoin. A `do` block builds one.
 - A step is **silent** if it records nothing, and **plain** if it is one path of cuts, weights and arrows.
 
-**A new construct** is a derived form with laws if what exists can say it, and otherwise a pure map, a generator or a leaf. What combines results after a run, such as an efficiency, is outside an analysis.
+**A new construct** is a derived form with laws if what exists can say it, and otherwise a pure map, a generator or an output. What combines results after a run, such as an efficiency, is outside an analysis.
 
 ## The meaning
 
 `meaning u a` ([`HEP.Semantics.Meaning`](../src/HEP/Semantics/Meaning.agda)) is the bag of records that `a` makes from one event at the point `u` of parameter space. `Analysis` is the free presheaf of commutative monoids on the leaves, so what each leaf means fixes all of it, and `meaning` is natural: what `k ⨾ a` records is what `k` records, and what `a` records on the rows that `k` passes on (`meaning-⨾`).
 
-**Every output is an image of it** ([`HEP.Semantics.Specification`](../src/HEP/Semantics/Specification.agda)): the fills, the bins, and the cutflow, whose rows are read off the syntax.
+**Outputs and runs** ([`HEP.Semantics.Run`](../src/HEP/Semantics/Run.agda)). The records of one name are a bag of weighted values, `m e ∈ Bag(ℚ × Y)`. An *output* is a commutative monoid `N` and a function `φ : Bag(ℚ × Y) → N`. A *run* is the monoid homomorphism `Bag(Event) → N` with `e ↦ φ (m e)`, so a run estimates the integral of an integrand ([`Model.md`](Model.md), §3). For every output a run adds over chunks of a sample, in any order, and is the only homomorphism extending `e ↦ φ (m e)`. Keeping everything, `N = Bag(Bag(ℚ × Y))`, is an output that every other factors through.
 
-**The event is the unit.** A bin first adds up what one event puts in it, `y`, then keeps `(y, y²)`, and only then adds over events. Squaring each fill is wrong when an event fills a bin twice. One input row is one event.
+**The event is the unit.** `φ` need not be a homomorphism within an event. A bin first adds up what one event puts in it, `y`, and keeps `(y, y², Σwx)`; squaring each fill is wrong when an event fills a bin twice. One input row is one event.
+
+**Writing an output** ([`HEP.DSL.Output`](../src/HEP/DSL/Output.agda), [`HEP.Semantics.Written`](../src/HEP/Semantics/Written.agda)). Some `φ` have a syntax: a homomorphism `Bag(ℚ × Y) → (cells → ℚᵏ)`, followed in each cell by a function that sends 0 to 0, which is checked on the expressions. Both may read inputs that all events share. A histogram bin and a cutflow row are two such, and the specification's are proved to be their runs ([`HEP.Semantics.Meaning.Output`](../src/HEP/Semantics/Meaning/Output.agda)). A leaf, `keepAs name output values`, keeps values under a name. The specification ([`HEP.Semantics.Specification`](../src/HEP/Semantics/Specification.agda)) gives fills, bins, cutflows, whose rows are read off the syntax, and the content of a written output (`observed`). Kernels compute only histograms and cutflows.
 
 **Parameters and points.** A systematic is a parameter, which is its name: equal names are the same parameter, as in HistFactory. A point gives integer settings to finitely many parameters, and nominal is the empty point. `varied p s a b` is `b` where `p` is at the setting `s ≠ 0`, and `a` otherwise, anywhere in an expression; `varied±` is the up/down pair. The meaning is defined at any point, and depends only on the parameters that the analysis mentions (`meaning-agree`). By default a run is at nominal, and at each shift that is mentioned, alone; kernels run only those. A scale-factor slot has a name of its own, and is not a parameter.
 
@@ -47,6 +49,7 @@ They are in `HEP.Semantics.{Laws,Step,Collection,PerEvent}` and `HEP.DSL.Step`.
 
 **What does not hold:**
 
+- **`≋` says nothing of written outputs** either: it is about fills.
 - **A step that records does not distribute over `∥`**: a count would be recorded twice. Counted cuts cannot be reordered either ([`StepTests`](../test/StepTests.agda)).
 - **Composing after a step that passes rows on in two branches copies what follows** into each, and so into the kernel. A cutflow row in what follows is then repeated, and `check` refuses it.
 - **Weights are never merged by addition.** `Σw²` depends on the entries.
@@ -66,18 +69,20 @@ They are in `HEP.Semantics.{Laws,Step,Collection,PerEvent}` and `HEP.DSL.Step`.
 | Claim, over exact numbers | Status |
 |---|---|
 | The evaluators give the specification | proved: `embeds-stream`, `cutflow-stream` |
-| The core emits the records of `meaning` | proved: `core-meaning` |
+| The core emits for the fills and ticks of `meaning`, and nothing for a written output, which `compile` refuses | proved: `core-meaning`, `checked-lowered`, `checked-records` |
 | The buffers hold the specified bins and cutflow, if `compile` accepts and the inputs hold the events | proved in a model of the MLIR operations: `kernel-bin-spec`, `kernel-cut-spec` |
 | The printed text, the toolchain and floating point | **tested only**, by `make rt-test` |
 
 Kernels use `f64`, so a value next to a cut or a bin edge may fall on the other side.
 
-## Adding a generator or a leaf
+## Adding a generator or an output
+
+A new output is written in the language if it can be, with no new construct. A named one that kernels know is a constructor of `Outputˢ` (`HEP.DSL.Output`), with its meaning as a written output (`asWritten`) and its accumulation in the core. A generator needs:
 
 1. Its syntax and the facts about it: `HEP.DSL.Generators`.
-2. Its meaning, one clause: `gen` in `HEP.Semantics.Generators`, or `payloadˡ` in `HEP.Semantics.Output`.
+2. Its meaning, one clause: `gen` in `HEP.Semantics.Generators`.
 3. Its lowering: `HEP.Core.Elaborate`. If the core cannot say it, the core, the lowering and their proofs change too.
 4. That these agree: `HEP.Semantics.Constructs`, and `HEP.Semantics.{Step,Bridge}` for a plain generator.
 5. A pattern synonym in `HEP.DSL.Analysis`, and in `HEP.Transform.Optimize` whether it can be pruned or simplified.
 
-Agda's coverage check asks for nearly all of this, and `meaning-⨾` and the laws of `∥` then hold at once. **Nothing checks that `slotsᵍ` reports a scale factor.** A new kind of record is a new constructor of `Payload`, and everything that reads records changes.
+Agda's coverage check asks for nearly all of this, and `meaning-⨾` and the laws of `∥` then hold at once. **Nothing checks that `slotsᵍ` reports a scale factor.** There is one leaf and one kind of record, `keptʳ`: a name, the output, the values and a weight.

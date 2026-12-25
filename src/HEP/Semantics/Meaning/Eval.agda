@@ -20,7 +20,7 @@ open import HEP.DSL.Types
 open import HEP.DSL.Analysis
 open import HEP.Category.Bag using (concatMap⁺)
 open import HEP.Semantics.Generators using (gen)
-open import HEP.Semantics.Output using (fillᵖ; tickᵖ; payloadˡ; place)
+open import HEP.Semantics.Output using (fillᵖ; tickᵖ; notedᵖ; payloadˡ; place)
 open import HEP.DSL.Point using (Point)
 open import HEP.DSL.Variations using (universes; defaultPoints)
 open import HEP.Backend.Eval
@@ -55,6 +55,7 @@ private
   joined u p w []                = refl
   joined u p w (fillᵖ _ _ _ ∷ m) = cong (_ ∷_) (joined u p w m)
   joined u p w (tickᵖ _ _ ∷ m)   = joined u p w m
+  joined u p w (notedᵖ _ _ _ ∷ m) = joined u p w m
 
 embeds : (a : Analysis Γ) → ∀ u p w r
        → ⟦ a ⟧ (mkCtx r (at p) w u) ≡ concatMap (fills u) (meaning u a (p , w) r)

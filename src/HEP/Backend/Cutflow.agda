@@ -35,7 +35,7 @@ open import HEP.DSL.Variations using (universes; defaultPoints)
 open import HEP.DSL.Generators using (belowᵍ)
 open import HEP.Semantics.Generators using (gen)
 open import HEP.Semantics.Weighted using (W)
-open import HEP.Semantics.Output using (Payload; fillᵖ; tickᵖ; payloadˡ)
+open import HEP.Semantics.Output using (Payload; fillᵖ; tickᵖ; notedᵖ; payloadˡ)
 
 open import HEP.DSL.Sites public using (cutSites)
 open import HEP.Semantics.Output public
@@ -89,6 +89,7 @@ addRows zero (t ∷ ts) = foldl (zipWith mergeCutEntry) t ts
 tickEntry : Point → String → ℚ → Bool → Payload → List CutEntry
 tickEntry u path w reached (fillᵖ _ _ _) = []
 tickEntry u path w reached (tickᵖ n p)   = cutEntry u path n w reached p ∷ []
+tickEntry u path w reached (notedᵖ _ _ _) = []
 
 -- The context of a row that a generator gives.
 rowCtxᶜ : ∀ {Γ Δ} → CutCtx Γ → W × Row Δ → CutCtx Δ

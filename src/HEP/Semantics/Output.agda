@@ -1,8 +1,12 @@
 {-# OPTIONS --without-K --safe #-}
 
--- The records an analysis is read into: a fill of a histogram, and a row of a
--- cutflow. The specification (`HEP.Semantics.Specification`) and the evaluators
--- both use them.
+-- The records an analysis is read into: a value kept under a name, with a
+-- weight. The bag of the values of one name is what its output is a function of
+-- (`HEP.Semantics.Run`). The specification (`HEP.Semantics.Specification`) and
+-- the evaluators both use them.
+--
+-- A record also carries which output the value was kept for (`Outputˢ`), so a
+-- histogram fill and a cutflow tick are patterns (`filled`, `ticked`).
 --
 -- What one leaf records on a row (`payloadˡ`) is here. A record adds the channel
 -- path and the weight, in the same way for every leaf.
@@ -18,8 +22,9 @@ open import Data.String.Base using (String)
 
 open import HEP.DSL.Types
 open import HEP.DSL.Point using (Point)
-open import HEP.DSL.Generators using (Leaf; histᵍ; tallyᵍ)
-open import HEP.Semantics.Expr using (evalExpr)
+open import HEP.DSL.Generators using (Leaf; observeᵍ)
+open import HEP.DSL.Output using (Outputˢ; histᵒ; tallyᵒ; foldᵒ)
+open import HEP.Semantics.Expr using (evalExprs)
 
 -- Reference binning. The compiled kernels mirror it (`HEP.MLIR.Sig`), but
 -- work in `f64`, so values very close to an edge may differ:
@@ -63,22 +68,28 @@ open CutEntry public
 -- What a leaf records
 ------------------------------------------------------------------------
 
--- A fill of a histogram, or a tick of a cutflow row, by name.
+-- A name, the output, and the values.
 data Payload : Set where
-  fillᵖ : (name : String) → Axis → (value : ℚ) → Payload
-  tickᵖ : (name : String) → (passed : Bool) → Payload
+  keptᵖ : (name : String) → ∀ {ys} → Outputˢ ys → ORow ys → Payload
+
+-- A fill of a histogram, a tick of a cutflow row, and a value for a written
+-- output.
+pattern fillᵖ n x v  = keptᵖ n (histᵒ x) (v ∷ [])
+pattern tickᵖ n q    = keptᵖ n tallyᵒ (q ∷ [])
+pattern notedᵖ n W y = keptᵖ n (foldᵒ W) y
 
 payloadˡ : ∀ {Γ} → Point → Leaf Γ → Row Γ → List Payload
-payloadˡ u (histᵍ n x e) r = [ fillᵖ n x (evalExpr u r e) ]
-payloadˡ u (tallyᵍ n c)  r = [ tickᵖ n (evalExpr u r c) ]
+payloadˡ u (observeᵍ n o es) r = [ keptᵖ n o (evalExprs u r es) ]
 
 data Record : Set where
-  filled : List String → String → Axis → (value weight : ℚ) → Record
-  ticked : List String → String → (passed : Bool) → (weight : ℚ) → Record
+  keptʳ : List String → String → ∀ {ys} → Outputˢ ys → ORow ys → (weight : ℚ) → Record
+
+pattern filled p n x v w  = keptʳ p n (histᵒ x) (v ∷ []) w
+pattern ticked p n q w    = keptʳ p n tallyᵒ (q ∷ []) w
+pattern noted p n W y w   = keptʳ p n (foldᵒ W) y w
 
 place : List String → ℚ → Payload → Record
-place p w (fillᵖ n x v) = filled p n x v w
-place p w (tickᵖ n q)   = ticked p n q w
+place p w (keptᵖ n o y) = keptʳ p n o y w
 
 records : ∀ {Γ} → Point → Leaf Γ → List String × ℚ → Row Γ → List Record
 records u l (p , w) r = map (place p w) (payloadˡ u l r)
@@ -91,3 +102,4 @@ at = foldl joinPath ""
 fills : Point → Record → List FillRecord
 fills u (filled p n x v w) = [ mkFill (joinPath (at p) n) u x v w ]
 fills u (ticked _ _ _ _)   = []
+fills u (noted _ _ _ _ _)  = []

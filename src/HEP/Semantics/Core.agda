@@ -49,7 +49,7 @@ open import HEP.DSL.Generators using (pathᵍ; belowᵍ)
 open import HEP.Semantics.Constructs
   using (gen-path; elaborate-gen; elaborate-leaf; emit)
 open import HEP.Semantics.Generators using (gen)
-open import HEP.Semantics.Output using (fillᵖ; tickᵖ; payloadˡ; place)
+open import HEP.Semantics.Output using (fillᵖ; tickᵖ; notedᵖ; payloadˡ; place)
 import HEP.Semantics.Output as Out
 open import HEP.Semantics.Weighted using (W)
 
@@ -100,6 +100,7 @@ core-fills (leaf l) p n r w u =
     emitted n []                = refl
     emitted n (fillᵖ _ _ _ ∷ m) = cong (_ ∷_) (emitted n m)
     emitted n (tickᵖ _ _ ∷ m)   = emitted (suc n) m
+    emitted n (notedᵖ _ _ _ ∷ m) = emitted n m
 core-fills (act g a) p n r w u =
   trans (cong (filterᵇ isFill) (elaborate-gen g _ u r w))
     (over (gen u g r) (gen-path u g r))
@@ -261,6 +262,7 @@ private
   leaf-rows u p w n k []                = sym (rowAt-[] n k)
   leaf-rows u p w n k (fillᵖ _ _ _ ∷ m) =
     trans (Reducer.identityˡ countsR _) (leaf-rows u p w n k m)
+  leaf-rows u p w n k (notedᵖ _ _ _ ∷ m) = leaf-rows u p w n k m
   leaf-rows u p w n k (tickᵖ name q ∷ m) =
     trans (cong₂ _∙_
              (trans (cong (λ x → if n ≡ᵇ k then x else 0#) (line u p name w q))

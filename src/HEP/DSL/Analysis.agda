@@ -55,6 +55,11 @@ pattern tally n c = leaf (tallyᵍ n c)
 pattern withSF k w a = act (weighᵍ k w) a
 -- A 1D histogram fill: name, axis, observable.
 pattern hist1D n x e = leaf (histᵍ n x e)
+-- Keep the values `es` under the name `n`, for the output `o`
+-- (`HEP.DSL.Output`, which has `foldᵒ` and the syntax). Its content on events is
+-- `HEP.Semantics.Specification.observed`; kernels cannot compute a written one
+-- yet, so `compile` refuses it.
+pattern keepAs n o es = leaf (observeᵍ n o es)
 -- Run the body once per object of a collection. It is an ordinary analysis, so
 -- cuts, scale factors and histograms work per object. It reads the object's
 -- fields, the event's scalars, and the named values, which are computed once

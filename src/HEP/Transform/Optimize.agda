@@ -225,6 +225,7 @@ private
   simplified? : (l : Leaf Γ) → Maybe (Simplified l)
   simplified? (histᵍ n x e) = just (simpʰ n x e)
   simplified? (tallyᵍ n c)  = just (simpᵗ n c)
+  simplified? (foldᵍ _ _ _) = nothing
 
   simplifyᵛ : {l : Leaf Γ} → Simplified l → Analysis Γ
   simplifyᵛ (simpʰ n x e) = hist1D n x (simp e)

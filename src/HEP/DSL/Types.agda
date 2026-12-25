@@ -11,6 +11,8 @@ module HEP.DSL.Types where
 open import Data.Bool.Base using (Bool; true; false; _∧_; if_then_else_; T)
 open import Data.Empty using (⊥)
 open import Data.Integer.Base as ℤ using (+_)
+import Data.Integer.Properties as ℤP
+import Data.Nat.Coprimality as Coprime
 open import Data.List.Base using (List; []; _∷_; replicate) renaming (_++_ to _++ˡ_)
 open import Data.List.Properties using (≡-dec)
 open import Data.Product.Base using (Σ; _×_; _,_; proj₁; proj₂)
@@ -20,11 +22,11 @@ import Data.Nat.Base as ℕ
 open ℕ using (ℕ)
 open import Data.Nat.Properties as ℕP using (m^n≢0)
 open import Data.Nat.Show using (show)
-open import Data.Rational.Base using (ℚ; 0ℚ; _/_; -_)
+open import Data.Rational.Base using (ℚ; 0ℚ; 1ℚ; _+_; _/_; -_)
 import Data.Rational.Properties as ℚP
 open import Data.String.Base using (String; _++_; fromList; toList) renaming (length to lengthₛ)
 import Data.String.Properties as StrP
-open import Relation.Binary.PropositionalEquality.Core using (_≡_; refl)
+open import Relation.Binary.PropositionalEquality.Core using (_≡_; refl; sym; trans; cong)
 open import Relation.Nullary.Decidable.Core using (Dec; does; yes; no)
 
 -- Sample kind: Data vs. Monte Carlo (not yet used to restrict the DSL).
@@ -287,6 +289,19 @@ toℚ (mkDec s m p) =
 
 fromℕℚ : ℕ → ℚ
 fromℕℚ n = (+ n) / 1
+
+fromℕℚ-suc : ∀ n → fromℕℚ (ℕ.suc n) ≡ 1ℚ + fromℕℚ n
+fromℕℚ-suc n = trans
+  (cong (λ z → (+ 1 ℤ.+ z) / 1) (sym (ℤP.*-identityʳ (+ n))))
+  (cong (_+_ 1ℚ) (sym (ℚP.normalize-coprime (Coprime.sym (Coprime.1-coprimeTo n)))))
+
+fromℕℚ-+ : ∀ m n → fromℕℚ (m ℕ.+ n) ≡ fromℕℚ m + fromℕℚ n
+fromℕℚ-+ ℕ.zero    n = sym (ℚP.+-identityˡ _)
+fromℕℚ-+ (ℕ.suc m) n =
+  trans (fromℕℚ-suc (m ℕ.+ n))
+    (trans (cong (_+_ 1ℚ) (fromℕℚ-+ m n))
+      (trans (sym (ℚP.+-assoc 1ℚ (fromℕℚ m) (fromℕℚ n)))
+             (cong (_+ fromℕℚ n) (sym (fromℕℚ-suc m)))))
 
 showDec : Decimal → String
 showDec (mkDec s m p) = sign ++ body p

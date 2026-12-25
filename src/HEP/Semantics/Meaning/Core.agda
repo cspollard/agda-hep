@@ -4,7 +4,8 @@
 -- `meaning`.
 --
 --   * `core-meaning`: the emissions of `elaborate a` are those of the records of
---     `meaning`, one for one and in order. The core numbers cutflow rows by
+--     `meaning`, in order: one for each fill and tick, none for a value kept for
+--     a written output. The core numbers cutflow rows by
 --     position, so a tick goes to the position of its key in `cutSites`; the
 --     keys must be distinct.
 --   * `binState-meaning`, `binState-content`: a histogram bin of the core holds
@@ -48,7 +49,7 @@ open import HEP.DSL.Generators using (pathᵍ; belowᵍ)
 open import HEP.Semantics.Constructs
   using (gen-path; payload-rows; tickNames; elaborate-gen; elaborate-leaf; emit)
 open import HEP.Semantics.Generators using (gen)
-open import HEP.Semantics.Output using (fillᵖ; tickᵖ; payloadˡ; place)
+open import HEP.Semantics.Output using (fillᵖ; tickᵖ; notedᵖ; payloadˡ; place)
 open import HEP.Semantics.Weighted using (_·_)
 open import HEP.DSL.Point using (Point)
 open import HEP.Backend.Eval
@@ -82,22 +83,28 @@ private
   ... | yes refl = ⊥-elim (All.head (AllP.++⁻ʳ pre x∉) refl)
   ... | no  _    = cong ℕ.suc (position-here pre u)
 
-emissionOf : List Key → Record → Emission
-emissionOf ks (filled p n x v w) =
+-- What the core emits for a record: one emission for a histogram fill or a
+-- tick, and none for a value kept for a written output, which it cannot
+-- accumulate. `compile` accepts no analysis with such a value
+-- (`HEP.MLIR.CompileProofs.checked-lowered`).
+emissionsOf : List Key → Record → List Emission
+emissionsOf ks (filled p n x v w) =
   emission moments (joinPath (at p) n , x) (binOf x v)
-           (Reducer.act momentsR w (entry moments v))
-emissionOf ks (ticked p n q w) =
-  emission counts (position (at p , n) ks) 0 (Reducer.act countsR w (entry counts q))
+           (Reducer.act momentsR w (entry moments v)) ∷ []
+emissionsOf ks (ticked p n q w) =
+  emission counts (position (at p , n) ks) 0 (Reducer.act countsR w (entry counts q)) ∷ []
+emissionsOf ks (noted _ _ _ _ _) = []
 
 private
   -- A leaf's records, its ticks among the cuts `ks` after the ones in `pre`.
   leaf-at : ∀ {ks} → Unique ks → ∀ p w m pre post
           → ks ≡ pre ++ map (at p ,_) (tickNames m) ++ post
           → emit (at p) w (length pre) m
-            ≡ map (emissionOf ks) (map (place p w) m)
+            ≡ concatMap (emissionsOf ks) (map (place p w) m)
   leaf-at U p w []                pre post eq = refl
   leaf-at U p w (fillᵖ _ _ _ ∷ m) pre post eq =
     cong (_ ∷_) (leaf-at U p w m pre post eq)
+  leaf-at U p w (notedᵖ _ _ _ ∷ m) pre post eq = leaf-at U p w m pre post eq
   leaf-at U p w (tickᵖ n q ∷ m)   pre post refl =
     cong₂ _∷_
       (cong (λ k → emission counts k 0 (Reducer.act countsR w (entry counts q)))
@@ -112,9 +119,9 @@ private
   core-at : ∀ {ks} → Unique ks → (a : Analysis Γ) → ∀ u p w r pre post
           → ks ≡ pre ++ cutSites (at p) a ++ post
           → run u r w (elaborateAt (at p) (length pre) a)
-            ≡ map (emissionOf ks) (meaning u a (p , w) r)
+            ≡ concatMap (emissionsOf ks) (meaning u a (p , w) r)
   core-at {ks = ks} U empty u p w r pre post eq =
-    cong (map (emissionOf ks)) (sym (meaning-none u (p , w) r))
+    cong (concatMap (emissionsOf ks)) (sym (meaning-none u (p , w) r))
   core-at {ks = ks} U (a ∥ b) u p w r pre post eq =
     trans (cong₂ _++_
              (core-at U a u p w r pre (cutSites (at p) b ++ post)
@@ -123,26 +130,36 @@ private
                     (core-at U b u p w r (pre ++ as) post
                        (trans eq (trans (cong (pre ++_) (LP.++-assoc as (cutSites (at p) b) post))
                                         (sym (LP.++-assoc pre as _)))))))
-          (trans (sym (LP.map-++ (emissionOf ks) (meaning u a (p , w) r) _))
-                 (cong (map (emissionOf ks)) (sym (meaning-∥ u a b (p , w) r))))
+          (trans (sym (LP.concatMap-++ (emissionsOf ks) (meaning u a (p , w) r) _))
+                 (cong (concatMap (emissionsOf ks)) (sym (meaning-∥ u a b (p , w) r))))
     where as = cutSites (at p) a
   core-at {ks = ks} U (leaf l) u p w r pre post eq =
     trans (elaborate-leaf (at p) (length pre) l u r w)
       (trans (leaf-at U p w (payloadˡ u l r) pre post
                 (trans eq (cong (λ ns → pre ++ map (at p ,_) ns ++ post)
                                 (sym (payload-rows u l r)))))
-             (cong (map (emissionOf ks)) (sym (meaning-leaf u l (p , w) r))))
+             (cong (concatMap (emissionsOf ks)) (sym (meaning-leaf u l (p , w) r))))
   core-at {ks = ks} U (act g a) u p w r pre post eq =
     trans (elaborate-gen g _ u r w)
       (trans (over (gen u g r) (gen-path u g r))
-        (trans (sym (LP.map-concatMap (emissionOf ks) _ (gen u g r)))
-               (cong (map (emissionOf ks)) (sym (meaning-act u g a (p , w) r)))))
+        (trans (sym (concatMap-concatMap (gen u g r)))
+               (cong (concatMap (emissionsOf ks)) (sym (meaning-act u g a (p , w) r)))))
     where
       prog = elaborateAt (belowᵍ (at p) g) (length pre) a
 
+      concatMap-concatMap
+        : ∀ ys → concatMap (emissionsOf ks)
+                   (concatMap (λ (v , x) → meaning u a ((p , w) · v) x) ys)
+                 ≡ concatMap (λ (v , x) → concatMap (emissionsOf ks) (meaning u a ((p , w) · v) x)) ys
+      concatMap-concatMap []             = refl
+      concatMap-concatMap ((v , x) ∷ ys) =
+        trans (LP.concatMap-++ (emissionsOf ks) (meaning u a ((p , w) · v) x) _)
+              (cong (concatMap (emissionsOf ks) (meaning u a ((p , w) · v) x) ++_)
+                    (concatMap-concatMap ys))
+
       over : ∀ ys → All.All (λ y → proj₁ (proj₁ y) ≡ pathᵍ g) ys
            → concatMap (λ ((_ , v) , x) → run u x (w * v) prog) ys
-             ≡ concatMap (λ (v , x) → map (emissionOf ks) (meaning u a ((p , w) · v) x)) ys
+             ≡ concatMap (λ (v , x) → concatMap (emissionsOf ks) (meaning u a ((p , w) · v) x)) ys
       over []                   All.[]          = refl
       over (((q , v) , x) ∷ ys) (refl All.∷ ps) =
         cong₂ _++_
@@ -155,16 +172,24 @@ private
 core-meaning
   : (a : Analysis Γ) → Unique (cutSites "" a) → ∀ u w r
   → run u r w (elaborate a)
-    ≡ map (emissionOf (cutSites "" a)) (meaning u a ([] , w) r)
+    ≡ concatMap (emissionsOf (cutSites "" a)) (meaning u a ([] , w) r)
 core-meaning a U u w r = core-at U a u [] w r [] [] (sym (LP.++-identityʳ _))
 
 core-meaning-stream
   : (a : Analysis Γ) → Unique (cutSites "" a) → ∀ u es
   → runStream u (elaborate a) es
-    ≡ map (emissionOf (cutSites "" a)) (concatMap (meaningEvent u a) es)
+    ≡ concatMap (emissionsOf (cutSites "" a)) (concatMap (meaningEvent u a) es)
 core-meaning-stream a U u es =
   trans (LP.concatMap-cong (λ e → core-meaning a U u (weight e) (row e)) es)
-        (sym (LP.map-concatMap _ (meaningEvent u a) es))
+        (sym (flat es))
+  where
+    f = emissionsOf (cutSites "" a)
+
+    flat : ∀ es → concatMap f (concatMap (meaningEvent u a) es)
+                  ≡ concatMap (λ e → concatMap f (meaningEvent u a e)) es
+    flat []       = refl
+    flat (e ∷ es) = trans (LP.concatMap-++ f (meaningEvent u a e) _)
+                          (cong (concatMap f (meaningEvent u a e) ++_) (flat es))
 
 ------------------------------------------------------------------------
 -- Histogram bins
@@ -176,6 +201,7 @@ private
              → histState h b (map fillEmission (fills u x)) ≡ recordBin h b x
   record-bin u h b (filled p n x v w) = Moments.identityʳ _
   record-bin u h b (ticked _ _ _ _)   = refl
+  record-bin u h b (noted _ _ _ _ _)  = refl
 
   total : (a : Analysis Γ) → ∀ u h b (e : Event Γ)
         → histState h b (run u (row e) (weight e) (elaborate a))

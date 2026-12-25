@@ -54,7 +54,7 @@ open import HEP.DSL.Generators
 open import HEP.Semantics.Constructs
   using (gen-kind; gen-path; GivesKind; holds; payload-hists; fillNames)
 open import HEP.Semantics.Generators using (gen)
-open import HEP.Semantics.Output using (fillᵖ; tickᵖ; payloadˡ; place)
+open import HEP.Semantics.Output using (fillᵖ; tickᵖ; notedᵖ; payloadˡ; place)
 import HEP.Semantics.Output as Out
 open import HEP.Semantics.Weighted using (W)
 open import HEP.DSL.Equality using (_≟ᴱ_)
@@ -328,6 +328,7 @@ private
       ≡ length (filterᵇ (λ q → sameHist q h) (map (joinPath p) (fillNames m)))
   leaf-count h p w u []                = refl
   leaf-count h p w u (tickᵖ _ _ ∷ m)   = leaf-count h p w u m
+  leaf-count h p w u (notedᵖ _ _ _ ∷ m) = leaf-count h p w u m
   leaf-count h p w u (fillᵖ n _ _ ∷ m) with sameHist (joinPath p n) h
   ... | true  = cong suc (leaf-count h p w u m)
   ... | false = leaf-count h p w u m

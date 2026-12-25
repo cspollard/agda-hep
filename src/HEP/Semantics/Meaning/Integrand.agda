@@ -27,7 +27,7 @@ open import HEP.DSL.Sites using (_≟ᵏ_)
 open import HEP.DSL.Point using (Point)
 open import HEP.Semantics.Generators using (gen)
 open import HEP.Semantics.Output
-  using (Record; filled; ticked; fillᵖ; tickᵖ; payloadˡ; place; binOf; at; fills; FillRecord)
+  using (Record; keptʳ; filled; ticked; noted; keptᵖ; payloadˡ; place; binOf; at; fills; FillRecord)
 open import HEP.Semantics.Meaning
   using (meaning; meaning-none; meaning-∥; meaning-leaf; meaning-act)
 open import HEP.Semantics.Specification
@@ -47,8 +47,7 @@ private
 ------------------------------------------------------------------------
 
 scaleRecord : ℚ → Record → Record
-scaleRecord v (filled p n x z w) = filled p n x z (v * w)
-scaleRecord v (ticked p n b w)     = ticked p n b (v * w)
+scaleRecord v (keptʳ p n o y w) = keptʳ p n o y (v * w)
 
 meaning-scale : ∀ u (a : Analysis Γ) p v w r
               → meaning u a (p , v * w) r ≡ map (scaleRecord v) (meaning u a (p , w) r)
@@ -67,8 +66,7 @@ meaning-scale u (leaf l) p v w r =
              (cong (map (scaleRecord v)) (sym (meaning-leaf u l (p , w) r)))))
   where
     placed : ∀ x → place p (v * w) x ≡ scaleRecord v (place p w x)
-    placed (fillᵖ _ _ _) = refl
-    placed (tickᵖ _ _)   = refl
+    placed (keptᵖ _ _ _) = refl
 meaning-scale u (act g a) p v w r =
   trans (meaning-act u g a (p , v * w) r)
     (trans (LP.concatMap-cong
@@ -138,6 +136,7 @@ binΣw-linear h b v (filled p n x z w)
 ... | true  = ℚP.*-assoc v w 1ℚ
 ... | false = sym (ℚP.*-zeroʳ v)
 binΣw-linear h b v (ticked _ _ _ _) = sym (ℚP.*-zeroʳ v)
+binΣw-linear h b v (noted _ _ _ _ _) = sym (ℚP.*-zeroʳ v)
 
 binΣwx-linear : ∀ h b → Linear (binΣwx h b)
 binΣwx-linear h b v (filled p n x z w)
@@ -145,6 +144,7 @@ binΣwx-linear h b v (filled p n x z w)
 ... | true  = ℚP.*-assoc v w z
 ... | false = sym (ℚP.*-zeroʳ v)
 binΣwx-linear h b v (ticked _ _ _ _) = sym (ℚP.*-zeroʳ v)
+binΣwx-linear h b v (noted _ _ _ _ _) = sym (ℚP.*-zeroʳ v)
 
 private
   -- An additive `m` of what each event reduces to, and then adds up to.
@@ -191,6 +191,7 @@ failΣw K ρ = wFail (pick K ρ)
 
 passΣw-linear : ∀ K → Linear (passΣw K)
 passΣw-linear K v (filled _ _ _ _ _) = sym (ℚP.*-zeroʳ v)
+passΣw-linear K v (noted _ _ _ _ _)  = sym (ℚP.*-zeroʳ v)
 passΣw-linear K v (ticked p n b w) with does ((at p , n) ≟ᵏ K) | b
 ... | true  | true  = refl
 ... | true  | false = sym (ℚP.*-zeroʳ v)
@@ -198,6 +199,7 @@ passΣw-linear K v (ticked p n b w) with does ((at p , n) ≟ᵏ K) | b
 
 failΣw-linear : ∀ K → Linear (failΣw K)
 failΣw-linear K v (filled _ _ _ _ _) = sym (ℚP.*-zeroʳ v)
+failΣw-linear K v (noted _ _ _ _ _)  = sym (ℚP.*-zeroʳ v)
 failΣw-linear K v (ticked p n b w) with does ((at p , n) ≟ᵏ K) | b
 ... | true  | true  = sym (ℚP.*-zeroʳ v)
 ... | true  | false = refl
@@ -227,12 +229,14 @@ rowContent-failW u a K es =
 fillSum : String → (ℚ → ℚ) → Record → ℚ
 fillSum h f (filled p n x z w) = if sameHist (joinPath (at p) n) h then w * f z else 0ℚ
 fillSum h f (ticked _ _ _ _)     = 0ℚ
+fillSum h f (noted _ _ _ _ _)    = 0ℚ
 
 fillSum-linear : ∀ h f → Linear (fillSum h f)
 fillSum-linear h f v (filled p n x z w) with sameHist (joinPath (at p) n) h
 ... | true  = ℚP.*-assoc v w (f z)
 ... | false = sym (ℚP.*-zeroʳ v)
 fillSum-linear h f v (ticked _ _ _ _) = sym (ℚP.*-zeroʳ v)
+fillSum-linear h f v (noted _ _ _ _ _) = sym (ℚP.*-zeroʳ v)
 
 fillTerm : String → (ℚ → ℚ) → FillRecord → ℚ
 fillTerm h f x = if sameHist (histPath x) h then fillWgt x * f (value x) else 0ℚ
@@ -252,3 +256,4 @@ fills-sum u a h f es =
     one : ∀ ρ → total (fillTerm h f) (fills u ρ) ≡ fillSum h f ρ
     one (filled _ _ _ _ _) = ℚP.+-identityʳ _
     one (ticked _ _ _ _)   = refl
+    one (noted _ _ _ _ _)  = refl

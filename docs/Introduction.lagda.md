@@ -185,7 +185,9 @@ Here `along calibrate` is notation for `act (arrᵍ calibrate)`.
 
 ## 6. Outputs
 
-Every output is a summary of the bag of records that respects adding bags: a **homomorphism** into some commutative monoid. It does not matter whether one summarises the bag at the end or adds up while going through the analysis. That is `Image.image` in [`HEP.Semantics.Meaning`](../src/HEP/Semantics/Meaning.agda), and it is why a kernel may accumulate as it goes.
+What an analysis keeps under one name from an event `e` is a finite bag of weighted values, `m e ∈ Bag(ℚ × Y)`. An **output** is a commutative monoid `N` and a function `φ : Bag(ℚ × Y) → N`. A **run** over a sample is the monoid homomorphism `Bag(Event) → N` with `e ↦ φ (m e)`. So an output is an integrand, and a run estimates its integral ([`HEP.Semantics.Run`](../src/HEP/Semantics/Run.agda)). The run adds over events. `φ` itself need not add within an event.
+
+Cutflow rows and histogram bins are two outputs. A loss and its gradient are others, which a user writes with `keepAs` ([`HEP.DSL.Output`](../src/HEP/DSL/Output.agda)); kernels cannot compute those yet.
 
 **A cutflow row** counts the ticks with its channel path and name. Here it is one event passing, none failing, with total weight 2 and 0:
 
@@ -207,7 +209,7 @@ _ = refl
 
 (The last number is `Σ wx`, for the mean.) Squaring is *not* a homomorphism, which is the mathematics saying that the boundary between events matters. Within an event we add, at its end we square, and over events we add again.
 
-**What this gives you.** Homomorphisms are what makes it correct to split a sample into chunks and add the results, in any order. That is `hadd`. For bins it is `binState-++` in [`HEP.Semantics.PerEvent`](../src/HEP/Semantics/PerEvent.agda).
+**What this gives you.** A run is a homomorphism over events, so a sample may be split into chunks and the results added, in any order. That is `hadd`. It is `run-++` and `run-↭`, for every output; for bins it is also `binState-++` in [`HEP.Semantics.PerEvent`](../src/HEP/Semantics/PerEvent.agda).
 
 ## 7. What this buys
 

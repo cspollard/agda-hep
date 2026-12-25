@@ -33,7 +33,7 @@ open import HEP.Semantics.Dependence using (fillsAt)
 open import HEP.Semantics.Meaning using (meaning)
 open import HEP.Semantics.Meaning.Eval using (embeds)
 open import HEP.Semantics.Meaning.Integrand using (total; integrand; binΣw)
-open import HEP.Semantics.Output using (Record; filled; ticked; FillRecord; mkFill; fills; binOf; at)
+open import HEP.Semantics.Output using (Record; filled; ticked; noted; FillRecord; mkFill; fills; binOf; at)
 open import HEP.Semantics.PerEvent using (fillsOnceAt-once)
 open FillRecord using (histPath; fillAxis; value; fillWgt)
 
@@ -101,6 +101,8 @@ private
              → total (binΣw h b) ρs
                ≡ total (share b) (fillsAt h (concatMap (fills u) ρs))
   over-fills u h b []                        = refl
+  over-fills u h b (noted _ _ _ _ _ ∷ ρs)    =
+    trans (ℚP.+-identityˡ _) (over-fills u h b ρs)
   over-fills u h b (ticked _ _ _ _ ∷ ρs)     =
     trans (ℚP.+-identityˡ _) (over-fills u h b ρs)
   over-fills u h b (filled p n x v w ∷ ρs) =

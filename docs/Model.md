@@ -62,7 +62,7 @@ A step is a kernel. It pushes measures forward and pulls integrands back:
 
 **[proved]** for bags and every reducer (`observe->>=`), **[checked]** (`push-pull`), **[qbs]** (`∫-join`). A cut is a density 0 or 1, a calibration is a change of variables, and a loop over jets is a kernel of mass greater than one. `Analysis` is a presheaf on steps, which is what integrands are.
 
-**One pass computes a family of integrals.** Results live in a commutative monoid `N`, and a fold is the homomorphism into it from bags of events. A product of monoids is one too, so `N` may be
+**One pass computes a family of integrals.** An *output* is a commutative monoid `N` and a function `φ` from what one event keeps to `N`, and a run is the homomorphism from bags of events into `N` with `e ↦ φ(e)` ([`Language.md`](Language.md), “The meaning”). A product of monoids is one too, so `N` may be
 
 - `V`: one integral;
 - `B → V`: an integral for each `b`. A histogram is the case of indicators of bins;
@@ -76,7 +76,7 @@ A fold over the *objects* of one event is part of the integrand, and need not be
 
 ## 3. Simulation estimates integrals
 
-A sample is a bag of entries `(w , x)`. If each entry is a draw from `P` with `E_P[w · f x] = ∫ f dμ` for every `f`, which is importance sampling, then sums over the sample are unbiased **[checked]** (`unbiased`, `estimates`), and so is a run of every analysis **[proved]** (`HEP.Stats.Estimate.unbiased`):
+A sample is a bag of entries `(w , x)`. If each entry is a draw from `P` with `E_P[w · f x] = ∫ f dμ` for every `f`, which is importance sampling, then sums over the sample are unbiased **[checked]** (`unbiased`, `estimates`), and so is a run of every output of an analysis, for `n · E_P[φ ∘ m]` **[proved]** (`HEP.Stats.Estimate.unbiased-run`), which for `φ` linear in the weight is an integral against `μ` (`unbiased`):
 
 ```
 E[Σᵢ wᵢ f(xᵢ)] = n · ∫ f dμ          E[Σᵢ φ(eᵢ)] = n · E_P[φ]
@@ -176,7 +176,7 @@ Rows hold rational data, so every analysis is measurable with nothing to prove *
 | Part | What is proved | Where |
 |---|---|---|
 | Interface | measures, integrals, kernels and densities, with a finite instance and `qbs` | `HEP.Stats.{Measures,Finite}`, `HEP.QBS.Instance` |
-| Folds | one run of *any* analysis estimates its integrals, without bias | `HEP.Semantics.Meaning.Integrand`, `HEP.Stats.Estimate` |
+| Folds | a run of any output of *any* analysis estimates `n · E_P[φ ∘ m]` without bias, and for `φ` linear in the weight the integral of its integrand | `HEP.Semantics.Run`, `HEP.Semantics.Meaning.Integrand`, `HEP.Stats.Estimate` |
 | Likelihood | in general; for Poisson data, unbinned and binned; for a shape alone; for histograms of the language | `HEP.Stats.{Likelihood,Poisson,Histogram}` |
 | Inference | results at points, any interpolation, and when it is a homomorphism | `HEP.Stats.{Interpolation,Fit}` |
 | One example | four bins, a background and one systematic, from model to likelihood, simulated by an analysis | [`HEP.Examples.Counting`](../src/HEP/Examples/Counting.agda) |

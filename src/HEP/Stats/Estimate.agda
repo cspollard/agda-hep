@@ -1,33 +1,36 @@
 {-# OPTIONS --without-K --safe #-}
 
--- Simulation estimates integrals (`docs/Model.md`): a run of any analysis,
--- on enough draws that stand for a measure, is unbiased for the integral of its
--- integrand.
+-- Simulation estimates integrals (`docs/Model.md`): a run of any output
+-- `(N , φ)` of an analysis (`HEP.Semantics.Run`), on `n` draws from `P`, is
+-- unbiased for `n · E_P[φ ∘ m]` (`unbiased-run`), whether or not `φ` is linear.
+-- Where `φ` is linear in the weight and the draws stand for a measure `μ`, that
+-- is the integral of an integrand against `μ` (`linear-integral`, `unbiased`).
 open import HEP.Stats.Measures using (Measures)
 
 module HEP.Stats.Estimate {ℓ} (𝕄 : Measures ℓ) where
 
-open import Algebra.Bundles using (CommutativeSemiring)
-import Data.Integer.Base as ℤ
-import Data.Integer.Properties as ℤP
+open import Algebra.Bundles using (CommutativeMonoid; CommutativeSemiring)
+open import Level using (0ℓ)
+open import Categories.Category.Core using (Category)
 open import Data.List.Base using (List; []; _∷_)
 open import Data.Nat.Base using (ℕ; zero; suc)
-import Data.Nat.Coprimality as Coprime
-open import Data.Product.Base using (_,_; proj₁; proj₂)
+open import Data.Product.Base using (_×_; _,_; proj₁; proj₂)
 open import Data.Rational.Base
   using (ℚ; 0ℚ; 1ℚ; _+_; _*_; _/_; 1/_; NonNegative; NonZero; Positive)
 import Data.Rational.Properties as ℚP
 open import Data.String.Base using (String)
 open import Relation.Binary.PropositionalEquality using (_≡_; refl; sym; trans; cong; cong₂)
 
+open import HEP.Category.CMon
 open import HEP.Category.Fold using (sumw)
+open import HEP.Semantics.Run
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis using (Analysis)
 open import HEP.DSL.Point using (Point)
 open import HEP.Semantics.Output using (Record)
 open import HEP.Semantics.Specification using (meaningEvent; binContent)
 open import HEP.Semantics.Meaning.Integrand
-  using (total; integrand; Linear; run-sum; binΣw; binContent-sum)
+  using (total; integrand; Linear; event-sum; binΣw; binContent-sum)
 
 open Measures 𝕄
 private module N = CommutativeSemiring numbers
@@ -78,11 +81,6 @@ Expect-total (suc n) {P} {φ} p h =
         (Expect-map⁻ (P ⊗ draws n P) proj₂ (total φ)
           (Expect-≈ᴹ (λ f → N.sym (marginal₂ P (draws n P) p f)) (Expect-total n p h)))))
 
-fromℕℚ-suc : ∀ n → fromℕℚ (suc n) ≡ 1ℚ + fromℕℚ n
-fromℕℚ-suc n = trans
-  (cong (λ z → (ℤ.+ 1 ℤ.+ z) / 1) (sym (ℤP.*-identityʳ (ℤ.+ n))))
-  (cong (1ℚ +_) (sym (ℚP.normalize-coprime (Coprime.sym (Coprime.1-coprimeTo n)))))
-
 private
   repeat : ℕ → ℚ → ℚ
   repeat zero    a = 0ℚ
@@ -132,18 +130,43 @@ sample (suc m) {P} {φ} {v} p h =
     v-sum = Expect-unique h
       (Expect-cong _ (λ x → repeat-* n (φ x)) N.refl (Expect-repeat n one-draw))
 
+-- Numbers added.
+ℚ-sum : CommutativeMonoid 0ℓ 0ℓ
+ℚ-sum = ℚP.+-0-commutativeMonoid
+
 ------------------------------------------------------------------------
 -- A run of an analysis is unbiased
 ------------------------------------------------------------------------
 
--- The integrand may have either sign, so its integral is taken to exist.
+-- Any output, read by any homomorphism `π` of its values into the numbers, such
+-- as one cell or one component. `m` is what an event keeps for it
+-- (`HEP.Semantics.Specification.keptAt`, `filledAt`, `tickedAt`). `n` is in the
+-- values drawn, not in `P`: the statement is `E[π run] = n · E_P[π ∘ φ ∘ m]`.
+unbiased-run
+  : ∀ {Y : Set} (O : Output Y) (π : Category._⇒_ CMon (values O) ℚ-sum)
+      (m : Event Γ → List (ℚ × Y)) n {P v}
+  → mass P ≈ 1ᵂ → Expect P (λ e → fromℕℚ n * ⟦ π ⟧ʰ (of O (m e))) v
+  → Expect (draws n P) (λ es → ⟦ π ⟧ʰ (run O m es)) v
+unbiased-run O π m n p h =
+  Expect-cong _ (λ es → sym (run-after O ℚ-sum π m es)) N.refl (sample n p h)
+
+-- For a sum over records that is linear in the weight, on draws that stand for
+-- `μ`, `n · E_P` of it is the integral of its integrand. The integrand may have
+-- either sign, so its integral is taken to exist.
+linear-integral
+  : ∀ {φ : Record → ℚ} → Linear φ → ∀ u (a : Analysis Γ) n {P μ v}
+  → Represents n P μ → Expect μ (integrand φ u a) v
+  → Expect P (λ e → fromℕℚ n * total φ (meaningEvent u a e)) v
+linear-integral {φ = φ} linear u a n rep h =
+  Expect-cong _ (λ e → cong (fromℕℚ n *_) (sym (event-sum {φ = φ} linear u a e))) N.refl
+    (rep _ _ h)
+
 unbiased
   : ∀ {φ : Record → ℚ} → Linear φ → ∀ u (a : Analysis Γ) n {P μ v}
   → mass P ≈ 1ᵂ → Represents n P μ → Expect μ (integrand φ u a) v
   → Expect (draws n P) (λ es → total (λ e → total φ (meaningEvent u a e)) es) v
 unbiased {φ = φ} linear u a n p rep h =
-  Expect-cong _ (λ es → sym (run-sum {φ = φ} linear u a es)) N.refl
-    (sample n p (rep _ _ h))
+  sample n p (linear-integral linear u a n rep h)
 
 unbiased-bin
   : ∀ u (a : Analysis Γ) h b n {P μ v}

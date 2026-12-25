@@ -6,7 +6,12 @@ The only plan. What is built is in [`Model.md`](Model.md), §8, and [`Language.m
 
 ## Now
 
-**One definition of an output:** a function of an event's records into a commutative monoid, added over events. Histograms, cutflows, losses and gradients are instances. Today the language records only histogram fills and cutflow rows. A sketch first, then the language.
+**One definition of an output.** An analysis turns an event `e` into a finite bag of weighted values, `m(e) ∈ Bag(ℚ × Y)`. An *output* is a commutative monoid `N` and a function `φ : Bag(ℚ × Y) → N`. A *run* is the monoid homomorphism `Bag(Event) → N` with `e ↦ φ(m(e))`. So an output is an integrand, and a run estimates its integral: `E[run] = n · E_P[φ ∘ m]`. The run is a homomorphism over events; `φ` need not be one within an event, as `Σy²` shows. Histograms (`Bins → ℚ³`), losses (`Θ → ℚ`), their gradients (`Θ → ℚᵈ`) and keeping everything (`Bag(Bag(ℚ × Y))`) are instances.
+
+The meaning and the language are built ([`Language.md`](Language.md), “The meaning”). `compile` refuses written outputs. What is left:
+
+1. *Core and kernels.* One accumulation for the syntax of written outputs, and its inputs `Θ` as inputs of a kernel.
+2. *A learned density ratio*, from a loss and its gradient. This is item 3 below.
 
 ## Next
 

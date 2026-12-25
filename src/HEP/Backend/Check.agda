@@ -25,7 +25,7 @@ open import HEP.DSL.Sites public using (_≟ᵏ_)
 open import HEP.Backend.Static using (reapplied; clashes)
 open import HEP.Core.Program using (histSites)
 open import HEP.Core.Elaborate using (elaborate)
-open import HEP.DSL.Generators using (pathᵍ; histNameˡ)
+open import HEP.DSL.Generators using (pathᵍ; belowᵍ; histNameˡ; writtenNameˡ)
 
 open FreeAnalyses using (leaf; act)
 
@@ -39,6 +39,7 @@ data Problem : Set where
   badKernelName : (name : String) → Problem
   emptyBatch    : Problem
   repeatedRow   : (path name : String) → Problem   -- two cutflow rows
+  notLowered    : (path : String) → Problem    -- a written output
 
 showProblem : Problem → String
 showProblem (duplicateSF k)    = "scale factor " ++ˢ k ++ˢ " is applied inside itself"
@@ -53,6 +54,7 @@ showProblem (badKernelName n)  = "not a valid kernel name: \"" ++ˢ n ++ˢ "\""
 showProblem emptyBatch         = "the batch size is zero"
 showProblem (repeatedRow p n)  =
   "cutflow row name used twice in channel \"" ++ˢ p ++ˢ "\": " ++ˢ n
+showProblem (notLowered h)     = "kernels cannot compute the written output " ++ˢ h ++ˢ " yet"
 
 ------------------------------------------------------------------------
 -- Names
@@ -107,11 +109,11 @@ schemaProblems Γ = nameProblems (map colName Γ) ++ fieldProblems Γ
 -- Labels and axes
 ------------------------------------------------------------------------
 
--- The channel and histogram names, which are joined with '/' into paths.
+-- The channel, histogram and written output names, which are joined with '/' into paths.
 labels : ∀ {Γ} → Analysis Γ → List String
 labels empty     = []
 labels (a ∥ b)   = labels a ++ labels b
-labels (leaf l)  = fromMaybe (histNameˡ l)
+labels (leaf l)  = fromMaybe (histNameˡ l) ++ fromMaybe (writtenNameˡ l)
 labels (act g a) = pathᵍ g ++ labels a
 
 private
@@ -123,6 +125,14 @@ noBins []                             = []
 noBins ((h , mkAxis zero _ _) ∷ ss)    = h ∷ noBins ss
 noBins ((_ , mkAxis (suc _) _ _) ∷ ss) = noBins ss
 
+-- The paths of the values kept for written outputs, which the core has no
+-- accumulation for (`HEP.Core.Elaborate`).
+unlowered : ∀ {Γ} → String → Analysis Γ → List String
+unlowered p empty     = []
+unlowered p (a ∥ b)   = unlowered p a ++ unlowered p b
+unlowered p (leaf l)  = map (joinPath p) (fromMaybe (writtenNameˡ l))
+unlowered p (act g a) = unlowered (belowᵍ p g) a
+
 ------------------------------------------------------------------------
 -- Everything
 ------------------------------------------------------------------------
@@ -131,7 +141,7 @@ private
   distinct : List String → List String
   distinct = deduplicateᵇ (λ x y → does (x StrP.≟ y))
 
-labelProblems sfProblems clashProblems axisProblems rowProblems
+labelProblems sfProblems clashProblems axisProblems rowProblems outputProblems
   : ∀ {Γ} → Analysis Γ → List Problem
 labelProblems a = map slashInLabel (distinct (filterᵇ hasSlash (labels a)))
 sfProblems a    = map duplicateSF (distinct (reapplied [] a))
@@ -139,8 +149,9 @@ clashProblems a = map histogramClash (distinct (clashes (histSites (elaborate a)
 axisProblems a  = map emptyAxis (distinct (noBins (histSites (elaborate a))))
 rowProblems a   =
   map (uncurry repeatedRow) (deduplicate _≟ᵏ_ (repeated _≟ᵏ_ (cutSites "" a)))
+outputProblems a = map notLowered (unlowered "" a)
 
 check : ∀ {Γ} → Analysis Γ → List Problem
 check {Γ} a =
   schemaProblems Γ ++ labelProblems a ++ sfProblems a ++ clashProblems a
-    ++ axisProblems a ++ rowProblems a
+    ++ axisProblems a ++ rowProblems a ++ outputProblems a

@@ -44,7 +44,7 @@ open import HEP.Backend.Eval
 open import HEP.Backend.Static using (reapplied; clashing)
 open import HEP.DSL.Generators using (rescaleᵍ; slotsᵍ)
 open import HEP.Semantics.Constructs using (gen-rescale; Rescales)
-open import HEP.Semantics.Output using (fillᵖ; tickᵖ; payloadˡ; place; fills)
+open import HEP.Semantics.Output using (fillᵖ; tickᵖ; notedᵖ; payloadˡ; place; fills)
 
 open FreeAnalyses using (leaf; act)
 open import HEP.Backend.Check using (repeated)
@@ -128,6 +128,7 @@ below k c m s (leaf l)  k∈ q ctx = leaf-fills (payloadˡ (ctxVar ctx) l (ctxRo
     leaf-fills []                = []
     leaf-fills (fillᵖ _ _ _ ∷ ps) = refl ∷ leaf-fills ps
     leaf-fills (tickᵖ _ _ ∷ ps)   = leaf-fills ps
+    leaf-fills (notedᵖ _ _ _ ∷ ps) = leaf-fills ps
 below k c m s (act g a) k∈ q ctx =
   over (λ y → eval (rescale k c a) (rowCtx (scaleWgt m ctx) y))
        (λ y → eval a (rowCtx ctx y))

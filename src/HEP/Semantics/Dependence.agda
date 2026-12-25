@@ -42,7 +42,7 @@ open import HEP.Semantics using (⟦_⟧)
 open import HEP.Semantics.Constructs
 open import HEP.Semantics.Generators using (gen)
 open import HEP.Semantics.Output
-  using (Payload; fillᵖ; tickᵖ; payloadˡ; Record; place)
+  using (Payload; fillᵖ; tickᵖ; notedᵖ; payloadˡ; Record; filled; ticked; noted; place)
 import HEP.Semantics.Output as Out
 open import HEP.Semantics.Unused using (∨-false; ∨-falseʳ)
 open import HEP.Semantics.Weighted using (W)
@@ -69,8 +69,9 @@ private
     trans (concatMap-cong one m) (sym (map-concatMap (retag u) (Out.fills nominal) m))
     where
       one : ∀ x → Out.fills u x ≡ map (retag u) (Out.fills nominal x)
-      one (Record.filled _ _ _ _ _) = refl
-      one (Record.ticked _ _ _ _)   = refl
+      one (filled _ _ _ _ _) = refl
+      one (ticked _ _ _ _)   = refl
+      one (noted _ _ _ _ _)  = refl
 
 eval-unmentioned
   : ∀ (a : Analysis Γ) π r p w → mentions π a ≡ false
@@ -111,6 +112,7 @@ private
       none []                _ = refl
       none (fillᵖ _ _ _ ∷ m) ()
       none (tickᵖ _ _ ∷ m)   e = none m e
+      none (notedᵖ _ _ _ ∷ m) e = none m e
 
       one : ∀ n m → All (_≡ n) (fillNames m)
           → fillsAt h (out m) ≡ (if sameHist (joinPath p n) h ∨ false then out m else [])
@@ -118,6 +120,7 @@ private
       ... | true  = refl
       ... | false = refl
       one n (tickᵖ _ _ ∷ m)   a = one n m a
+      one n (notedᵖ _ _ _ ∷ m) a = one n m a
       one n (fillᵖ _ x v ∷ m) (refl ∷ a) with sameHist (joinPath p n) h | one n m a
       ... | true  | ih = cong (_ ∷_) ih
       ... | false | ih = ih
@@ -240,12 +243,14 @@ private
   tick-unobserved : ∀ u p w m x → tickEntry u p w m x ≡ tickEntry u p w m (unobserved x)
   tick-unobserved u p w m (fillᵖ _ _ _) = refl
   tick-unobserved u p w m (tickᵖ _ _)   = refl
+  tick-unobserved u p w m (notedᵖ _ _ _) = refl
 
   tick-retag : ∀ u p w m x → tickEntry u p w m x ≡ map (retagCut u) (tickEntry nominal p w m x)
   tick-retag u p w m     (fillᵖ _ _ _)   = refl
   tick-retag u p w false (tickᵖ _ _)     = refl
   tick-retag u p w true  (tickᵖ _ true)  = refl
   tick-retag u p w true  (tickᵖ _ false) = refl
+  tick-retag u p w m     (notedᵖ _ _ _)  = refl
 
 -- A point that no cut or scale factor depends on leaves the cutflow as it
 -- is nominally, whatever it does to observables.
@@ -321,6 +326,7 @@ private
   keys-ticks u p w false (tickᵖ _ _ ∷ ms)      = cong (_ ∷_) (keys-ticks u p w false ms)
   keys-ticks u p w true  (tickᵖ _ true ∷ ms)   = cong (_ ∷_) (keys-ticks u p w true ms)
   keys-ticks u p w true  (tickᵖ _ false ∷ ms)  = cong (_ ∷_) (keys-ticks u p w true ms)
+  keys-ticks u p w m     (notedᵖ _ _ _ ∷ ms)   = keys-ticks u p w m ms
 
 -- The cuts a cutflow lists, and their order, are read off the syntax: they do
 -- not depend on the event, the weight or the variation.

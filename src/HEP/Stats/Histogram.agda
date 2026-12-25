@@ -40,7 +40,7 @@ import HEP.Stats.Likelihood as Likelihoods
 open Measures 𝕄
 open Processes ℙ
 open Likelihoods 𝕄
-open Estimate 𝕄 using (Represents; unbiased-bin; fromℕℚ-suc)
+open Estimate 𝕄 using (Represents; unbiased-bin)
 open Poisson 𝕄 ℙ
 private module N = CommutativeSemiring numbers
 
@@ -53,14 +53,6 @@ private variable
 ------------------------------------------------------------------------
 
 private
-  fromℕℚ-+ : ∀ m n → fromℕℚ (m +ᴺ n) ≡ fromℕℚ m + fromℕℚ n
-  fromℕℚ-+ zero    n = sym (ℚP.+-identityˡ _)
-  fromℕℚ-+ (suc m) n =
-    trans (fromℕℚ-suc (m +ᴺ n))
-      (trans (cong (1ℚ +_) (fromℕℚ-+ m n))
-        (trans (sym (ℚP.+-assoc 1ℚ (fromℕℚ m) (fromℕℚ n)))
-               (cong (_+ fromℕℚ n) (sym (fromℕℚ-suc m)))))
-
   isAt-same : ∀ {n} (b i : Fin n) → isAt b (just i) ≡ fromℕℚ (same b i)
   isAt-same zero    zero    = refl
   isAt-same zero    (suc _) = refl

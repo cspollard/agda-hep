@@ -51,7 +51,7 @@ open import HEP.Semantics.Expr using (evalExpr; evalExprs; ⟦_⟧⇒)
 open import HEP.Semantics.Weighted
 open import HEP.Semantics.Generators
 open import HEP.Semantics.Observe
-open import HEP.Semantics.Output public using (Record; filled; ticked; records)
+open import HEP.Semantics.Output public using (Record; keptʳ; filled; ticked; noted; records)
 open FreeAnalyses using (_≈ᵗ_; _⇒ˢ_; actˢ; leaf; act; module Extend)
 
 private variable

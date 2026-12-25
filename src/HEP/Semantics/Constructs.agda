@@ -240,45 +240,51 @@ fillNames tickNames : List Payload → List String
 fillNames []               = []
 fillNames (fillᵖ n _ _ ∷ m) = n ∷ fillNames m
 fillNames (tickᵖ _ _ ∷ m)  = fillNames m
+fillNames (notedᵖ _ _ _ ∷ m) = fillNames m
 tickNames []               = []
 tickNames (fillᵖ _ _ _ ∷ m) = tickNames m
 tickNames (tickᵖ n _ ∷ m)  = n ∷ tickNames m
+tickNames (notedᵖ _ _ _ ∷ m) = tickNames m
 
 payload-hists : ∀ u (l : Leaf Γ) r → fillNames (payloadˡ u l r) ≡ fromMaybe (histNameˡ l)
 payload-hists u (histᵍ n x e) r = refl
 payload-hists u (tallyᵍ n c)  r = refl
+payload-hists u (foldᵍ n W es) r = refl
 
 payload-rows : ∀ u (l : Leaf Γ) r → tickNames (payloadˡ u l r) ≡ rowNamesˡ l
 payload-rows u (histᵍ n x e) r = refl
 payload-rows u (tallyᵍ n c)  r = refl
+payload-rows u (foldᵍ n W es) r = refl
 
 payload-unused : ∀ π (l : Leaf Γ) r → selectsˡ π l ≡ false → observesˡ π l ≡ false
                → payloadˡ π l r ≡ payloadˡ nominal l r
 payload-unused π (histᵍ n x e) r _ q = cong (λ y → [ fillᵖ n x y ]) (evalExpr-unused π r e q)
 payload-unused π (tallyᵍ n c)  r q _ = cong (λ b → [ tickᵖ n b ]) (evalExpr-unused π r c q)
+payload-unused π (foldᵍ n W es) r q _ = cong (λ y → [ notedᵖ n W y ]) (evalExprs-unused π r es q)
 
 payload-agree : ∀ π π′ (l : Leaf Γ) r → Agree π π′ (varsˡ l)
               → payloadˡ π l r ≡ payloadˡ π′ l r
-payload-agree π π′ (histᵍ n x e) r q = cong (λ y → [ fillᵖ n x y ]) (evalExpr-agree π π′ r e q)
-payload-agree π π′ (tallyᵍ n c)  r q = cong (λ b → [ tickᵖ n b ]) (evalExpr-agree π π′ r c q)
+payload-agree π π′ (observeᵍ n o es) r q =
+  cong (λ y → [ keptᵖ n o y ]) (evalExprs-agree π π′ r es q)
 
 -- A payload without the value it observed.
 unobserved : Payload → Payload
-unobserved (fillᵖ n x _) = fillᵖ n x 0ℚ
-unobserved (tickᵖ n q)   = tickᵖ n q
+unobserved (fillᵖ n x _)  = fillᵖ n x 0ℚ
+unobserved (tickᵖ n q)    = tickᵖ n q
+unobserved (notedᵖ n W y) = notedᵖ n W y
 
 payload-blind : ∀ π (l : Leaf Γ) r → selectsˡ π l ≡ false
               → map unobserved (payloadˡ π l r)
                 ≡ map unobserved (payloadˡ nominal l r)
 payload-blind π (histᵍ n x e) r _ = refl
 payload-blind π (tallyᵍ n c)  r q = cong (λ b → [ tickᵖ n b ]) (evalExpr-unused π r c q)
+payload-blind π (foldᵍ n W es) r q =
+  cong (λ y → [ notedᵖ n W y ]) (evalExprs-unused π r es q)
 
 payload-rename : ∀ u (ρ : Ren Γ Δ) r r′ → Reads ρ r r′ → (l : Leaf Δ)
                → payloadˡ u (renameˡ ρ l) r ≡ payloadˡ u l r′
-payload-rename u ρ r r′ q (histᵍ n x e) =
-  cong (λ y → [ fillᵖ n x y ]) (rename-eval u ρ r r′ q e)
-payload-rename u ρ r r′ q (tallyᵍ n c)  =
-  cong (λ b → [ tickᵖ n b ]) (rename-eval u ρ r r′ q c)
+payload-rename u ρ r r′ q (observeᵍ n o es) =
+  cong (λ y → [ keptᵖ n o y ]) (renames-eval u ρ r r′ q es)
 
 -- What the core emits for the payload of a leaf at channel path `p`, its rows
 -- from number `n`.
@@ -289,8 +295,12 @@ emit p w n (fillᵖ h x v ∷ m) =
     ∷ emit p w n m
 emit p w n (tickᵖ _ q ∷ m)   =
   emission counts n 0 (Reducer.act countsR w (entry counts q)) ∷ emit p w (suc n) m
+-- The core has no accumulation for a written output (`HEP.Backend.Check`
+-- reports `notLowered`, so `compile` refuses it).
+emit p w n (notedᵖ _ _ _ ∷ m) = emit p w n m
 
 elaborate-leaf : ∀ p n (l : Leaf Γ) u r w
                → run u r w (elaborateˡ p n l) ≡ emit p w n (payloadˡ u l r)
 elaborate-leaf p n (histᵍ h x e) u r w = refl
 elaborate-leaf p n (tallyᵍ h c)  u r w = refl
+elaborate-leaf p n (foldᵍ h W es) u r w = refl

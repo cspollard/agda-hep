@@ -40,7 +40,7 @@ open import HEP.DSL.Variations using (variations)
 open import HEP.Semantics.Constructs
   using (gen-unused; payload-unused; payload-blind; unobserved; gen-agree; payload-agree)
 open import HEP.Semantics.Generators using (gen)
-open import HEP.Semantics.Output using (payloadˡ; place; fillᵖ; tickᵖ)
+open import HEP.Semantics.Output using (payloadˡ; place; fillᵖ; tickᵖ; notedᵖ; filled; ticked; noted)
 open import HEP.Semantics.Unused using (∨-false; ∨-falseʳ)
 open import HEP.Semantics.Meaning
 open import HEP.Semantics.Weighted using (_·_)
@@ -127,10 +127,12 @@ meaning-unmentioned π a q p w r =
 blanked : Record → Record
 blanked (filled p n x _ w) = filled p n x 0ℚ w
 blanked (ticked p n q w)   = ticked p n q w
+blanked (noted p n W y w)  = noted p n W y w
 
 blanked-blind : Blind blanked
 blanked-blind p w (fillᵖ _ _ _) = refl
 blanked-blind p w (tickᵖ _ _)   = refl
+blanked-blind p w (notedᵖ _ _ _) = refl
 
 meaning-unselected
   : ∀ π (a : Analysis Γ) → selects π a ≡ false → ∀ w r
@@ -145,6 +147,7 @@ private
       same : ∀ x → pick K (blanked x) ≡ pick K x
       same (filled _ _ _ _ _) = refl
       same (ticked _ _ _ _)   = refl
+      same (noted _ _ _ _ _)  = refl
 
 count-unselected
   : ∀ π (a : Analysis Γ) → selects π a ≡ false → ∀ K p w r

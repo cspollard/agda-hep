@@ -36,7 +36,7 @@ open import HEP.DSL.Generators
 open import HEP.Semantics.Constructs using (gen-path; payload-rows; tickNames)
 open import HEP.Semantics.Generators using (gen)
 open import HEP.Semantics.Expr using (evalExpr; ⟦_⟧⇒)
-open import HEP.Semantics.Output using (fillᵖ; tickᵖ; payloadˡ)
+open import HEP.Semantics.Output using (fillᵖ; tickᵖ; notedᵖ; payloadˡ)
 
 open FreeAnalyses using (leaf; act)
 
@@ -82,6 +82,7 @@ private
   ticks-unreached u p w []              = refl
   ticks-unreached u p w (fillᵖ _ _ _ ∷ m) = ticks-unreached u p w m
   ticks-unreached u p w (tickᵖ _ _ ∷ m) = cong (_ ∷_) (ticks-unreached u p w m)
+  ticks-unreached u p w (notedᵖ _ _ _ ∷ m) = ticks-unreached u p w m
 
   merge-zeros : ∀ u ks → zipWith mergeCutEntry (zeroRows u ks) (zeroRows u ks)
                          ≡ zeroRows u ks

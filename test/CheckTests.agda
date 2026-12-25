@@ -13,6 +13,7 @@ open import Relation.Binary.PropositionalEquality using (_≡_; refl)
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
+open import HEP.DSL.Output using (histʷ; foldᵒ)
 open import HEP.Examples.Toy
 open import HEP.Examples.Jets
 open import HEP.Backend.Static using (analyze; hasHistConflict)
@@ -100,4 +101,11 @@ private
 
   _ : compile nothing "k" (when (# "pass_trig") ptH ∥ when (# "pass_trig") nJetsH)
       ≡ inj₁ (repeatedRow "" "pass_trig" ∷ [])
+  _ = refl
+
+  -- A written output, which the kernels cannot compute yet. That it writes a
+  -- histogram's bins does not matter.
+  _ : compile nothing "k"
+        (channel "c" (keepAs "v" (foldᵒ (histʷ (axis 1 0 1))) ("x" ≔ #_ {Toy} "pt" ⨾ done)))
+      ≡ inj₁ (notLowered "c/v" ∷ [])
   _ = refl

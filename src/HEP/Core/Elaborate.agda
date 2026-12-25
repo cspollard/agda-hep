@@ -31,10 +31,14 @@ elaborateᵍ (arrᵍ f)     k = define (valuesOf f) (renameᵖ (columnsOf f) k)
 elaborateᵍ (eachᵍ c es) k = forObjects c es k
 elaborateᵍ (bindᵍ es)   k = define es k
 
--- A leaf at channel path `p`, its rows from number `n`.
+-- A leaf at channel path `p`, its rows from number `n`. The core has only the
+-- accumulations of histograms and cutflow rows, so a value for a written output
+-- is not lowered: `check` refuses it (`HEP.Backend.Check`), and
+-- `HEP.Semantics.Meaning.Core.core-meaning` says that nothing is emitted for it.
 elaborateˡ : ∀ {Γ} → String → ℕ → Leaf Γ → Program Γ
 elaborateˡ p n (histᵍ h x e) = put moments (joinPath p h , x) e
 elaborateˡ p n (tallyᵍ _ c)  = put counts n c
+elaborateˡ p n (foldᵍ _ _ _) = skip
 
 -- `elaborateAt p n a`: `a` at channel path `p`, with its cuts in rows `n`, …
 elaborateAt : ∀ {Γ} → String → ℕ → Analysis Γ → Program Γ
