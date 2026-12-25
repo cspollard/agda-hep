@@ -1,4 +1,4 @@
-# `qbs`: what it gives us, and what we could give back
+# `qbs`: what it gives us, and what we gave back
 
 [`qbs`](https://github.com/cspollard/qbs) supplies s-finite measures and Poisson processes. Of our six requests (their text is in git history, at `3374868`), 1 to 5 are proved and on its `main`, where `deps/qbs` is pinned. The sixth is deferred: symmetric tests from products, a central limit theorem, finitely supported measures over any ring. **We need nothing more for L1.**
 
@@ -16,31 +16,16 @@ Not used yet:
 - For the statistics of finite simulation, after L1: Campbell's formulas (`Continuous.Campbell`), which give the mean and covariance of weighted sums.
 - `QBS.Poisson`, one import for all of this. Our modules import the parts, as they were written before it.
 
-## Their questions
+## Given back
 
-From `plans/08-reply.md` in `qbs`:
-
-1. *Morphisms between `ListQ (DiscQ X)` and `DiscQ (List X)`?* We need only the first to the second, and have it (`HEP.QBS.Instance.Lists`). Nothing to do.
-2. *`PPP-select` as a theorem of the library?* Yes please, and we have offered it: see below. We had proved it for plain sets (`HEP.QBS.Instance.Processes`), by the route they suggest.
-3. *Which form of `Finite`?* Theirs, "at most some natural number", fits. There are two forms of the number, `Exp.natE` and `Bounded.nat`, which we had to prove equal (`natE≈nat`).
-
-## Offered to `qbs`
-
-In [cspollard/qbs#2](https://github.com/cspollard/qbs/pull/2), open as of 2026-12-24, from the branch `dev/from-agda-hep`. All of it is exported by `QBS.Poisson`.
-
-| There | What | Would replace here, in `HEP.QBS.Instance` |
-|---|---|---|
-| `PPP-select`, `PPP-selectM`, `PPP-select-joint` | keeping and relabelling the points of a Poisson process gives a Poisson process, on any quasi-Borel spaces | the proof in `Processes` |
-| `natE≈nat` | the two embeddings of the naturals agree | the same lemma |
-| `rc-⊕-sub`, `rc-⊗ˡ` | sums and products of cuts, without both being non-negative | lemmas in `Cuts` |
-| `uncurryDisc` | a family of morphisms from a plain set, as one morphism | `mor₂` in `Discrete` |
-
-Once it is merged: move `deps/qbs` to it, use these in place of ours, and shorten this document.
+[cspollard/qbs#2](https://github.com/cspollard/qbs/pull/2), merged on 2026-12-24, moved there what we had proved here: selection of a Poisson process (`PPP-selectM`), `natE≈nat`, `rc-⊕-sub`, `rc-⊗ˡ` and `uncurryDisc`. The instance uses them. What stays here is about our own spaces: reading sequences as lists (`HEP.QBS.Instance.Lists`), and `mor₂`, which is `uncurryDisc` for plain sets.
 
 Not offered, for them to weigh:
 
 - Additivity and monotonicity of `∫ᴹ` beside its other laws, not in `FatouAux` and `SupTest`.
 - A zero measure on every space, the empty one included. This would remove our `Maybe`, but changes what a measure is there.
+
+`plans/08-reply.md` in `qbs` still asks two questions. Morphisms between `ListQ (DiscQ X)` and `DiscQ (List X)`: we need only the first to the second, and have it. The form of `Finite`: theirs, "at most some natural number", fits.
 
 ## Later
 
