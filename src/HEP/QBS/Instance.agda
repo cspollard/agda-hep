@@ -12,8 +12,13 @@ module HEP.QBS.Instance (lem₁ : LEM₁) where
 open import HEP.QBS.Instance.Measures lem₁ public using (measures)
 open import HEP.QBS.Instance.Processes lem₁ public using (processes)
 
+-- The Gaussian of a run of `moments` on `ℝᵈ`: its mass, mean `Σ x` and covariance `Σ x⊗x`.
+import HEP.QBS.Instance.Gaussian
+
 import HEP.Stats.Likelihood
 import HEP.Stats.Histogram
+
+module Gaussians = HEP.QBS.Instance.Gaussian lem₁
 
 module Likelihoods = HEP.Stats.Likelihood measures
 module Histograms = HEP.Stats.Histogram measures processes

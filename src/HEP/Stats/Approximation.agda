@@ -130,8 +130,10 @@ Moments d = Product.commutativeMonoid ℕP.+-0-commutativeMonoid
               (Product.commutativeMonoid (vectors d) (matrices d))
 
 -- `G` is the family, for instance the Gaussian with that mean and covariance. It
--- is a parameter because `Measures` has only discrete spaces, on which there is
--- no Gaussian yet.
+-- is a parameter because `Measures` has only discrete spaces. On the `ℝᵈ` of
+-- `qbs` the Gaussian of a run exists, with mean `Σ x` and covariance `Σ x⊗x`
+-- (`HEP.QBS.Instance.Gaussian`), but it is not a `G`: it is made from every
+-- `x e`, and not proved to depend on the statistics only.
 moments : (G : ℕ → ℚ^ d → Vec (ℚ^ d) d → M (ℚ^ d))
         → (∀ n x C → mass (G n x C) ≈ 1ᵂ) → Approximation d
 moments {d} G G-mass = record
