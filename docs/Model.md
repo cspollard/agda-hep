@@ -150,7 +150,7 @@ A point may shift several parameters. At a point that is run, nothing is assumed
 | Approximation | Where | Controlled by |
 |---|---|---|
 | The model or detector is wrong | `μ_θ` | parameters with constraints; scale factors |
-| Finite simulation | `ν̂` in place of `ν` | its variance; a likelihood term for the sample itself |
+| Finite simulation | `ν̂` in place of `ν` | its declared distribution ([`Language.md`](Language.md)), such as a Gaussian with its covariance; a likelihood averaged over it |
 | Normalising by the sum of generated weights | `ν̂` becomes a ratio of sums | a normalisation known beforehand |
 | Points and interpolation | `I`, by the hypothesis `Interpolates` | more points |
 | A learned ratio is not the minimum, or a smoothed density is too wide | `g_θ` | the loss, calibration on simulation; the width |
@@ -177,6 +177,7 @@ Rows hold rational data, so every analysis is measurable with nothing to prove *
 |---|---|---|
 | Interface | measures, integrals, kernels and densities, with a finite instance and `qbs` | `HEP.Stats.{Measures,Finite}`, `HEP.QBS.Instance` |
 | Folds | a run of any output of *any* analysis estimates `n · E_P[φ ∘ m]` without bias, and for `φ` linear in the weight the integral of its integrand | `HEP.Semantics.Run`, `HEP.Semantics.Meaning.Integrand`, `HEP.Stats.Estimate` |
+| Uncertainty of the integrals | a declared approximation gives a distribution of them, block by block, which has mass 1 and does not depend on the order of events; a Gaussian on `ℝᵈ` with mean `Σx` and covariance `Σ x⊗x`, not yet joined to it | `HEP.Stats.{Approximation,Blocks}`, `HEP.QBS.Instance.Gaussian` |
 | Likelihood | in general; for Poisson data, unbinned and binned; for a shape alone; for histograms of the language | `HEP.Stats.{Likelihood,Poisson,Histogram}` |
 | Inference | results at points, any interpolation, and when it is a homomorphism | `HEP.Stats.{Interpolation,Fit}` |
 | One example | four bins, a background and one systematic, from model to likelihood, simulated by an analysis | [`HEP.Examples.Counting`](../src/HEP/Examples/Counting.agda) |

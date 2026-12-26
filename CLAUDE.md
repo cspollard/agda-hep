@@ -1,6 +1,6 @@
 # agda-hep: notes for agents
 
-An Agda DSL for HEP analyses with proofs, compiled through MLIR. **The purpose is simulation-based inference** ([`docs/Model.md`](docs/Model.md)): read that first. **The means is an algebra of analyses.** Read [`docs/Language.md`](docs/Language.md) before adding a construct or touching the DSL, its meaning or the rewrites. [`docs/roadmap.md`](docs/roadmap.md) is the only plan. [`README.md`](README.md) has the layout.
+An Agda DSL for HEP analyses with proofs, compiled through MLIR. **The purpose is simulation-based inference** ([`docs/Model.md`](docs/Model.md)): read that first. **The means is an algebra of analyses.** Read [`docs/Language.md`](docs/Language.md) before adding a construct or touching the DSL, its meaning or the rewrites. [`docs/roadmap.md`](docs/roadmap.md) is the plan, and `NEXT.md`, if there is one, the immediate next step. [`README.md`](README.md) has the layout.
 
 ## State
 
@@ -13,7 +13,7 @@ The loop over events is built, and so is the theory from simulation to a likelih
 - Arrows between schemas are one generator, `arrᵍ`. Only `elaborate` turns one into a binding (`define`) and a renaming.
 - A systematic is a setting of a parameter, which is its name (`HEP.DSL.Param`); a point (`HEP.DSL.Point`) gives settings to finitely many, and `varied p s a b` is `b` where `p` is at `s ≠ 0`. A scale-factor slot is a `String`, and not a parameter. The meaning is defined at any point, but `compile` runs the default ones only, each shift alone. Points as an input are on the roadmap.
 - A collection has a maximum in its schema, `"jets" ∶* JetFields atMost 20`, required. A row holds a list of at most that many (`AtMost`, with an irrelevant proof; `objects` is the list). An input is a `RawEvent`, and `truncate` makes the `Event` that is read; truncation is nowhere else, and a selection comes after it. In a renaming a collection comes from a `Within`: one with the same maximum or a smaller one, which loops use.
-- A declaration (`HEP.DSL.Blocks`) says which integrals are wanted and in which blocks they are correlated; `HEP.Stats.{Approximation,Blocks}` make a distribution of them. Kernels do not read it yet, and `Written` is to be replaced by it (`docs/roadmap.md`).
+- A declaration (`HEP.DSL.Blocks`) says which integrals are wanted and in which blocks they are correlated; `HEP.Stats.{Approximation,Blocks}` make a distribution of them. The Gaussian of a run exists on the `ℝᵈ` of `qbs` (`HEP.QBS.Instance.Gaussian`), and not yet as an `Approximation`, whose spaces are discrete. Kernels do not read declarations yet, and `Written` is to be replaced by it (`docs/roadmap.md`).
 - A selection of a collection is a value (`HEP.DSL.Collection`), with folds and loops as derived forms.
 - `HEP.MLIR.Compile.compile` is the only way to a kernel, and refuses flagged analyses. `HEP.MLIR.Trial` is a new lowering on trial (`docs/roadmap.md`): its expressions, folds and scopes are proved (`HEP.MLIR.Trial.Scopes`), how it adds up the values is only tested (`Trial.Statement`). Of it, `compile` uses only the dictionary, for `@name_truncated` (`HEP.MLIR.Truncated`).
 
@@ -37,7 +37,7 @@ make trial               # rt-test, and the same for the kernels on trial (HEP.M
 - `HEP.Semantics.Specification` is the specification of fills, histogram bins and cutflows: images of `meaning`, and runs of outputs. It must not import `HEP.Backend.Eval` or `HEP.Backend.Cutflow`, even indirectly. A change to meaning starts at `meaning` (`records` and `gen`) and the specification, then the laws, then the evaluators and the core with their agreement proofs (`HEP.Semantics.Meaning.*`), then the lowering, then `rt-test`.
 - Describe semantics in mathematical language, in documents, module comments and names: say which set, monoid, homomorphism, kernel or integral a thing is, and then how it is written or computed. A syntax is a way to write some of these things, never their definition.
 - Say what is proved and what is only tested.
-- Do not over-document. A document gives the big picture and points to code; details go in module comments. Plans go in `docs/roadmap.md` and nowhere else, and are deleted when finished, as git keeps them. A new document needs the user's agreement.
+- Do not over-document. A document gives the big picture and points to code; details go in module comments. Plans go in `docs/roadmap.md`, and are deleted when finished, as git keeps them. Only the immediate next step goes in `NEXT.md` at the root of the main checkout: a note for an agent starting fresh, ignored by git, and replaced when its work is done. A new document needs the user's agreement.
 - A new construct is a pure map, a step or an output (`docs/Language.md`), and comes with its meaning and its laws. In the syntax a step is a new generator (`HEP.DSL.Generators`), with one clause in `gen` (`HEP.Semantics.Generators`); an output is written in `HEP.DSL.Output`, with no new leaf. That file also lists what else it needs. Weights multiply and are never merged by addition (`Σw²`).
 - New test modules are `test/*Tests.agda`; `make check` picks them up. `HEP.Everything` is generated, do not edit it.
 
