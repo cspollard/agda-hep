@@ -4,28 +4,33 @@
 -- reason it does not; `HEP.MLIR.Compile` emits nothing unless the list is empty.
 module HEP.Backend.Check where
 
-open import Data.Bool.Base using (Bool; true; false; _∧_; _∨_; if_then_else_)
+open import Data.Bool.Base using (Bool; true; false; not; _∧_; _∨_; if_then_else_)
 open import Data.Bool.ListAction using (all; any)
 open import Data.Char.Base using (Char; toℕ)
 open import Data.List.Base
   using (fromMaybe; List; []; _∷_; _++_; map; concatMap; filterᵇ; deduplicate; deduplicateᵇ)
+open import Data.Maybe.Base using (is-nothing)
 open import Data.Nat.Base using (zero; suc; _≤ᵇ_; _≡ᵇ_)
 open import Data.Product.Base using (_×_; _,_; proj₁; proj₂; uncurry)
 open import Data.Product.Properties using (≡-dec)
 open import Data.String.Base using (String; toList) renaming (_++_ to _++ˢ_)
 import Data.String.Properties as StrP
 open import Relation.Binary.Definitions using (DecidableEquality)
-open import Relation.Nullary.Decidable.Core using (does)
+open import Relation.Nullary.Decidable.Core using (does; yes; no)
 import Data.List.Membership.DecPropositional as Membership
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
+open import HEP.DSL.Output
+open import HEP.DSL.Equality using (_≟ᴬ_; _≟ʷ_)
 open import HEP.DSL.Sites using (cutSites)
 open import HEP.DSL.Sites public using (_≟ᵏ_)
+open import HEP.Backend.Accumulation using (Kindᵒ; foldᵏ; Way; paired; way)
 open import HEP.Backend.Static using (reapplied; clashes)
 open import HEP.Core.Program using (histSites)
 open import HEP.Core.Elaborate using (elaborate)
-open import HEP.DSL.Generators using (pathᵍ; belowᵍ; histNameˡ; writtenNameˡ)
+open import HEP.DSL.Generators using (pathᵍ; belowᵍ; histNameˡ; writtenNameˡ; observeᵍ)
+open import HEP.Semantics.Written using (size)
 
 open FreeAnalyses using (leaf; act)
 
@@ -37,7 +42,9 @@ data Problem : Set where
   badName       : (name : String) → Problem    -- column, collection or field
   repeatedName  : (name : String) → Problem
   badKernelName : (name : String) → Problem
-  repeatedRow   : (path name : String) → Problem   -- two cutflow rows
+  repeatedRow       : (path name : String) → Problem   -- two cutflow rows
+  writtenClash      : (path : String) → Problem        -- one path, two written outputs
+  unsupportedPaired : (path : String) → Problem        -- paired written output not in paired form
 
 showProblem : Problem → String
 showProblem (duplicateSF k)    = "scale factor " ++ˢ k ++ˢ " is applied inside itself"
@@ -51,6 +58,10 @@ showProblem (repeatedName n)   = "name used twice in one schema or collection: "
 showProblem (badKernelName n)  = "not a valid kernel name: \"" ++ˢ n ++ˢ "\""
 showProblem (repeatedRow p n)  =
   "cutflow row name used twice in channel \"" ++ˢ p ++ˢ "\": " ++ˢ n
+showProblem (writtenClash h)   =
+  "written output " ++ˢ h ++ˢ " is declared in two different ways"
+showProblem (unsupportedPaired h) =
+  "written output " ++ˢ h ++ˢ " is filled more than once per event and its `end` is not a supported paired form"
 
 ------------------------------------------------------------------------
 -- Names
@@ -122,6 +133,68 @@ noBins ((h , mkAxis zero _ _) ∷ ss)    = h ∷ noBins ss
 noBins ((_ , mkAxis (suc _) _ _) ∷ ss) = noBins ss
 
 ------------------------------------------------------------------------
+-- Written outputs (`foldᵒ`)
+------------------------------------------------------------------------
+
+record WrittenSite : Set where
+  constructor mkWrittenSite
+  field
+    {wsFields} : Fields
+    wsPath     : String
+    wsOut      : Written wsFields
+
+open WrittenSite public
+
+writtenSites : ∀ {Γ} → String → Analysis Γ → List WrittenSite
+writtenSites p empty     = []
+writtenSites p (a ∥ b)   = writtenSites p a ++ writtenSites p b
+writtenSites p (leaf (observeᵍ n (foldᵒ W) _)) = mkWrittenSite (joinPath p n) W ∷ []
+writtenSites p (leaf _)  = []
+writtenSites p (act g a) = writtenSites (belowᵍ p g) a
+
+binnedᶜ : ∀ {ys} → Cells ys → Bool
+binnedᶜ inOne                    = true
+binnedᶜ (inBins (mkAxis zero _ _) _)    = false
+binnedᶜ (inBins (mkAxis (suc _) _ _) _) = true
+binnedᶜ (c ×ᶜ d)                 = binnedᶜ c ∧ binnedᶜ d
+
+emptyWritten : List WrittenSite → List String
+emptyWritten [] = []
+emptyWritten (mkWrittenSite h W ∷ ss) =
+  if binnedᶜ (cells W) then emptyWritten ss else h ∷ emptyWritten ss
+
+writtenClashWith : WrittenSite → List WrittenSite → Bool
+writtenClashWith _ [] = false
+writtenClashWith s@(mkWrittenSite h W) (mkWrittenSite h′ W′ ∷ ss) with h StrP.≟ h′
+... | yes _ = is-nothing (W ≟ʷ W′) ∨ writtenClashWith s ss
+... | no  _ = writtenClashWith s ss
+
+writtenClashes : List WrittenSite → List String
+writtenClashes [] = []
+writtenClashes (s ∷ ss) =
+  if writtenClashWith s ss then wsPath s ∷ writtenClashes ss else writtenClashes ss
+
+-- Does `W` have one of the two supported paired `end` forms:
+-- 1-sum `(y, y²)` or 2-sum `(y, y², m)`?
+isPairedForm : ∀ {ys} → Written ys → Bool
+isPairedForm (written {sums = _ ∷ []} {keeps = _ ∷ _ ∷ []} _ _
+               (_ ≔ col here ⨾ _ ≔ mul (col here) (col here) ⨾ done)) = true
+isPairedForm (written {sums = _ ∷ _ ∷ []} {keeps = _ ∷ _ ∷ _ ∷ []} _ _
+               (_ ≔ col here ⨾ _ ≔ mul (col here) (col here) ⨾ _ ≔ col (there here) ⨾ done)) = true
+isPairedForm _ = false
+
+isPairedʷ : Way → Bool
+isPairedʷ paired = true
+isPairedʷ _      = false
+
+badPaired : ∀ {Γ} → Analysis Γ → List WrittenSite → List String
+badPaired _ [] = []
+badPaired a (mkWrittenSite h W ∷ ss) =
+  if isPairedʷ (way foldᵏ h (size (cells W)) a) ∧ not (isPairedForm W)
+  then h ∷ badPaired a ss
+  else badPaired a ss
+
+------------------------------------------------------------------------
 -- Everything
 ------------------------------------------------------------------------
 
@@ -129,16 +202,33 @@ private
   distinct : List String → List String
   distinct = deduplicateᵇ (λ x y → does (x StrP.≟ y))
 
+histClashWith : (String × Axis) → List (String × Axis) → Bool
+histClashWith _ [] = false
+histClashWith h@(k , x) ((nm , y) ∷ xs) with k StrP.≟ nm
+... | yes _ = is-nothing (x ≟ᴬ y) ∨ histClashWith h xs
+... | no  _ = histClashWith h xs
+
+histClashes : List (String × Axis) → List String
+histClashes []       = []
+histClashes (h ∷ hs) =
+  if histClashWith h hs then proj₁ h ∷ histClashes hs else histClashes hs
+
 labelProblems sfProblems clashProblems axisProblems rowProblems
+  writtenClashProblems pairedProblems
   : ∀ {Γ} → Analysis Γ → List Problem
 labelProblems a = map slashInLabel (distinct (filterᵇ hasSlash (labels a)))
 sfProblems a    = map duplicateSF (distinct (reapplied [] a))
-clashProblems a = map histogramClash (distinct (clashes (histSites (elaborate a))))
-axisProblems a  = map emptyAxis (distinct (noBins (histSites (elaborate a))))
+clashProblems a = map histogramClash (distinct (histClashes (histSites (elaborate a))))
+axisProblems a  = map emptyAxis (distinct (noBins (histSites (elaborate a))
+                                           ++ emptyWritten (writtenSites "" a)))
 rowProblems a   =
   map (uncurry repeatedRow) (deduplicate _≟ᵏ_ (repeated _≟ᵏ_ (cutSites "" a)))
+writtenClashProblems a =
+  map writtenClash (distinct (writtenClashes (writtenSites "" a)))
+pairedProblems a =
+  map unsupportedPaired (distinct (badPaired a (writtenSites "" a)))
 
 check : ∀ {Γ} → Analysis Γ → List Problem
 check {Γ} a =
   schemaProblems Γ ++ labelProblems a ++ sfProblems a ++ clashProblems a
-    ++ axisProblems a ++ rowProblems a
+    ++ axisProblems a ++ rowProblems a ++ writtenClashProblems a ++ pairedProblems a

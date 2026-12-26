@@ -12,7 +12,7 @@ open import Relation.Binary.PropositionalEquality using (_≡_; refl)
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
-open import HEP.DSL.Output using (histʷ; foldᵒ)
+open import HEP.DSL.Output using (Observable; Written; histʷ; foldᵒ; written; inBins)
 open import HEP.Examples.Toy
 open import HEP.Examples.Jets
 open import HEP.Backend.Static using (analyze; hasHistConflict)
@@ -106,4 +106,30 @@ private
   _ : check
         (channel "c" (keepAs "v" (foldᵒ (histʷ (axis 1 0 1))) ("x" ≔ #_ {Toy} "pt" ⨾ done)))
       ≡ []
+  _ = refl
+
+  -- Written output with an empty axis is refused.
+  _ : check
+        (channel "c" (keepAs "v" (foldᵒ (histʷ (axis 0 0 1))) ("x" ≔ #_ {Toy} "pt" ⨾ done)))
+      ≡ emptyAxis "c/v" ∷ []
+  _ = refl
+
+  -- Two conflicting written outputs at the same path are refused.
+  _ : check
+        (  channel "c" (keepAs "v" (foldᵒ (histʷ (axis 1 0 1))) ("x" ≔ #_ {Toy} "pt" ⨾ done))
+         ∥ channel "c" (keepAs "v" (foldᵒ (histʷ (axis 2 0 1))) ("x" ≔ #_ {Toy} "pt" ⨾ done)))
+      ≡ writtenClash "c/v" ∷ []
+  _ = refl
+
+  -- A multi-cell written output filled more than once per event whose `end` is
+  -- not a supported paired form is refused.
+  badPairedʷ : Written Observable
+  badPairedʷ = written {inputs = []} {sums = "s" ∷ []} {keeps = "s" ∷ []}
+                 (inBins (axis 2 0 100) (col here))
+                 ("s" ≔ col here ⨾ done)
+                 ("s" ≔ col here ⨾ done)
+
+  _ : check {Jets}
+        (forEach "jets" (keepAs "bad" (foldᵒ badPairedʷ) ("x" ≔ # "pt" ⨾ done)))
+      ≡ unsupportedPaired "bad" ∷ []
   _ = refl

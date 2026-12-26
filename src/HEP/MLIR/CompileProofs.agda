@@ -1,7 +1,8 @@
 {-# OPTIONS --without-K --safe #-}
 
--- What an analysis that compiles satisfies: non-empty histogram axes, no scale
--- factor inside itself, and distinct keys for the cutflow rows (`checked-rows`).
+-- What an analysis that compiles satisfies: non-empty axes, no scale factor
+-- inside itself, distinct cutflow row keys, and the full `Checked` invariant
+-- (`HEP.MLIR.Trial.Statement.Checked`) required by `update-correct`.
 module HEP.MLIR.CompileProofs where
 
 open import Data.Bool.Base using (true)
@@ -26,6 +27,8 @@ open import HEP.Core.Program using (histSites)
 open import HEP.Core.Elaborate using (elaborate)
 open import HEP.MLIR.Model using (nonEmpty)
 open import HEP.MLIR.Compile
+open import HEP.MLIR.Trial.Statement using (Checked)
+open import HEP.MLIR.Trial.CheckProofs using (check-to-checked)
 
 NonEmptyAxes : ∀ {Γ} → Analysis Γ → Set
 NonEmptyAxes a = All (λ s → nonEmpty (proj₂ s) ≡ true) (histSites (elaborate a))
@@ -50,28 +53,34 @@ compiled-check : ∀ {Γ} name (a : Analysis Γ) {mlir}
 compiled-check name a q with problems name a in eq
 ... | [] = ++-conicalʳ (kernelNameProblems name) _ eq
 
+compiled-checked : ∀ {Γ} name (a : Analysis Γ) {mlir}
+                 → compile name a ≡ inj₂ mlir → Checked a
+compiled-checked name a q = check-to-checked a (compiled-check name a q)
+
 module _ {Γ} (a : Analysis Γ) (ok : check a ≡ []) where
   private
     rest₁ : labelProblems a ++ sfProblems a ++ clashProblems a ++ axisProblems a
-              ++ rowProblems a ≡ []
+              ++ rowProblems a ++ writtenClashProblems a ++ pairedProblems a ≡ []
     rest₁ = ++-conicalʳ (schemaProblems Γ) _ ok
 
-    rest₂ : sfProblems a ++ clashProblems a ++ axisProblems a ++ rowProblems a ≡ []
+    rest₂ : sfProblems a ++ clashProblems a ++ axisProblems a
+              ++ rowProblems a ++ writtenClashProblems a ++ pairedProblems a ≡ []
     rest₂ = ++-conicalʳ (labelProblems a) _ rest₁
 
   checked-sf : reapplied [] a ≡ []
   checked-sf = dedup _ _ (none duplicateSF _ (++-conicalˡ (sfProblems a) _ rest₂))
 
   private
-    rest₃ : axisProblems a ++ rowProblems a ≡ []
+    rest₃ : axisProblems a ++ rowProblems a ++ writtenClashProblems a ++ pairedProblems a ≡ []
     rest₃ = ++-conicalʳ (clashProblems a) _ (++-conicalʳ (sfProblems a) _ rest₂)
 
   checked-axes : NonEmptyAxes a
   checked-axes =
-    binned _ (dedup _ _ (none emptyAxis _ (++-conicalˡ (axisProblems a) _ rest₃)))
+    binned _ (++-conicalˡ (noBins (histSites (elaborate a))) _
+               (dedup _ _ (none emptyAxis _ (++-conicalˡ (axisProblems a) _ rest₃))))
 
   -- No two cutflow rows have the same channel path and name.
   checked-rows : Unique (cutSites "" a)
   checked-rows =
     unrepeated _≟ᵏ_ _ (dedup≡ _ _ (none (uncurry repeatedRow) _
-      (++-conicalʳ (axisProblems a) _ rest₃)))
+      (++-conicalˡ (rowProblems a) _ (++-conicalʳ (axisProblems a) _ rest₃))))

@@ -66,6 +66,7 @@ import HEP.MLIR.LowerStats
 import HEP.MLIR.Model
 import HEP.MLIR.Sig
 import HEP.MLIR.StatsAD
+import HEP.MLIR.Trial.CheckProofs
 import HEP.MLIR.Trial.Correct
 import HEP.MLIR.Trial.CorrectHelpers
 import HEP.MLIR.Trial.CorrectPaired

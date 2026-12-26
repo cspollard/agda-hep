@@ -4,19 +4,24 @@
 -- carries a proof, which is all rewrites need to share a cut or weight.
 module HEP.DSL.Equality where
 
+open import Data.Bool.Base using (true; T)
 open import Data.Bool.Properties using () renaming (_≟_ to _≟ᴮ_)
 open import Data.Integer.Properties using () renaming (_≟_ to _≟ᶻ_)
+open import Data.List.Base using (List)
+import Data.List.Properties as LP
 open import Data.Maybe.Base using (Maybe; just; nothing)
 open import Data.Nat.Properties using () renaming (_≟_ to _≟ᴺ_)
 open import Data.Product.Base using (Σ; _,_)
 open import Data.Product.Properties using (,-injectiveʳ-≡)
 import Data.String.Properties as StrP
+open import Data.Unit.Base using (tt)
 open import Axiom.UniquenessOfIdentityProofs using (module Decidable⇒UIP)
-open import Relation.Binary.PropositionalEquality using (_≡_; refl)
+open import Relation.Binary.PropositionalEquality using (_≡_; refl; cong)
 open import Relation.Nullary.Decidable.Core using (Dec; yes; no)
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
+open import HEP.DSL.Output
 open import HEP.DSL.Param using (_≟ᵖ_)
 
 private
@@ -111,3 +116,39 @@ done           ≟ᴱˢ done           = just refl
 ...     | just refl | just refl = just refl
 ...     | _         | _         = nothing
 _ ≟ᴱˢ _ = nothing
+
+_≟ᴬ_ : (x y : Axis) → Maybe (x ≡ y)
+mkAxis m a b ≟ᴬ mkAxis n c d with m ≟ᴺ n | a ≟ᴰ c | b ≟ᴰ d
+... | yes refl | just refl | just refl = just refl
+... | _        | _         | _         = nothing
+
+_≟ᶜᶜ_ : ∀ {ys} (c d : Cells ys) → Maybe (c ≡ d)
+inOne        ≟ᶜᶜ inOne        = just refl
+inBins a e   ≟ᶜᶜ inBins b f   with a ≟ᴬ b | e ≟ᴱ f
+... | just refl | just refl = just refl
+... | _         | _         = nothing
+(c₁ ×ᶜ c₂)   ≟ᶜᶜ (d₁ ×ᶜ d₂)   with c₁ ≟ᶜᶜ d₁ | c₂ ≟ᶜᶜ d₂
+... | just refl | just refl = just refl
+... | _         | _         = nothing
+_            ≟ᶜᶜ _            = nothing
+
+private
+  T-irr : ∀ {b} (p q : T b) → p ≡ q
+  T-irr {true} _ _ = refl
+
+_≟ʷ_ : ∀ {ys zs} (W₁ : Written ys) (W₂ : Written zs)
+     → Maybe (_≡_ {A = Σ Fields Written} (ys , W₁) (zs , W₂))
+_≟ʷ_ {ys} {zs} (written {i₁} {s₁} {k₁} c₁ e₁ n₁ {ok₁}) (written {i₂} {s₂} {k₂} c₂ e₂ n₂ {ok₂})
+  with ys ≟ᶠˢ zs
+     | i₁ ≟ᶠˢ i₂
+     | LP.≡-dec StrP._≟_ s₁ s₂
+     | LP.≡-dec StrP._≟_ k₁ k₂
+... | yes refl | yes refl | yes refl | yes refl =
+  go (c₁ ≟ᶜᶜ c₂) (e₁ ≟ᵗ e₂) (n₁ ≟ᵗ n₂)
+  where
+    go : Maybe (c₁ ≡ c₂) → Maybe (e₁ ≡ e₂) → Maybe (n₁ ≡ n₂)
+       → Maybe (_≡_ {A = Σ Fields Written} (ys , written c₁ e₁ n₁ {ok₁}) (ys , written c₂ e₂ n₂ {ok₂}))
+    go (just refl) (just refl) (just refl) =
+      just (cong (λ ok → ys , written c₁ e₁ n₁ {ok}) (T-irr ok₁ ok₂))
+    go _ _ _ = nothing
+... | _ | _ | _ | _ = nothing

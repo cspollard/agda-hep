@@ -12,6 +12,7 @@ open import Data.List.Relation.Unary.All using ([]; _∷_)
 open import Data.Nat.Base using (ℕ; zero; suc)
 open import Data.Rational.Base using (ℚ; 0ℚ)
 open import Data.String.Base using (String)
+open import Data.Sum.Base using (inj₂)
 open import Relation.Binary.PropositionalEquality using (_≡_; refl; sym; trans; cong₂)
 
 open import HEP.DSL.Types
@@ -20,8 +21,9 @@ open import HEP.Backend.FillsOnce using (fillsOnceAt)
 open import HEP.MLIR.Model using (Env; objectsOf)
 open import HEP.Core.Ragged using (range; objectAt; offset; nthOr; nthOr-map; slice-flat)
 open import HEP.Examples.Jets
+open import HEP.MLIR.Compile using (compile)
 open import HEP.MLIR.Input using (Stores; Holds; stores)
-open import HEP.MLIR.KernelSpec using (Checked; Correct; update-correct)
+open import HEP.MLIR.KernelSpec using (Checked; Correct; update-correct; compiled-correct)
 
 private
 
@@ -70,10 +72,9 @@ private
                    (objectsOf env (refName r) m i)
       none (there (there (there (there ())))) i
 
--- The kernel theorem (`HEP.MLIR.Trial.Correct.update-correct`) applies to any
--- checked analysis on columnar inputs (`Holds`).
-demo-correct : Correct demoAnalysis (Checked demoAnalysis)
-demo-correct = update-correct demoAnalysis
+-- The end-to-end theorem (`compiled-correct`) applies directly to any compiled analysis.
+demo-correct : ∀ {mlir} → Correct demoAnalysis (compile "demo" demoAnalysis ≡ inj₂ mlir)
+demo-correct = compiled-correct "demo" demoAnalysis
 
 ------------------------------------------------------------------------
 -- Collections: any input of jet events, with any number of jets, flattened into
@@ -166,9 +167,9 @@ module Columnar (es : List (RawEvent Jets)) where
       jets′ (there here) i = slices i
       jets′ (there (there (there ()))) i
 
-  -- So the kernel theorem applies to the jet analysis, on the events truncated.
-  jets-correct : Correct jetAnalysis (Checked jetAnalysis)
-  jets-correct = update-correct jetAnalysis
+  -- So the end-to-end kernel theorem applies to the jet analysis, on the events truncated.
+  jets-correct : ∀ {mlir} → Correct jetAnalysis (compile "jets" jetAnalysis ≡ inj₂ mlir)
+  jets-correct = compiled-correct "jets" jetAnalysis
 
   _ : fillsOnceAt "jet/pt" jetAnalysis ≡ false
   _ = refl
