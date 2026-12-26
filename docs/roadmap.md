@@ -16,15 +16,15 @@ The only plan. What is built is in [`Model.md`](Model.md), §8, and [`Language.m
 
 A histogram has the indicators of its bins as `f`, a loss and its gradient `f = (ℓ, ∇ℓ)`, and systematics a sum of spaces over the points, which share events and so are correlated. Today a histogram keeps the diagonal of `Σ x⊗x`, which determines the Gaussian only if no event fills two bins.
 
-*Built:* [`HEP.Stats.Approximation`](../src/HEP/Stats/Approximation.agda), over any `Measures`. An integrand and an approximation are an `Output`, so runs merge as before. Proved: each is a kernel computed from kept vectors (`is-general`), the point estimate is unbiased (`point-unbiased`). The Gaussian is a parameter there. No part of the language uses it yet.
+*Built, and not used by kernels:* approximations, and declarations of integrals in blocks with a family for each ([`Language.md`](Language.md), “Integrals and their covariances”).
 
 *Left:*
 
-1. *The language.* A leaf keeps values for a named block, and a block has an integrand and a description of an approximation. `Written` loses its arbitrary `end`: every `end` we have is linear or a square, so it is one of the above. What is neither, as a function of one event, is a fold before the value is kept. The description is syntax; its law is given by an interpretation in `Measures`, so the language does not depend on them.
-2. *Blocks.* The full `Σ x⊗x` has `d²` cells, so the analysis says which integrals are in one block: one histogram, several, or one at all points. Between blocks nothing is kept, and treating them as independent is a hypothesis, false in general as they share events.
-3. *The kernels* support a few approximations: point, and Gaussian with the full matrix or its diagonal. `compile` refuses others.
-4. *The likelihood.* A model of the data given the yields is averaged over the distribution of the yields (`averaged`). For the point approximation this is today's `L̂`; for others it includes the size of the simulated sample. A Gaussian gives weight to negative yields, for which there is no Poisson law: **open**, whether to truncate it or to use a family on positive numbers.
-5. *The Gaussian itself* needs real numbers, so general spaces (below).
+1. *One way to write an output.* `Written` goes, with its arbitrary `end`: every `end` we have is linear or a square, so a declaration says the same. What is neither, as a function of one event, is a fold before the value is kept. Leaves then keep values only, and cutflow rows can be declared too.
+2. *The kernels* take a declaration and support a few families: the point, and the Gaussian of a block of any size. `compile` runs the problems of a declaration (`HEP.Backend.Declared`) with its own checks, and refuses other families. A block across points needs `x(e)` at all of them at once, and today each point is a traversal of its own.
+3. *The likelihood.* A model of the data given the yields is averaged over the distribution of the yields (`averaged`). For the point approximation this is today's `L̂`; for others it includes the size of the simulated sample. A Gaussian gives weight to negative yields, for which there is no Poisson law: **open**, whether to truncate it or to use a family on positive numbers.
+4. *The Gaussian itself* needs real numbers, so general spaces (below). Until then it is a parameter.
+5. *Proofs:* that the default declaration gives the bins of the specification, which is only tested; and that an integral in two blocks is refused, or never declared by mistake.
 
 **Open:** what makes an approximation a good one. Calibration (its regions cover `I` at the stated rate) or convergence as the sample grows would be hypotheses, or theorems for some families.
 

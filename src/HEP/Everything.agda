@@ -8,6 +8,7 @@ import HEP.Backend.Accumulation
 import HEP.Backend.Check
 import HEP.Backend.CheckProofs
 import HEP.Backend.Cutflow
+import HEP.Backend.Declared
 import HEP.Backend.Eval
 import HEP.Backend.FillsOnce
 import HEP.Backend.Plan
@@ -30,6 +31,7 @@ import HEP.Core.Resolve
 import HEP.DSL.Algebra
 import HEP.DSL.Analysis
 import HEP.DSL.Arrow
+import HEP.DSL.Blocks
 import HEP.DSL.Collection
 import HEP.DSL.Dependence
 import HEP.DSL.Equality
@@ -85,6 +87,7 @@ import HEP.ScaleFactor
 import HEP.Semantics
 import HEP.Semantics.Accumulate
 import HEP.Semantics.Arrow
+import HEP.Semantics.Blocks
 import HEP.Semantics.Bounded
 import HEP.Semantics.Bridge
 import HEP.Semantics.Collection
@@ -97,6 +100,7 @@ import HEP.Semantics.Expr
 import HEP.Semantics.Fold
 import HEP.Semantics.Generators
 import HEP.Semantics.Graded
+import HEP.Semantics.Integrals
 import HEP.Semantics.Laws
 import HEP.Semantics.Meaning
 import HEP.Semantics.Meaning.Core
@@ -124,6 +128,7 @@ import HEP.Semantics.Weighted
 import HEP.Semantics.Written
 import HEP.Semantics.Yields
 import HEP.Stats.Approximation
+import HEP.Stats.Blocks
 import HEP.Stats.Estimate
 import HEP.Stats.Finite
 import HEP.Stats.Fit

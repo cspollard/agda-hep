@@ -1,6 +1,6 @@
 {-# OPTIONS --without-K --safe #-}
 
--- AN OUTPUT AS INTEGRALS, KNOWN BY A DISTRIBUTION (`docs/roadmap.md`).
+-- AN OUTPUT AS INTEGRALS, KNOWN BY A DISTRIBUTION (`docs/Language.md`).
 --
 -- An integrand `f : Y → ℚᵈ` gives each event `e` a vector, the integral of `f`
 -- against the finite measure `m e` that the analysis makes of it:
@@ -16,6 +16,7 @@
 --   `point`         Σx                      the Dirac measure at Σx
 --   `moments G`     number, Σx, Σ x⊗x       `G` of them, such as a Gaussian
 --   `anyLaw`        the bag of all the x    any kernel
+--   `A ⊠ B`         those of both           the product: covariances between are zero
 --
 -- Nothing here says that a law is a good one: an approximation is a definition,
 -- and how far it is from the truth is a hypothesis of whoever uses it.
@@ -25,94 +26,32 @@ module HEP.Stats.Approximation {ℓ} (𝕄 : Measures ℓ) where
 
 open import Algebra.Bundles using (CommutativeMonoid; CommutativeSemiring)
 import Algebra.Construct.DirectProduct as Product
-open import Data.Fin.Base using (Fin)
-open import Data.List.Base using (List; []; _∷_; [_]; _++_; foldr)
+open import Data.List.Base using (List; []; _∷_; [_]; foldr)
 import Data.List.Base as List
 open import Data.List.Relation.Binary.Permutation.Propositional using (_↭_)
 open import Data.List.Relation.Binary.Permutation.Propositional.Properties using (map⁺)
-open import Data.Nat.Base using (ℕ)
+open import Data.Nat.Base as ℕ using (ℕ; zero; suc)
 import Data.Nat.Properties as ℕP
 open import Data.Product.Base using (_×_; _,_; proj₁; proj₂)
-open import Data.Rational.Base using (ℚ; 0ℚ; _+_; _*_)
-import Data.Rational.Properties as ℚP
-open import Data.Vec.Base using (Vec; replicate; zipWith; lookup)
-import Data.Vec.Base as Vec
-import Data.Vec.Properties as VecP
+open import Data.Rational.Base using (ℚ; _*_)
+open import Data.Vec.Base using (Vec; []; _∷_; _++_; take; drop; lookup)
 open import Level using (0ℓ) renaming (_⊔_ to _⊔ˡ_; suc to lsuc)
 open import Relation.Binary.PropositionalEquality
-  using (_≡_; refl; sym; trans; cong; cong₂; isEquivalence)
+  using (_≡_; refl; cong; cong₂)
 
-open import Categories.Category.Core using (Category)
-
-open import HEP.Category.CMon
+open import HEP.Semantics.Integrals public
+  using (ℚ^; vectors; matrices; outer; coordinate; Integrand; against; against-↭)
 open import HEP.Semantics.Run
 open import HEP.DSL.Types using (Schema; Event; fromℕℚ)
-open import HEP.Stats.Estimate 𝕄 using (ℚ-sum; unbiased-run)
+open import HEP.Stats.Estimate 𝕄 using (unbiased-run)
 
 open Measures 𝕄
 private module N = CommutativeSemiring numbers
 
 private variable
   E X Y D : Set
-  d       : ℕ
+  d d′    : ℕ
   Γ       : Schema
-
-------------------------------------------------------------------------
--- Vectors
-------------------------------------------------------------------------
-
-ℚ^ : ℕ → Set
-ℚ^ = Vec ℚ
-
--- Vectors of numbers, and square matrices, added.
-vectors : ℕ → CommutativeMonoid 0ℓ 0ℓ
-vectors d = record
-  { Carrier = ℚ^ d ; _≈_ = _≡_ ; _∙_ = zipWith _+_ ; ε = replicate d 0ℚ
-  ; isCommutativeMonoid = record
-    { isMonoid = record
-      { isSemigroup = record
-        { isMagma = record { isEquivalence = isEquivalence ; ∙-cong = cong₂ _ }
-        ; assoc = VecP.zipWith-assoc ℚP.+-assoc }
-      ; identity = VecP.zipWith-identityˡ ℚP.+-identityˡ , VecP.zipWith-identityʳ ℚP.+-identityʳ }
-    ; comm = VecP.zipWith-comm ℚP.+-comm } }
-
-matrices : ℕ → CommutativeMonoid 0ℓ 0ℓ
-matrices d = record
-  { Carrier = Vec (ℚ^ d) d ; _≈_ = _≡_ ; _∙_ = zipWith V._∙_ ; ε = replicate d V.ε
-  ; isCommutativeMonoid = record
-    { isMonoid = record
-      { isSemigroup = record
-        { isMagma = record { isEquivalence = isEquivalence ; ∙-cong = cong₂ _ }
-        ; assoc = VecP.zipWith-assoc V.assoc }
-      ; identity = VecP.zipWith-identityˡ V.identityˡ , VecP.zipWith-identityʳ V.identityʳ }
-    ; comm = VecP.zipWith-comm V.comm } }
-  where module V = CommutativeMonoid (vectors d)
-
-scale : ℚ → ℚ^ d → ℚ^ d
-scale w = Vec.map (w *_)
-
-outer : ℚ^ d → ℚ^ d → Vec (ℚ^ d) d
-outer x y = Vec.map (λ a → scale a y) x
-
--- A coordinate is a homomorphism.
-coordinate : Fin d → Category._⇒_ CMon (vectors d) ℚ-sum
-coordinate {d} i = hom {vectors d} {ℚ-sum} (λ v → lookup v i) (cong (λ v → lookup v i))
-  (VecP.lookup-replicate i 0ℚ) (VecP.lookup-zipWith _+_ i)
-
-------------------------------------------------------------------------
--- What one event gives
-------------------------------------------------------------------------
-
-Integrand : Set → ℕ → Set
-Integrand Y d = Y → ℚ^ d
-
--- `x e`, the integral of `f` against the values that the event keeps.
-against : Integrand Y d → List (ℚ × Y) → ℚ^ d
-against {d = d} f b = foldr V._∙_ V.ε (List.map (λ (w , y) → scale w (f y)) b)
-  where module V = CommutativeMonoid (vectors d)
-
-against-↭ : ∀ (f : Integrand Y d) {b b′} → b ↭ b′ → against f b ≡ against f b′
-against-↭ {d = d} f p = foldr-↭ (vectors d) (map⁺ _ p)
 
 ------------------------------------------------------------------------
 -- Approximations
@@ -156,7 +95,7 @@ module _ (f : Integrand Y d) (A : Approximation d) (m : E → List (ℚ × Y)) w
 
   -- ... which may be processed in chunks. The statistics are merged, not the
   -- distributions.
-  result-++ : ∀ es es′ → result (es ++ es′)
+  result-++ : ∀ es es′ → result (es List.++ es′)
             ≈ᴹ law A (CommutativeMonoid._∙_ (statistics A)
                         (run (output f A) m es) (run (output f A) m es′))
   result-++ es es′ = law-cong A (run-++ (output f A) m es es′)
@@ -201,6 +140,62 @@ moments {d} G G-mass = record
   ; law        = λ (n , x , C) → G n x C
   ; law-cong   = λ { (refl , refl , refl) f → N.refl }
   ; law-mass   = λ (n , x , C) → G-mass n x C }
+
+------------------------------------------------------------------------
+-- Blocks: products
+------------------------------------------------------------------------
+
+private
+  parts : ∀ (x : ℚ^ d) (y : ℚ^ d′) → take d (x ++ y) ≡ x × drop d (x ++ y) ≡ y
+  parts []      y = refl , refl
+  parts (a ∷ x) y = let p , q = parts x y in cong (a ∷_) p , q
+
+  together : ℚ^ d × ℚ^ d′ → ℚ^ (d ℕ.+ d′)
+  together (x , y) = x ++ y
+
+  ∫-together : ∀ (μ : M (ℚ^ d)) (ν : M (ℚ^ d′)) f
+             → ∫ (map together (μ ⊗ ν)) f ≈ ∫ μ (λ x → ∫ ν (λ y → f (x ++ y)))
+  ∫-together μ ν f = N.trans (∫-map together (μ ⊗ ν) f) (∫-⊗ μ ν _)
+
+-- `A` for the first integrals and `B` for the others, as if independent. Nothing
+-- is kept to correlate them.
+infixr 5 _⊠_
+
+_⊠_ : Approximation d → Approximation d′ → Approximation (d ℕ.+ d′)
+_⊠_ {d} {d′} A B = record
+  { statistics = Product.commutativeMonoid (statistics A) (statistics B)
+  ; statistic  = λ x → statistic A (take d x) , statistic B (drop d x)
+  ; law        = λ (s , t) → map together (law A s ⊗ law B t)
+  ; law-cong   = λ { {s , t} {s′ , t′} (p , q) f →
+      N.trans (∫-together (law A s) (law B t) f)
+        (N.trans (∫-cong (law A s) (λ x → law-cong B q _))
+          (N.trans (law-cong A p _) (N.sym (∫-together (law A s′) (law B t′) f)))) }
+  ; law-mass   = λ (s , t) →
+      N.trans (∫-together (law A s) (law B t) _)
+        (N.trans (∫-cong (law A s) (λ _ → law-mass B t)) (law-mass A s)) }
+
+-- What is known of a block is what `A`, or `B`, says of it alone: the other
+-- blocks do not matter.
+module _ (A : Approximation d) (B : Approximation d′) where
+
+  first-block : ∀ s t → map (take d) (law (A ⊠ B) (s , t)) ≈ᴹ law A s
+  first-block s t f = N.trans (∫-map (take d) (law (A ⊠ B) (s , t)) f)
+    (N.trans (∫-together (law A s) (law B t) _)
+      (∫-cong (law A s) (λ x →
+        N.trans (∫-cong (law B t) (λ y → N.reflexive (cong f (proj₁ (parts x y)))))
+                (∫-prob (law B t) (law-mass B t) (f x)))))
+
+  other-blocks : ∀ s t → map (drop d) (law (A ⊠ B) (s , t)) ≈ᴹ law B t
+  other-blocks s t f = N.trans (∫-map (drop d) (law (A ⊠ B) (s , t)) f)
+    (N.trans (∫-together (law A s) (law B t) _)
+      (N.trans (∫-cong (law A s) (λ x →
+          ∫-cong (law B t) (λ y → N.reflexive (cong f (proj₂ (parts x y))))))
+        (∫-prob (law A s) (law-mass A s) _)))
+
+-- Each integral in a block of its own, such as `d` Gaussians on the line.
+separately : Approximation 1 → ∀ d → Approximation d
+separately A zero    = point 0
+separately A (suc d) = A ⊠ separately A d
 
 ------------------------------------------------------------------------
 -- The general case
