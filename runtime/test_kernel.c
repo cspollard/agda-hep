@@ -11,28 +11,41 @@
 #include "expected.h"
 #include "hep_rt.h"
 
-/* Every analysis is run as `void (begin, end, hist, cutflow)`: a wrapper per
- * kernel binds the columns of its schema. */
-#define BUFFERS int64_t begin, int64_t end, hep_hist *hist, hep_cutflow *cutflow
+typedef struct {
+  double *allocated, *aligned;
+  int64_t offset, size[1], stride[1];
+} flat;
+
+static flat flat_of(double *data, int64_t n) {
+  flat f = {data, data, 0, {n}, {1}};
+  return f;
+}
+
+static double no_inputs[1] = {0.0};
+
+/* Every analysis is run as `void (begin, end, out)`: a wrapper per kernel
+ * binds the columns of its schema and passes the flat output buffer. */
+#define BUFFERS int64_t begin, int64_t end, flat *out
 
 #define TOY_KERNEL(name)                                                    \
   void _mlir_ciface_##name(hep_col_f64 *, hep_col_f64 *, hep_col_u8 *,      \
                            hep_col_u8 *, hep_col_f64 *, int64_t, int64_t,   \
-                           hep_hist *, hep_cutflow *);                      \
+                           flat *, flat *);                                 \
   static void run_##name(BUFFERS) {                                         \
     hep_col_f64 pt = hep_f64(ev_pt, N_EVENTS),                              \
                 nj = hep_f64(ev_njets, N_EVENTS),                           \
                 w = hep_f64(ev_weight, N_EVENTS);                           \
     hep_col_u8 tr = hep_u8(ev_pass_trig, N_EVENTS),                         \
                br = hep_u8(ev_is_barrel, N_EVENTS);                         \
-    _mlir_ciface_##name(&pt, &nj, &tr, &br, &w, begin, end, hist, cutflow); \
+    flat in = flat_of(no_inputs, 0);                                        \
+    _mlir_ciface_##name(&pt, &nj, &tr, &br, &w, begin, end, out, &in);      \
   }
 
 /* A collection is passed as its offsets and then one array per field. */
 #define JET_KERNEL(name)                                                    \
   void _mlir_ciface_##name(hep_col_f64 *, hep_col_i64 *, hep_col_f64 *,     \
                            hep_col_u8 *, hep_col_u8 *, hep_col_f64 *,       \
-                           int64_t, int64_t, hep_hist *, hep_cutflow *);    \
+                           int64_t, int64_t, flat *, flat *);               \
   static void run_##name(BUFFERS) {                                         \
     hep_col_f64 met = hep_f64(jet_met, N_EVENTS),                           \
                 pt = hep_f64(jet_pt, N_JETS),                               \
@@ -40,15 +53,16 @@
     hep_col_i64 off = hep_i64(jet_offsets, N_EVENTS + 1);                   \
     hep_col_u8 btag = hep_u8(jet_btag, N_JETS),                             \
                tr = hep_u8(jet_pass_trig, N_EVENTS);                        \
-    _mlir_ciface_##name(&met, &off, &pt, &btag, &tr, &w, begin, end, hist,  \
-                        cutflow);                                           \
+    flat in = flat_of(no_inputs, 0);                                        \
+    _mlir_ciface_##name(&met, &off, &pt, &btag, &tr, &w, begin, end, out,   \
+                        &in);                                               \
   }
 
 #define BOTH_KERNEL(name)                                                   \
   void _mlir_ciface_##name(hep_col_f64 *, hep_col_i64 *, hep_col_f64 *,     \
                            hep_col_u8 *, hep_col_i64 *, hep_col_f64 *,      \
                            hep_col_u8 *, hep_col_f64 *, int64_t, int64_t,   \
-                           hep_hist *, hep_cutflow *);                      \
+                           flat *, flat *);                                 \
   static void run_##name(BUFFERS) {                                         \
     hep_col_f64 met = hep_f64(jet_met, N_EVENTS),                           \
                 pt = hep_f64(jet_pt, N_JETS),                               \
@@ -58,13 +72,14 @@
                 mu_off = hep_i64(muon_offsets, N_EVENTS + 1);               \
     hep_col_u8 btag = hep_u8(jet_btag, N_JETS),                             \
                tr = hep_u8(jet_pass_trig, N_EVENTS);                        \
+    flat in = flat_of(no_inputs, 0);                                        \
     _mlir_ciface_##name(&met, &off, &pt, &btag, &mu_off, &mu, &tr, &w,      \
-                        begin, end, hist, cutflow);                         \
+                        begin, end, out, &in);                              \
   }
 
 #define ANALYSIS(name, KERNEL)                                              \
   KERNEL(name)                                                              \
-  void _mlir_ciface_##name##_finalize(hep_hist *hist, hep_cutflow *cutflow)
+  void _mlir_ciface_##name##_finalize(flat *out)
 ANALYSIS(demo, TOY_KERNEL);
 ANALYSIS(edge, TOY_KERNEL);
 ANALYSIS(split, TOY_KERNEL);
@@ -83,9 +98,9 @@ ANALYSIS(good3, JET_KERNEL);
 ANALYSIS(good7, JET_KERNEL);
 ANALYSIS(both, BOTH_KERNEL);
 
-typedef void finalizer(hep_hist *, hep_cutflow *);
+typedef void finalizer(flat *);
 
-typedef void kernel(int64_t, int64_t, hep_hist *, hep_cutflow *);
+typedef void kernel(int64_t, int64_t, flat *);
 
 /* One analysis: its kernel, the reference results and their shapes. */
 typedef struct {
@@ -132,20 +147,19 @@ static int finish(const analysis *a, const char *how, double *got,
   char label[64];
   snprintf(label, sizeof label, "%s %s", a->name, how);
   size_t differ = differing(got, a->hist, cells);
-  size_t cut_differ = differing(got_cuts, a->cutflow, cut_cells);
+  size_t cut_differ = a->cutflow ? differing(got_cuts, a->cutflow, cut_cells) : 0;
   if ((differ != 0) != (a->copies != 0) ||
-      (cut_differ != 0) != (a->cut_copies != 0 && a->cuts != 0)) {
+      (cut_differ != 0) != (a->cut_copies != 0 && a->cutflow != NULL)) {
     fprintf(stderr,
             "FAIL %s: before finalize %zu histogram and %zu cutflow cells "
             "differ, %d and %d slots to copy\n",
             label, differ, cut_differ, a->copies, a->cut_copies);
     return 1;
   }
-  hep_hist h = hep_hist_of(got, a->vars, a->hists, a->bins);
-  hep_cutflow c = hep_cutflow_of(got_cuts, a->vars, a->cuts);
-  a->finalize(&h, &c);
+  flat o = flat_of(got, (int64_t)(cells + cut_cells));
+  a->finalize(&o);
   int fails = compare(label, got, a->hist, cells);
-  if (a->cuts != 0) {
+  if (a->cutflow != NULL) {
     snprintf(label, sizeof label, "%s %s cutflow", a->name, how);
     int bad = compare(label, got_cuts, a->cutflow, cut_cells);
     for (int64_t k = 0; bad && k < a->cuts; ++k)
@@ -158,28 +172,26 @@ static int finish(const analysis *a, const char *how, double *got,
 
 static int check(const analysis *a) {
   size_t cells = (size_t)(a->vars * a->hists * a->bins * 3);
-  size_t cut_cells = (size_t)(a->vars * a->cuts * 4);
-  double *got = calloc(cells, sizeof *got);
-  double *got_cuts = calloc(cut_cells + 1, sizeof *got_cuts);
-  hep_hist h = hep_hist_of(got, a->vars, a->hists, a->bins);
-  hep_cutflow c = hep_cutflow_of(got_cuts, a->vars, a->cuts);
+  size_t cut_cells = a->cutflow ? (size_t)(a->vars * a->cuts * 4) : 0;
+  size_t total = cells + cut_cells;
+  double *got = calloc(total + 1, sizeof *got);
+  double *got_cuts = got + cells;
+  flat o = flat_of(got, (int64_t)total);
   int fails = 0;
 
-  a->run(0, N_EVENTS, &h, &c);
+  a->run(0, N_EVENTS, &o);
   fails += finish(a, "in one call", got, got_cuts, cells, cut_cells);
 
   /* Several calls over parts of the events, also of none and of one event.
    * Each call must keep its events apart from the others'. */
-  for (size_t k = 0; k < cells; ++k) got[k] = 0.0;
-  for (size_t k = 0; k < cut_cells; ++k) got_cuts[k] = 0.0;
-  a->run(0, 1, &h, &c);
-  a->run(1, 1, &h, &c);
-  a->run(1, 400, &h, &c);
-  a->run(400, N_EVENTS, &h, &c);
+  for (size_t k = 0; k < total; ++k) got[k] = 0.0;
+  a->run(0, 1, &o);
+  a->run(1, 1, &o);
+  a->run(1, 400, &o);
+  a->run(400, N_EVENTS, &o);
   fails += finish(a, "in parts", got, got_cuts, cells, cut_cells);
 
   free(got);
-  free(got_cuts);
   return fails;
 }
 

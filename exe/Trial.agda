@@ -37,7 +37,6 @@ open import HEP.DSL.Variations using (universes)
 open import HEP.Backend.Plan
 open import HEP.Examples.Toy
 open import HEP.Examples.Jets
-open import HEP.MLIR.LowerAnalysis using (emitFinalize; nCuts)
 open import HEP.MLIR.Trial.Emit
 open import HEP.MLIR.Truncated using (emitTruncated)
 open import HEP.MLIR.Trial.Lower using (module Layout; module Kernel; module Sizes)

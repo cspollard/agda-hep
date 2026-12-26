@@ -20,10 +20,8 @@ open import HEP.Backend.FillsOnce using (fillsOnceAt)
 open import HEP.MLIR.Model using (Env; objectsOf)
 open import HEP.Core.Ragged using (range; objectAt; offset; nthOr; nthOr-map; slice-flat)
 open import HEP.Examples.Jets
-open import HEP.MLIR.Correct using (Stores)
-open import HEP.MLIR.Input using (Holds; stores)
-open import HEP.MLIR.Kernel
-open import HEP.MLIR.KernelEvents
+open import HEP.MLIR.Input using (Stores; Holds; stores)
+open import HEP.MLIR.KernelSpec using (Checked; Correct; update-correct)
 
 private
 
@@ -72,15 +70,10 @@ private
                    (objectsOf env (refName r) m i)
       none (there (there (there (there ())))) i
 
-  nonempty : NonEmptyAxes demoAnalysis
-  nonempty = refl ∷ refl ∷ refl ∷ refl ∷ []
-
--- So the theorem applies to it: any range of iterations, any zeroed
--- buffers.
-demo-bin  = kernel-bin env stored demoAnalysis nonempty
-demo-cut  = kernel-cut env stored demoAnalysis nonempty
--- And where it is the sum over fills.
-demo-hist = kernel-hist env stored demoAnalysis nonempty
+-- The kernel theorem (`HEP.MLIR.Trial.Correct.update-correct`) applies to any
+-- checked analysis on columnar inputs (`Holds`).
+demo-correct : Correct demoAnalysis (Checked demoAnalysis)
+demo-correct = update-correct demoAnalysis
 
 ------------------------------------------------------------------------
 -- Collections: any input of jet events, with any number of jets, flattened into
@@ -173,20 +166,9 @@ module Columnar (es : List (RawEvent Jets)) where
       jets′ (there here) i = slices i
       jets′ (there (there (there ()))) i
 
-  private
-    nonemptyJets : NonEmptyAxes jetAnalysis
-    nonemptyJets =
-      refl ∷ refl ∷ refl ∷ refl ∷ refl ∷ refl ∷ refl ∷ refl ∷ refl ∷ refl ∷ refl ∷ refl ∷ refl
-      ∷ refl ∷ refl ∷ []
-
-  -- So the kernel theorems apply to the jet analysis, on the events truncated. Its loop over jets fills
-  -- one histogram many times per event, and the bin is right all the same.
-  jets-bin = kernel-bin columns (stores holds) jetAnalysis nonemptyJets
+  -- So the kernel theorem applies to the jet analysis, on the events truncated.
+  jets-correct : Correct jetAnalysis (Checked jetAnalysis)
+  jets-correct = update-correct jetAnalysis
 
   _ : fillsOnceAt "jet/pt" jetAnalysis ≡ false
   _ = refl
-
-  -- Two runs on one pair of buffers.
-  jets-split = kernel-bin-split columns (stores holds) jetAnalysis nonemptyJets
-
-  jets-cut  = kernel-cut columns (stores holds) jetAnalysis

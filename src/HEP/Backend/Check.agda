@@ -38,7 +38,6 @@ data Problem : Set where
   repeatedName  : (name : String) → Problem
   badKernelName : (name : String) → Problem
   repeatedRow   : (path name : String) → Problem   -- two cutflow rows
-  notLowered    : (path : String) → Problem    -- a written output
 
 showProblem : Problem → String
 showProblem (duplicateSF k)    = "scale factor " ++ˢ k ++ˢ " is applied inside itself"
@@ -52,7 +51,6 @@ showProblem (repeatedName n)   = "name used twice in one schema or collection: "
 showProblem (badKernelName n)  = "not a valid kernel name: \"" ++ˢ n ++ˢ "\""
 showProblem (repeatedRow p n)  =
   "cutflow row name used twice in channel \"" ++ˢ p ++ˢ "\": " ++ˢ n
-showProblem (notLowered h)     = "kernels cannot compute the written output " ++ˢ h ++ˢ " yet"
 
 ------------------------------------------------------------------------
 -- Names
@@ -123,14 +121,6 @@ noBins []                             = []
 noBins ((h , mkAxis zero _ _) ∷ ss)    = h ∷ noBins ss
 noBins ((_ , mkAxis (suc _) _ _) ∷ ss) = noBins ss
 
--- The paths of the values kept for written outputs, which the core has no
--- accumulation for (`HEP.Core.Elaborate`).
-unlowered : ∀ {Γ} → String → Analysis Γ → List String
-unlowered p empty     = []
-unlowered p (a ∥ b)   = unlowered p a ++ unlowered p b
-unlowered p (leaf l)  = map (joinPath p) (fromMaybe (writtenNameˡ l))
-unlowered p (act g a) = unlowered (belowᵍ p g) a
-
 ------------------------------------------------------------------------
 -- Everything
 ------------------------------------------------------------------------
@@ -139,7 +129,7 @@ private
   distinct : List String → List String
   distinct = deduplicateᵇ (λ x y → does (x StrP.≟ y))
 
-labelProblems sfProblems clashProblems axisProblems rowProblems outputProblems
+labelProblems sfProblems clashProblems axisProblems rowProblems
   : ∀ {Γ} → Analysis Γ → List Problem
 labelProblems a = map slashInLabel (distinct (filterᵇ hasSlash (labels a)))
 sfProblems a    = map duplicateSF (distinct (reapplied [] a))
@@ -147,9 +137,8 @@ clashProblems a = map histogramClash (distinct (clashes (histSites (elaborate a)
 axisProblems a  = map emptyAxis (distinct (noBins (histSites (elaborate a))))
 rowProblems a   =
   map (uncurry repeatedRow) (deduplicate _≟ᵏ_ (repeated _≟ᵏ_ (cutSites "" a)))
-outputProblems a = map notLowered (unlowered "" a)
 
 check : ∀ {Γ} → Analysis Γ → List Problem
 check {Γ} a =
   schemaProblems Γ ++ labelProblems a ++ sfProblems a ++ clashProblems a
-    ++ axisProblems a ++ rowProblems a ++ outputProblems a
+    ++ axisProblems a ++ rowProblems a

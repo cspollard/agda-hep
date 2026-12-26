@@ -49,7 +49,7 @@ open import HEP.Semantics.Specification
   using (meaningEvent; binned; binOfBinned; cutTableOfBags)
 open import HEP.Examples.Toy
 open import HEP.Examples.Jets
-open import HEP.MLIR.LowerAnalysis using (nCuts; emitCutNames)
+open import HEP.MLIR.Trial.Emit using (nCuts; emitCutNames)
 open import HEP.Backend.Check using (Problem; showProblem)
 open import HEP.MLIR.Compile using (compile)
 open import HEP.MLIR.Truncated using (emitCollections)

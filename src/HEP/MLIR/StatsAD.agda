@@ -22,14 +22,13 @@ open import Codegen.Emit using (module Emit)
 
 open import HEP.Physics.Kinematics using (RingOps)
 open import HEP.Stats.Model using (LikelihoodOps; profileNLL)
-open import HEP.MLIR.Sig using (ΣHEP; F64; constF; addF; subF; mulF; negLogPois; negLogGauss)
+open import HEP.MLIR.Sig using (ΣHEP; printHEP; F64; constF; addF; subF; mulF; negLogPois; negLogGauss)
 open import HEP.DSL.Types using (natD)
 open import Syntax.Free ΣHEP using (_⇒_; _∘_; gen; !; π₁; π₂; ⟨_,_⟩)
 open import HEP.MLIR.LowerStats using (ExampleStatsIn)
 open import Data.Vec.Base using ([]; _∷_)
 open import HEP.Variation using (variation)
 
-open import HEP.MLIR.Body using (printHEP)
 open Emit printHEP using (func; render)
 
 -- Dual numbers inside `agda-mlir`'s `Free ΣHEP`: `(primal, tangent)`.

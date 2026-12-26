@@ -102,9 +102,8 @@ private
       ≡ inj₁ (repeatedRow "" "pass_trig" ∷ [])
   _ = refl
 
-  -- A written output, which the kernels cannot compute yet. That it writes a
-  -- histogram's bins does not matter.
-  _ : compile "k"
+  -- A written output compiles through `HEP.MLIR.Trial`.
+  _ : check
         (channel "c" (keepAs "v" (foldᵒ (histʷ (axis 1 0 1))) ("x" ≔ #_ {Toy} "pt" ⨾ done)))
-      ≡ inj₁ (notLowered "c/v" ∷ [])
+      ≡ []
   _ = refl

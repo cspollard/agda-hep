@@ -28,8 +28,7 @@ open import Syntax.DecEq using (Dec₂; agreed; yes!; unpack; ⌊_⌋; _≟ᴼ_;
 open import Codegen.Emit using (PrintGen; Names; names; freshNames; showTy; module Emit)
 import Syntax.Free.Core as Core
 
-open import HEP.MLIR.Sig using (ΣHEP; eqHEP; F64; I1; IDX)
-open import HEP.MLIR.Body using (printHEP)
+open import HEP.MLIR.Sig using (ΣHEP; eqHEP; printHEP; F64; I1; IDX)
 
 -- `n` cells of numbers, or of indices.
 Array : ℕ → Scalar → Obj

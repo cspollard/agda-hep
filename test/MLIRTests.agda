@@ -14,18 +14,14 @@ open import HEP.DSL.Surface using (channelsWithLabels)
 open import HEP.Examples.Toy
 open import HEP.DSL.Point using (Point; nominal; up; _at_)
 open import HEP.Backend.Eval using (mkFill; evalStream)
-open import HEP.MLIR.LowerAnalysis
-  using (emitExprMLIR; emitKernel)
+open import HEP.MLIR.Trial.Emit using (emitTrial)
 open import HEP.MLIR.LowerStats using (exampleProfileNLL-MLIR)
 
 -- All lower through `agda-mlir`'s `Codegen.Functor.emit` / `Codegen.Prog`
 -- and typecheck completely under `--without-K --safe`!
-sampleExprMLIR : String
-sampleExprMLIR = emitExprMLIR {Toy} "hep_obs" (add (# "pt") (mul (litN 2) (# "njets")))
-
 sampleKernelMLIR : String
 sampleKernelMLIR =
-  emitKernel "hep_kernel"
+  emitTrial "hep_kernel"
     (channelsWithLabels (("SR" , trigAndPt 25) ∷ ("CR" , # "pass_trig") ∷ []) basicKinH)
 
 sampleStatsMLIR : String

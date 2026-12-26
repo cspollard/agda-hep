@@ -1,25 +1,4 @@
-/* The timings of `trial_kernel.c`, beside today's kernels for the same analysis
- * and maxima. */
-#define OLD(name, S)                                                         \
-  void _mlir_ciface_##name(S##_TYPES, int64_t, int64_t, hep_hist *, hep_cutflow *); \
-  static void old_##name(hep_hist *h, hep_cutflow *c) {                      \
-    S##_COLUMNS _mlir_ciface_##name(S##_ARGS, 0, ev.n, h, c);                \
-  }
-OLD(demo, TOY) OLD(edge, TOY) OLD(split, TOY) OLD(flat, TOY) OLD(twice, TOY)
-OLD(calib, TOY) OLD(jets, JET) OLD(coarse, JET) OLD(bound, JET) OLD(moved, JET)
-OLD(good, JET) OLD(jets3, JET) OLD(coarse3, JET) OLD(bound3, JET) OLD(good3, JET)
-OLD(good7, JET) OLD(both, BOTH)
-
-static const struct {
-  const char *name;
-  void (*run)(hep_hist *, hep_cutflow *);
-} olds[] = {{"demo", old_demo},   {"edge", old_edge},     {"split", old_split},
-            {"flat", old_flat},   {"twice", old_twice},   {"calib", old_calib},
-            {"jets", old_jets},   {"coarse", old_coarse}, {"bound", old_bound},
-            {"moved", old_moved}, {"good", old_good},
-            {"jets3", old_jets3}, {"coarse3", old_coarse3}, {"bound3", old_bound3},
-            {"good3", old_good3}, {"good7", old_good7},   {"both", old_both}};
-
+/* Timing harness for `trial_kernel.c`. */
 static double now(void) {
   struct timespec t;
   clock_gettime(CLOCK_MONOTONIC, &t);
@@ -33,7 +12,7 @@ static int by_value(const void *a, const void *b) {
 
 enum { ROUNDS = 15 };
 
-/* `n` events of 0 to `most` jets. The medians of alternating runs. */
+/* `n` events of 0 to `most` jets. The medians of ROUNDS runs. */
 static int time_all(int64_t n, int most) {
   srand(7);
   double *pt = malloc(8 * n), *nj = malloc(8 * n), *w = malloc(8 * n), *met = malloc(8 * n);
@@ -60,29 +39,17 @@ static int time_all(int64_t n, int most) {
 
   for (size_t k = 0; k < sizeof trials / sizeof *trials; ++k) {
     const trial *t = &trials[k];
-    size_t o;
-    for (o = 0; o < sizeof olds / sizeof *olds; ++o)
-      if (!strcmp(olds[o].name, t->name)) break;
-    int has = o < sizeof olds / sizeof *olds;
-    double *out = calloc(t->outs, 8), *old = calloc(t->outs, 8), a[ROUNDS], b[ROUNDS] = {0};
-    hep_hist h = hep_hist_of(old, t->vars, t->hists, t->bins);
-    hep_cutflow c = hep_cutflow_of(old + t->vars * t->hists * t->bins * 3, t->vars, t->cuts);
+    double *out = calloc(t->outs, 8), a[ROUNDS];
     for (int r = 0; r < ROUNDS; ++r) {
       double t0 = now();
       t->run(0, n, out, t->outs, t->inputs);
       double t1 = now();
-      if (has) olds[o].run(&h, &c);
-      double t2 = now();
-      a[r] = (t1 - t0) / n * 1e9, b[r] = (t2 - t1) / n * 1e9;
+      a[r] = (t1 - t0) / n * 1e9;
     }
-    qsort(a, ROUNDS, 8, by_value), qsort(b, ROUNDS, 8, by_value);
-    printf("%-10s trial %7.1f [%.1f-%.1f]", t->name, a[ROUNDS / 2], a[1], a[ROUNDS - 2]);
-    if (has)
-      printf("   today %7.1f [%.1f-%.1f]   trial/today %.2f", b[ROUNDS / 2], b[1],
-             b[ROUNDS - 2], a[ROUNDS / 2] / b[ROUNDS / 2]);
-    printf("  ns/event\n");
+    qsort(a, ROUNDS, 8, by_value);
+    printf("%-10s %7.1f [%.1f-%.1f]  ns/event\n", t->name, a[ROUNDS / 2], a[1], a[ROUNDS - 2]);
     fflush(stdout);
-    free(out), free(old);
+    free(out);
   }
   return 0;
 }

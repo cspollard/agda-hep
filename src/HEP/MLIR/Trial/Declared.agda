@@ -54,7 +54,7 @@ open import HEP.Semantics.Blocks using (dim; dims)
 open import HEP.Semantics.Written using (size)
 open import HEP.MLIR.Sig
   using (F64; I1; IDX; TupObj; constF; constB; addF; mulF; andI; loadWeight)
-open import HEP.MLIR.LowerAnalysis using (columnArgs; columnNames; columnTypes)
+open import HEP.MLIR.Trial.Emit using (columnArgs; columnNames; columnTypes)
 open import HEP.MLIR.Trial.Lower
   using (Scope; columns; _under_; moved; binding; object; range; expr; exprs; given; cellₖ
         ; Tup; nth; put; constant; numbers; zeroF; addAt; times; provided; prim; two; idx; pick; _+ᵢ_)

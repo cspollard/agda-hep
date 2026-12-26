@@ -12,8 +12,24 @@ open import Relation.Binary.PropositionalEquality using (_≡_; refl; sym; trans
 
 open import HEP.DSL.Types
 open import HEP.Core.Ragged using (range; range-take; objectAt)
-open import HEP.MLIR.Model using (Env)
-open import HEP.MLIR.Correct using (Stores)
+open import HEP.MLIR.Model using (Env; objectsOf)
+
+-- The columns hold the events that are read: the structure-of-arrays view of the
+-- input.
+record Stores {Γ} (env : Env) (event : ℕ → Event Γ) : Set where
+  field
+    storesNum  : ∀ (r : Ref Γ (val num)) j
+               → Env.numCol env (refName r) j ≡ lookupRow (row (event j)) r
+    storesBool : ∀ (r : Ref Γ (val bool)) j
+               → Env.boolCol env (refName r) j ≡ lookupRow (row (event j)) r
+    storesWgt  : ∀ j → Env.wgtCol env j ≡ weight (event j)
+    storesObjs : ∀ {m fs} (r : Ref Γ (objs m fs)) i
+               → objects (row (event i)) r
+                 ≡ map (objectAt fs (Env.objNum env (refName r))
+                                    (Env.objBool env (refName r)))
+                       (objectsOf env (refName r) m i)
+
+open Stores public
 
 -- The columns hold the input: a collection is all the objects that an event owns.
 record Holds {Γ} (env : Env) (input : ℕ → RawEvent Γ) : Set where

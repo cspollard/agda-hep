@@ -58,15 +58,10 @@ import HEP.Examples.Toy
 import HEP.Jet.Adapter
 import HEP.Jet.Bishop
 import HEP.Jet.FromReals
-import HEP.MLIR.Body
 import HEP.MLIR.Compile
 import HEP.MLIR.CompileProofs
-import HEP.MLIR.Correct
 import HEP.MLIR.Input
-import HEP.MLIR.Kernel
-import HEP.MLIR.KernelEvents
 import HEP.MLIR.KernelSpec
-import HEP.MLIR.LowerAnalysis
 import HEP.MLIR.LowerStats
 import HEP.MLIR.Model
 import HEP.MLIR.Sig
@@ -85,7 +80,6 @@ import HEP.MLIR.Trial.Scopes
 import HEP.MLIR.Trial.Sig
 import HEP.MLIR.Trial.Statement
 import HEP.MLIR.Truncated
-import HEP.MLIR.Update
 import HEP.Physics.IRCSafety
 import HEP.Physics.Kinematics
 import HEP.QBS.Adapter

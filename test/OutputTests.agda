@@ -170,7 +170,8 @@ opaque
 ------------------------------------------------------------------------
 
 -- Kernels cannot compute a written output yet.
-_ : compile "k" fit ≡ inj₁ (notLowered "loss" ∷ [])
+-- `fit` passes `check` and compiles through `HEP.MLIR.Trial`.
+_ : check fit ≡ []
 _ = refl
 
 -- `end` must send zero sums to zero, for every input: not a constant added, and

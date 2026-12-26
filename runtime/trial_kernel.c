@@ -60,7 +60,7 @@ static struct {
 #define BOTH_ARGS &c1, &c2, &c3, &c4, &c6, &c7, &c5, &w
 
 typedef void kernel(int64_t, int64_t, double *, int64_t, const double *);
-typedef void finalizer(hep_hist *, hep_cutflow *);
+typedef void finalizer(flat *);
 
 #define TRIAL(name, S, V, H, B, C, OUTS)                                     \
   void _mlir_ciface_trial_##name(S##_TYPES, int64_t, int64_t, flat *, flat *); \
@@ -85,11 +85,10 @@ typedef struct {
    name##_inputs + 1, V, H, B, C, OUTS},
 static const trial trials[] = {TRIALS(ENTRY)};
 
-/* The histograms and the cutflow are the first cells. */
+/* Copy nominal slots to untouched variation points. */
 static void finish(const trial *t, double *out) {
-  hep_hist h = hep_hist_of(out, t->vars, t->hists, t->bins);
-  hep_cutflow c = hep_cutflow_of(out + t->vars * t->hists * t->bins * 3, t->vars, t->cuts);
-  t->finalize(&h, &c);
+  flat o = flat_of(out, t->outs);
+  t->finalize(&o);
 }
 
 static int compare(const trial *t, const char *how, const double *out) {
