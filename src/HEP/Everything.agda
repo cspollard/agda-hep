@@ -123,6 +123,7 @@ import HEP.Semantics.Unused
 import HEP.Semantics.Weighted
 import HEP.Semantics.Written
 import HEP.Semantics.Yields
+import HEP.Stats.Approximation
 import HEP.Stats.Estimate
 import HEP.Stats.Finite
 import HEP.Stats.Fit

@@ -2,15 +2,33 @@
 
 The only plan. What is built is in [`Model.md`](Model.md), §8, and [`Language.md`](Language.md).
 
-**Histograms are a special case**, the one where `Y` is finite, and not the aim. Theory is stated for any `Y` first, and an output of the language is any fold of an event's records, such as a loss or its gradient.
+**Histograms are a special case**, the one where `Y` is finite, and not the aim. Theory is stated for any `Y` first, and an output of the language is a vector of integrals, such as bins, a loss or its gradient.
 
 ## Now
 
-**One definition of an output.** An analysis turns an event `e` into a finite bag of weighted values, `m(e) ∈ Bag(ℚ × Y)`. An *output* is a commutative monoid `N` and a function `φ : Bag(ℚ × Y) → N`. A *run* is the monoid homomorphism `Bag(Event) → N` with `e ↦ φ(m(e))`. So an output is an integrand, and a run estimates its integral: `E[run] = n · E_P[φ ∘ m]`. The run is a homomorphism over events; `φ` need not be one within an event, as `Σy²` shows. Histograms (`Bins → ℚ³`), losses (`Θ → ℚ`), their gradients (`Θ → ℚᵈ`) and keeping everything (`Bag(Bag(ℚ × Y))`) are instances.
+**An output is a vector of integrals, known by a distribution.** An event `e` gives a finite measure `m(e)` on `Y`, and an integrand `f : Y → ℚᵈ` gives the vector `x(e) = ∫ f dm(e) = Σ w·f(y)`. What is wanted is `I = n · E_P[x]`. A finite sample does not give `I` but a distribution on `ℚᵈ`, and *which* one is part of the analysis: an **approximation** is a kernel from bags of vectors to distributions on `ℚᵈ`.
 
-The meaning and the language are built ([`Language.md`](Language.md), “The meaning”). `compile` refuses written outputs.
+| Approximation | What a run keeps | Distribution |
+|---|---|---|
+| point | `Σx` | the Dirac measure at `Σx` |
+| Gaussian | `n`, `Σx`, `Σ x⊗x` | the multivariate Gaussian with that mean and covariance; from `n` also for a fixed number of events |
+| any | what it needs, at most every `x(e)` | any, such as the bootstrap |
 
-**A complete dictionary of kernel operations.** The class to compile: per event, any program built from scalar operations and folds over finite lists, nested or not; across events, any output whose `N` is a fixed-size array of numbers with a monoid on each cell, or a bag of rows (`append`). The goal is a theorem: `compile` refuses an analysis of this class only for static faults, such as bad names or empty axes. Today most operations of `ΣHEP` are whole algorithms (`histAccum`, `eventAccum`, `cutAccum`, `foldOver`, `eachObj`), so each new output needs a new operation, printer and proof. Instead, histograms, cutflows, folds and `each` become derived programs over:
+A histogram has the indicators of its bins as `f`, a loss and its gradient `f = (ℓ, ∇ℓ)`, and systematics a sum of spaces over the points, which share events and so are correlated. Today a histogram keeps the diagonal of `Σ x⊗x`, which determines the Gaussian only if no event fills two bins.
+
+*Built:* [`HEP.Stats.Approximation`](../src/HEP/Stats/Approximation.agda), over any `Measures`. An integrand and an approximation are an `Output`, so runs merge as before. Proved: each is a kernel computed from kept vectors (`is-general`), the point estimate is unbiased (`point-unbiased`). The Gaussian is a parameter there. No part of the language uses it yet.
+
+*Left:*
+
+1. *The language.* A leaf keeps values for a named block, and a block has an integrand and a description of an approximation. `Written` loses its arbitrary `end`: every `end` we have is linear or a square, so it is one of the above. What is neither, as a function of one event, is a fold before the value is kept. The description is syntax; its law is given by an interpretation in `Measures`, so the language does not depend on them.
+2. *Blocks.* The full `Σ x⊗x` has `d²` cells, so the analysis says which integrals are in one block: one histogram, several, or one at all points. Between blocks nothing is kept, and treating them as independent is a hypothesis, false in general as they share events.
+3. *The kernels* support a few approximations: point, and Gaussian with the full matrix or its diagonal. `compile` refuses others.
+4. *The likelihood.* A model of the data given the yields is averaged over the distribution of the yields (`averaged`). For the point approximation this is today's `L̂`; for others it includes the size of the simulated sample. A Gaussian gives weight to negative yields, for which there is no Poisson law: **open**, whether to truncate it or to use a family on positive numbers.
+5. *The Gaussian itself* needs real numbers, so general spaces (below).
+
+**Open:** what makes an approximation a good one. Calibration (its regions cover `I` at the stated rate) or convergence as the sample grows would be hypotheses, or theorems for some families.
+
+**A complete dictionary of kernel operations.** The class to compile: per event, any program built from scalar operations and folds over finite lists, nested or not; across events, any output whose statistics are a fixed-size array of numbers with a monoid on each cell, or a bag of rows (`append`). The goal is a theorem: `compile` refuses an analysis of this class only for static faults, such as bad names or empty axes. Today most operations of `ΣHEP` are whole algorithms (`histAccum`, `eventAccum`, `cutAccum`, `foldOver`, `eachObj`), so each new output needs a new operation, printer and proof. Instead, histograms, cutflows, folds and `each` become derived programs over:
 
 | Group | Operations |
 |---|---|
@@ -25,12 +43,12 @@ The stages, each ending with `rt-test` agreeing with the specification:
 
 1. *Loops and cells.* General loops, whose meaning in `HEP.MLIR.Model` is a fold of the meaning of their body, and cell accumulation. An event is traversed once for each point.
    - Every collection has a maximum ([`Language.md`](Language.md)), so the number of values an analysis keeps for one event has a bound that the syntax gives: 1 at a leaf, the sum over `∥`, the product with `m` for a loop (bags graded by their size).
-   - So how each output is accumulated is chosen when the kernel is generated. With at most one value for each event, `end` of it goes to the output. With one cell, as for a loss or a cutflow row, the sums are carried as numbers. Otherwise they are kept in a scratch, each site has a slot for the cell of every value it may keep, and when the event ends the cells in the slots (all cells, if there are at most four) are visited: `end` of the sums is added to the output and the sums are reset. `end` sends 0 to 0, so a cell visited twice does no harm.
-   - *On trial:* `HEP.MLIR.Trial` lowers any analysis this way, written outputs with their inputs `Θ` too; `make trial` tests it. The accumulations are proved right (`HEP.Semantics.Accumulate`, `HEP.Semantics.Bounded`); that the lowered terms are these accumulations is stated (`HEP.MLIR.Trial.Statement`) and not proved.
+   - `Σ x⊗x` is quadratic within an event, so an event's values cannot be added to it one by one. *On trial:* `HEP.MLIR.Trial` (`make trial`) first adds up `x(e)`, and keeps it in one of four ways: at most one value, one cell, all cells, or slots for the cells touched. The accumulations are proved right (`HEP.Semantics.Accumulate`, `HEP.Semantics.Bounded`); that the lowered terms are these is stated (`HEP.MLIR.Trial.Statement`) and not proved. On an M2 Pro, `good` and `moved` take 16–22% longer than with the old kernels and `jets` 4–10%; most others are faster.
+   - *To try in their place:* `x⊗x = Σ_{p,q} w_p w_q · f(y_p)⊗f(y_q)` over pairs of the event's values. This needs only a list of at most `k` values, and gives the diagonal and the full matrix alike, but takes up to `k(k+1)/2` steps. One way to accumulate instead of four, if it is fast enough.
    - *Left, in this order:*
-     1. The proof of `Trial.Statement`, now for input truncated to the maxima of the schema: expressions and folds first, then the four ways of accumulating (`direct`, `carried`, `scanned`, `slotted`). Its hypothesis `Checked` is a placeholder: it has to become a check that one name has one written output, on one type of values, and that no axis is empty. `make trial` takes two minutes and is run before every report, so making it faster comes first.
-     2. `compile` is rebuilt on this lowering, the old operations go, and it accepts written outputs.
-     3. The speed of the slots. On an M2 Pro, `good` and `moved` take 16–22% longer than with the old kernels and `jets` 4–10%, probably in visiting the slots; most others are faster. This was accepted for having one general scheme.
+     1. The proof that lowered expressions and folds have their values, needed whatever the accumulation; and a faster `make trial`.
+     2. Outputs as above in the language, then the choice of accumulation by timing, then its proof. The placeholder `Checked` becomes a check that one name has one output, on one type of values, and that no axis is empty.
+     3. `compile` is rebuilt on this lowering, and the old operations go.
 2. *Nested loops and functions.* Two objects in scope, which changes the core too, and the scalar functions for masses and angles. These do not exist over `ℚ`, so the meaning is over an abstract ordered field that has them, as in `agda-mlir`. **Open:** what division by zero and square roots of negative numbers mean. And NaN: `a > b` is `¬ (b ≥ a)`, so today it passes a cut.
 3. *Tensors and `append`.* Networks in an output, for learned ratios (item 3 below). `append` may run twice, to count rows and then to write them; in the layout of the input, one analysis can read what another wrote.
 
@@ -43,7 +61,7 @@ Outside the class: unbounded iteration within an event, such as clustering jets,
 - `compile` takes a list of points. The default stays nominal and each shift alone. `check` refuses a point given twice; a setting that no expression handles, if the analysis mentions the parameter; and a shift that hides another at a point that is run, as `varied jes up (varied jer up pt smeared) scaled` does where both are shifted. For the last, the side chosen must mention every other shifted parameter that the side not chosen mentions.
 - The same list gives the points of the likelihood (`HEP.Stats.Fit`), in place of the glue written by hand in `HEP.Examples.Counting`. That a shift describes nature stays a hypothesis.
 
-**2. General spaces.** `HEP.Stats.Measures` takes spaces to be plain sets, which the `qbs` instance makes discrete. So there are no priors or constraints with a density on real parameters, no continuous observables, and no statement that a likelihood is measurable in `θ`.
+**2. General spaces.** `HEP.Stats.Measures` takes spaces to be plain sets, which the `qbs` instance makes discrete. So there are no Gaussians for the integrals of a run, no priors or constraints with a density on real parameters, no continuous observables, and no statement that a likelihood is measurable in `θ`.
 
 - `Measures` gets spaces and morphisms, with products and function spaces. Today's sets are the discrete case. `qbs` is cartesian closed (`QBS.Exponential`), and we do not use it yet.
 - The goal is the likelihood as a morphism `Θ × D → W`, and so `D → W^Θ`: random data give a random function of `θ`. Inference that is a morphism `W^Θ → Answer` then has a sampling distribution, which coverage and p-values need. For Poisson data `qbs` has the first (`LK` in `QBS.Inference.PoissonLikelihood`).
@@ -63,8 +81,8 @@ Outside the class: unbounded iteration within an event, such as clustering jets,
 ## Later
 
 - **HistFactory-like likelihoods:** channels that share parameters, modifiers as values, Gaussian constraints (after general spaces), the standard interpolations.
-- **Finite simulation** as a term of the likelihood, with a bound on the error of its approximation, and yields estimated as zero or negative.
-- **Typed results:** counts, rates and estimates, and maps between them such as merging bins. Bins that share events need covariances.
+- **Finite simulation:** a bound on the error of an approximation, and yields estimated as zero or negative.
+- **Typed results:** counts, rates and estimates, and maps between them such as merging bins.
 - **Batched kernels**, several events per iteration. We had them and removed them, as they duplicated most operations. With 8 events, on an M2 Pro, they were 14–26% faster on four analyses that read only event columns, and took 50–60% more time on the two heaviest jet analyses. If they come back, better as a pass that vectorises the finished kernel than as operations of their own.
 - **Collections:** a selection inside an arrow, so that an existing analysis runs on good jets. Integer and category columns.
 - **Data and simulation** told apart: a run on data must leave out scale factors and variations. Rows that belong to one event, such as NLO counter-events, must be grouped or refused.
