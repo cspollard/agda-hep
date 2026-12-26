@@ -40,7 +40,7 @@ private
 -- is zero before each event, and allocated once in a call.
 emitTrial : ∀ {Γ} → String → Analysis Γ → String
 emitTrial {Γ} name a = text (printBlockWith "%v" (cseC (emit (update)))
-    (ext ε (‵ "%i" , ((‵ "%out_t" , ‵ "%scratch_t") , ‵ "%slots_t"))) 0)
+    (ext ε (‵ "%i" , (((‵ "%out_t" , ‵ "%scratch_t") , ‵ "%slots_t") , (‵ "%pcells_t" , ‵ "%pweights_t")))) 0)
   where
     open Kernel a
 
@@ -49,7 +49,9 @@ emitTrial {Γ} name a = text (printBlockWith "%v" (cseC (emit (update)))
 
     own all : List Buffer
     own = ("scratch" , Sizes.scratches sizes , "f64")
-        ∷ ("slots" , slotCount , "index") ∷ []
+        ∷ ("slots" , slotCount , "index")
+        ∷ ("pcells" , Sizes.pairs sizes , "index")
+        ∷ ("pweights" , Sizes.pairs sizes , "f64") ∷ []
     all = ("out" , Sizes.outs sizes , "f64") ∷ own
 
     memref tensorᵗ : Buffer → String
@@ -80,13 +82,13 @@ emitTrial {Γ} name a = text (printBlockWith "%v" (cseC (emit (update)))
         nought _     = "0"
 
     text : _ → String
-    text (body , (‵ o , ‵ s) , ‵ l) = unlines
+    text (body , (((‵ o , ‵ s) , ‵ l) , (‵ pc , ‵ pw))) = unlines
       ( ("func.func private @" ++ name ++ "_body(" ++ columnArgs Γ
           ++ "%weight: memref<?xf64>, %inputs: memref<?xf64>, %i: index, "
           ++ commas (map (λ m → "%" ++ proj₁ m ++ ": " ++ memref m) all) ++ ") {")
       ∷ map enter all
       ++ˡ map ("  " ++_) body
-      ++ˡ map leave (zipped all (o ∷ s ∷ l ∷ []))
+      ++ˡ map leave (zipped all (o ∷ s ∷ l ∷ pc ∷ pw ∷ []))
       ++ˡ "  return" ∷ "}"
       ∷ ("func.func @" ++ name ++ "(" ++ columnArgs Γ
           ++ "%weight: memref<?xf64>, %begin: index, %end: index, %out: "
@@ -112,6 +114,7 @@ showWay direct   = "direct"
 showWay carried  = "carried"
 showWay scanned  = "scanned"
 showWay slotted  = "slotted"
+showWay paired   = "paired"
 
 -- Each output and how it is accumulated.
 ways : ∀ {Γ} → Analysis Γ → List (String × Way)

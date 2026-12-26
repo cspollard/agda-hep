@@ -39,6 +39,7 @@ data Op : Obj → Obj → Set where
   old  : ∀ {A B} → ΣHEP A B → Op A B
   -- Indices. A difference is used only where it is not negative.
   addI subI mulI minI : Op (IDX × IDX) IDX
+  eqI : Op (IDX × IDX) I1
   -- Where an event's objects start in a collection, by its name.
   offset : String → Op IDX IDX
   -- A number that is the same for every event, by its place.
@@ -66,6 +67,7 @@ mutual
   eqOp subI subI = yes!
   eqOp mulI mulI = yes!
   eqOp minI minI = yes!
+  eqOp eqI eqI = yes!
   eqOp (offset c) (offset d) = ⌊ c StrP.≟ d ⌋ >>= λ { refl → yes! }
   eqOp (input i) (input j) = ⌊ i ℕP.≟ j ⌋ >>= λ { refl → yes! }
   eqOp (get m s) (get n t) = ⌊ m ℕP.≟ n ⌋ >>= λ { refl → ⌊ s ≟ˢ t ⌋ >>= λ { refl → yes! } }
@@ -131,6 +133,7 @@ printOp d addI (‵ a , ‵ b) (‵ r) = (r ++ " = arith.addi " ++ a ++ ", " ++ 
 printOp d subI (‵ a , ‵ b) (‵ r) = (r ++ " = arith.subi " ++ a ++ ", " ++ b ++ " : index") ∷ []
 printOp d mulI (‵ a , ‵ b) (‵ r) = (r ++ " = arith.muli " ++ a ++ ", " ++ b ++ " : index") ∷ []
 printOp d minI (‵ a , ‵ b) (‵ r) = (r ++ " = arith.minui " ++ a ++ ", " ++ b ++ " : index") ∷ []
+printOp d eqI (‵ a , ‵ b) (‵ r) = (r ++ " = arith.cmpi eq, " ++ a ++ ", " ++ b ++ " : index") ∷ []
 printOp d (offset c) (‵ i) (‵ r) =
     (r ++ "_o = memref.load %off_" ++ c ++ "[" ++ i ++ "] : memref<?xi64>")
   ∷ (r ++ " = arith.index_cast " ++ r ++ "_o : i64 to index") ∷ []

@@ -74,12 +74,12 @@ module _ {Γ} (a : Analysis Γ) where
   Correct Checked =
       Checked
     → ∀ env (input : ℕ → RawEvent Γ) θ → Holds env input
-    → ∀ i out scratch slots
+    → ∀ i out scratch slots pcells pweights
     → (∀ k → cell {Sizes.scratches sizes} {f64} scratch k ≡ 0ℚ)
-    → let after = sem env θ update (i , ((out , scratch) , slots))
-          out′  = proj₁ (proj₁ after) in
+    → let after = sem env θ update (i , (((out , scratch) , slots) , (pcells , pweights)))
+          out′  = proj₁ (proj₁ (proj₁ after)) in
       -- The scratch is zero again.
-      (∀ k → cell {Sizes.scratches sizes} {f64} (proj₂ (proj₁ after)) k ≡ 0ℚ)
+      (∀ k → cell {Sizes.scratches sizes} {f64} (proj₂ (proj₁ (proj₁ after))) k ≡ 0ℚ)
       -- Number `j` of cell `c` of the output `o`, at the point `u`.
     × (∀ {v u} → (v , u) ∈ zip (upTo (nVarSlots (planOf a))) (universes (planVars (planOf a)))
        → ∀ {o} → o ∈ computed v u

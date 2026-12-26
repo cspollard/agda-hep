@@ -52,6 +52,7 @@ module _ (env : Env) (θ : ℕ → ℚ) where
     op subI        (a , b)     = a ℕ.∸ b
     op mulI        (a , b)     = a ℕ.* b
     op minI        (a , b)     = a ℕ.⊓ b
+    op eqI         (a , b)     = a ℕ.≡ᵇ b
     op (offset c)  i           = Env.offCol env c i
     op (input k)   _           = θ k
     op (get n s)   (t , i)     = at {n} {s} t i
