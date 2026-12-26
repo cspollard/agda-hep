@@ -12,7 +12,7 @@ AGDA_FLAGS := -i src -i test -i exe -i docs -i _build
 TEST_MODULES := $(basename $(notdir $(wildcard test/*Tests.agda)))
 LAGDA_MODULES := $(basename $(basename $(notdir $(wildcard docs/*.lagda.md))))
 
-.PHONY: check qbs layout html htmlserve rt-test trial clean everything
+.PHONY: check qbs layout html htmlserve rt-test trial trial-build clean everything
 
 # Compile the emitted kernels and compare them with the HEP.Semantics.Specification.
 # LLVM_BIN must hold mlir-opt, mlir-translate and clang from one LLVM release
@@ -34,18 +34,33 @@ rt-test:
 	cc _build/rt/kernels.o _build/rt/test_kernel.o -lm -o _build/rt/test_kernel
 	./_build/rt/test_kernel
 
-# The same for the kernels on trial (`HEP.MLIR.Trial`), after `rt-test`. To time
+# The same for the kernels on trial (`HEP.MLIR.Trial`), with `rt-test`. To time
 # them against today's: `./_build/rt/trial_kernel 1000000`. It has a build directory
 # of its own because it imports `Emit`, which is a program there and not here.
-trial: rt-test
-	$(AGDA) $(AGDA_FLAGS) --compile --compile-dir=_build/rt/hs-trial exe/Trial.agda
-	./_build/rt/hs-trial/Trial
-	$(LLVM_BIN)/mlir-opt _build/rt/trial.mlir $(MLIR_PIPELINE) -o _build/rt/trial.llvm.mlir
-	$(LLVM_BIN)/mlir-translate --mlir-to-llvmir _build/rt/trial.llvm.mlir -o _build/rt/trial.ll
-	$(LLVM_BIN)/clang -O2 -Wno-override-module -c _build/rt/trial.ll -o _build/rt/trial.o
+#
+# Writing and running the two programs is nearly all of the time, so `rt-test`
+# and `trial-build` run side by side, and the trials' expected values one process
+# to a trial. All interfaces are checked first, so that
+# the two then only read them.
+TRIAL_JOBS ?= $(shell getconf _NPROCESSORS_ONLN)
+
+trial:
+	$(AGDA) $(AGDA_FLAGS) exe/Trial.agda
+	$(MAKE) -j2 rt-test trial-build
 	$(LLVM_BIN)/clang -std=c11 -D_DEFAULT_SOURCE -O2 -Wall -Wextra -I runtime -I _build/rt -c runtime/trial_kernel.c -o _build/rt/trial_kernel.o
 	cc _build/rt/kernels.o _build/rt/trial.o _build/rt/trial_kernel.o -lm -o _build/rt/trial_kernel
 	./_build/rt/trial_kernel
+
+# The trial kernels and what the specification gives for them, without the harness.
+trial-build:
+	@mkdir -p _build/rt
+	$(AGDA) $(AGDA_FLAGS) --compile --compile-dir=_build/rt/hs-trial exe/Trial.agda
+	@rm -f _build/rt/want_*.h
+	./_build/rt/hs-trial/Trial
+	xargs -n 1 -P $(TRIAL_JOBS) ./_build/rt/hs-trial/Trial < _build/rt/trials.txt
+	$(LLVM_BIN)/mlir-opt _build/rt/trial.mlir $(MLIR_PIPELINE) -o _build/rt/trial.llvm.mlir
+	$(LLVM_BIN)/mlir-translate --mlir-to-llvmir _build/rt/trial.llvm.mlir -o _build/rt/trial.ll
+	$(LLVM_BIN)/clang -O2 -Wno-override-module -c _build/rt/trial.ll -o _build/rt/trial.o
 
 # Regenerate src/HEP/Everything.agda (every library module except itself, and
 # except the `qbs` instance, which needs much of `qbs`: `make qbs` checks it).

@@ -15,7 +15,7 @@ The loop over events is built, and so is the theory from simulation to a likelih
 - A collection has a maximum in its schema, `"jets" ∶* JetFields atMost 20`, required. A row holds a list of at most that many (`AtMost`, with an irrelevant proof; `objects` is the list). An input is a `RawEvent`, and `truncate` makes the `Event` that is read; truncation is nowhere else, and a selection comes after it. In a renaming a collection comes from a `Within`: one with the same maximum or a smaller one, which loops use.
 - A declaration (`HEP.DSL.Blocks`) says which integrals are wanted and in which blocks they are correlated; `HEP.Stats.{Approximation,Blocks}` make a distribution of them. Kernels do not read it yet, and `Written` is to be replaced by it (`docs/roadmap.md`).
 - A selection of a collection is a value (`HEP.DSL.Collection`), with folds and loops as derived forms.
-- `HEP.MLIR.Compile.compile` is the only way to a kernel, and refuses flagged analyses. `HEP.MLIR.Trial` is a new lowering on trial (`docs/roadmap.md`), of which `compile` uses only the dictionary, for `@name_truncated` (`HEP.MLIR.Truncated`).
+- `HEP.MLIR.Compile.compile` is the only way to a kernel, and refuses flagged analyses. `HEP.MLIR.Trial` is a new lowering on trial (`docs/roadmap.md`): its expressions, folds and scopes are proved (`HEP.MLIR.Trial.Scopes`), how it adds up the values is only tested (`Trial.Statement`). Of it, `compile` uses only the dictionary, for `@name_truncated` (`HEP.MLIR.Truncated`).
 
 A fresh checkout needs `git submodule update --init` (not recursive: the submodules' own submodules, `agda-logic`, `agda-nn` and a second `agda-reals`, are not used by what we import). Agda finds the standard library and `agda-categories` through `~/.agda/libraries`; `agda-hep.agda-lib` includes the submodules.
 
@@ -25,7 +25,7 @@ A fresh checkout needs `git submodule update --init` (not recursive: the submodu
 make RAMLIMIT=4G check   # layout rule, library, tests, tutorial, executables (~30 s incremental)
 make qbs                 # the instance from qbs, not part of check (minutes the first time)
 make rt-test             # compile kernels with LLVM/MLIR 23 and compare with the specification
-make trial               # rt-test, then the same for the kernels on trial (HEP.MLIR.Trial)
+make trial               # rt-test, and the same for the kernels on trial (HEP.MLIR.Trial)
 ```
 
 `make rt-test` finds LLVM through `brew --prefix llvm`, or `LLVM_BIN=...`. CI (`.github/workflows/check.yml`) runs the first three and not `make trial`, using a prebuilt Agda from `wenkokke/setup-agda` on `ubuntu-22.04`, as `agda-reals` and `agda-mlir` do. A run takes about 9 minutes without cached interfaces.

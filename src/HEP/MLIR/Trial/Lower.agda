@@ -114,40 +114,45 @@ columns = record
   ; coll  = λ { {m} r → refName r , m }
   ; event = id }
 
+-- The columns of a scope with more columns ahead. The readers are apart from
+-- the scopes they make, so that they can be reasoned about
+-- (`HEP.MLIR.Trial.Scopes`).
+readBound : ∀ us → I ⇒ TupObj us → (∀ {τ} → Ref Γ (val τ) → I ⇒ ValObj τ)
+          → ∀ {τ} → Ref (vars us ++ˡ Γ) (val τ) → I ⇒ ValObj τ
+readBound []       v rest r         = rest r
+readBound (_ ∷ us) v rest here      = π₁ ∘ v
+readBound (_ ∷ us) v rest (there r) = readBound us (π₂ ∘ v) rest r
+
+collBound : ∀ us → (∀ {m fs} → Ref Γ (objs m fs) → String ×ᵖ ℕ)
+          → ∀ {m fs} → Ref (vars us ++ˡ Γ) (objs m fs) → String ×ᵖ ℕ
+collBound []       rest r         = rest r
+collBound (_ ∷ us) rest (there r) = collBound us rest r
+
 -- Values computed already, ahead of the columns.
 binding : ∀ vs → I ⇒ TupObj vs → Scope Γ I → Scope (vars vs ++ˡ Γ) I
-binding {I = I} vs v σ = record
-  { read = λ r → at vs v (read σ) r ; coll = colls vs ; event = event σ }
-  where
-    at : ∀ {Γ} us → I ⇒ TupObj us → (∀ {τ} → Ref Γ (val τ) → I ⇒ ValObj τ)
-       → ∀ {τ} → Ref (vars us ++ˡ Γ) (val τ) → I ⇒ ValObj τ
-    at []       v rest r         = rest r
-    at (_ ∷ us) v rest here      = π₁ ∘ v
-    at (_ ∷ us) v rest (there r) = at us (π₂ ∘ v) rest r
+binding vs v σ = record
+  { read = readBound vs v (read σ) ; coll = collBound vs (coll σ) ; event = event σ }
 
-    colls : ∀ us {m fs} → Ref (vars us ++ˡ _) (objs m fs) → String ×ᵖ ℕ
-    colls []       r         = coll σ r
-    colls (_ ∷ us) (there r) = colls us r
+readEvent : ∀ Γ → (∀ {τ} → Ref Γ (val τ) → I ⇒ ValObj τ)
+          → ∀ {τ} → Ref (scalars Γ) (val τ) → I ⇒ ValObj τ
+readEvent (column _ (val _) ∷ Γ)    f here      = f here
+readEvent (column _ (val _) ∷ Γ)    f (there r) = readEvent Γ (λ x → f (there x)) r
+readEvent (column _ (objs _ _) ∷ Γ) f r         = readEvent Γ (λ x → f (there x)) r
+
+loadField : ∀ τ → String → String → I ⇒ IDX → I ⇒ ValObj τ
+loadField num  c f j = prim (loadObjNum c f) ∘ j
+loadField bool c f j = prim (loadObjMask c f) ∘ j
+
+readObject : ∀ fs → String → I ⇒ IDX → (∀ {τ} → Ref Γ (val τ) → I ⇒ ValObj τ)
+           → ∀ {τ} → Ref (inner fs Γ) (val τ) → I ⇒ ValObj τ
+readObject []             c j rest r         = readEvent _ rest r
+readObject ((n , τ) ∷ fs) c j rest here      = loadField τ c n j
+readObject (_ ∷ fs)       c j rest (there r) = readObject fs c j rest r
 
 -- The fields of the object at the index `j` of collection `c`.
 object : ∀ fs → String → I ⇒ IDX → Scope Γ I → Scope (inner fs Γ) I
-object {I = I} fs c j σ = record
-  { read = at fs ; coll = λ r → ⊥-elim (noColls fs r) ; event = event σ }
-  where
-    ofEvent : ∀ Γ → (∀ {τ} → Ref Γ (val τ) → I ⇒ ValObj τ)
-           → ∀ {τ} → Ref (scalars Γ) (val τ) → I ⇒ ValObj τ
-    ofEvent (column _ (val _) ∷ Γ)  f here      = f here
-    ofEvent (column _ (val _) ∷ Γ)  f (there r) = ofEvent Γ (λ x → f (there x)) r
-    ofEvent (column _ (objs _ _) ∷ Γ) f r         = ofEvent Γ (λ x → f (there x)) r
-
-    field′ : ∀ τ → String → I ⇒ ValObj τ
-    field′ num  f = prim (loadObjNum c f) ∘ j
-    field′ bool f = prim (loadObjMask c f) ∘ j
-
-    at : ∀ fs {τ} → Ref (inner fs _) (val τ) → I ⇒ ValObj τ
-    at []             r         = ofEvent _ (read σ) r
-    at ((n , τ) ∷ fs) here      = field′ τ n
-    at (_ ∷ fs)       (there r) = at fs r
+object fs c j σ = record
+  { read = readObject fs c j (read σ) ; coll = λ r → ⊥-elim (noColls fs r) ; event = event σ }
 
 -- Values alone.
 values : ∀ vs → I ⇒ TupObj vs → Scope (vars vs) I
@@ -200,14 +205,14 @@ module _ (u : Point) where
 ------------------------------------------------------------------------
 
 -- The inputs `θ` of an output, from place `k` on.
+readInput : ∀ fs → ℕ → Ref (vars fs) (val τ) → I ⇒ ValObj τ
+readInput ((_ , num)  ∷ fs) k here      = gen (input k) ∘ !
+readInput ((_ , bool) ∷ fs) k here      =
+  prim notI ∘ two cmpEqF (gen (input k) ∘ !) (prim (constF (natD 0)) ∘ !)
+readInput (_ ∷ fs)          k (there r) = readInput fs (suc k) r
+
 given : ∀ fs → ℕ → Scope (vars fs) I
-given fs k = record { read = at fs k ; coll = λ r → ⊥-elim (noCollsV fs r) ; event = idx 0 }
-  where
-    at : ∀ fs → ℕ → Ref (vars fs) (val τ) → I ⇒ ValObj τ
-    at ((_ , num)  ∷ fs) k here      = gen (input k) ∘ !
-    at ((_ , bool) ∷ fs) k here      =
-      prim notI ∘ two cmpEqF (gen (input k) ∘ !) (prim (constF (natD 0)) ∘ !)
-    at (_ ∷ fs)          k (there r) = at fs (suc k) r
+given fs k = record { read = readInput fs k ; coll = λ r → ⊥-elim (noCollsV fs r) ; event = idx 0 }
 
 module _ {ys} (W : Written ys) (θ : ℕ) where
 

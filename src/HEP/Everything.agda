@@ -74,6 +74,7 @@ import HEP.MLIR.StatsAD
 import HEP.MLIR.Trial.Emit
 import HEP.MLIR.Trial.Lower
 import HEP.MLIR.Trial.Model
+import HEP.MLIR.Trial.Scopes
 import HEP.MLIR.Trial.Sig
 import HEP.MLIR.Trial.Statement
 import HEP.MLIR.Truncated
