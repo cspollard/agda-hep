@@ -7,11 +7,13 @@
 -- else in a way that matters: the scratch is zero again. The columns hold any
 -- input (`HEP.MLIR.Input.Holds`), as for the kernels that `compile` prints.
 --
--- The accumulations it needs are proved to do this in `HEP.Semantics.Accumulate`,
--- and that the slots suffice in `HEP.Semantics.Bounded`. Missing is that the
--- terms of `HEP.MLIR.Trial.Lower` are those accumulations, as `HEP.MLIR.Correct`
--- proves for the kernels that `compile` prints. Until then it is only tested
--- (`make trial`).
+-- Proved towards it: that the accumulations it needs do this
+-- (`HEP.Semantics.Accumulate`), that the slots suffice (`HEP.Semantics.Bounded`),
+-- and that the lowered expressions, folds, scopes and ranges of
+-- `HEP.MLIR.Trial.Lower` have their values, on the truncated event
+-- (`HEP.MLIR.Trial.Scopes`). Missing is that the rest of the lowered terms are
+-- those accumulations, as `HEP.MLIR.Correct` proves for the kernels that
+-- `compile` prints. Until then `Correct` is only tested (`make trial`).
 module HEP.MLIR.Trial.Statement where
 
 open import Data.Nat.Base using (ℕ; _+_; _*_; _<_)
