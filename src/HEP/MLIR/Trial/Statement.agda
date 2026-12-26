@@ -3,15 +3,13 @@
 -- What remains to be proved of the trial kernels (`docs/roadmap.md`), as a type:
 -- nothing here has a proof. `Correct` says that the lowered update of one event
 -- adds, to each cell of each output computed at a point, what the specification
--- says for the event truncated to the maxima of the schema, and changes nothing
--- else in a way that matters: the scratch is zero again. The columns hold any
+-- says for the event truncated to the maxima of the schema. The columns hold any
 -- input (`HEP.MLIR.Input.Holds`), as for the kernels that `compile` prints.
 --
--- Proved towards it: that the accumulations it needs do this
--- (`HEP.Semantics.Accumulate`), that the slots suffice (`HEP.Semantics.Bounded`),
--- and that the lowered expressions, folds, scopes and ranges of
+-- Proved towards it: that the lowered expressions, folds, scopes and ranges of
 -- `HEP.MLIR.Trial.Lower` have their values, on the truncated event
--- (`HEP.MLIR.Trial.Scopes`). Missing is that the rest of the lowered terms are
+-- (`HEP.MLIR.Trial.Scopes`), and that the value bounds suffice
+-- (`HEP.Semantics.Bounded`). Missing is that the rest of the lowered terms are
 -- those accumulations, as `HEP.MLIR.Correct` proves for the kernels that
 -- `compile` prints. Until then `Correct` is only tested (`make trial`).
 module HEP.MLIR.Trial.Statement where
@@ -74,14 +72,11 @@ module _ {Γ} (a : Analysis Γ) where
   Correct Checked =
       Checked
     → ∀ env (input : ℕ → RawEvent Γ) θ → Holds env input
-    → ∀ i out scratch slots pcells pweights
-    → (∀ k → cell {Sizes.scratches sizes} {f64} scratch k ≡ 0ℚ)
-    → let after = sem env θ update (i , (((out , scratch) , slots) , (pcells , pweights)))
-          out′  = proj₁ (proj₁ (proj₁ after)) in
-      -- The scratch is zero again.
-      (∀ k → cell {Sizes.scratches sizes} {f64} (proj₂ (proj₁ (proj₁ after))) k ≡ 0ℚ)
+    → ∀ i out pcells pweights
+    → let after = sem env θ update (i , (out , (pcells , pweights)))
+          out′  = proj₁ after in
       -- Number `j` of cell `c` of the output `o`, at the point `u`.
-    × (∀ {v u} → (v , u) ∈ zip (upTo (nVarSlots (planOf a))) (universes (planVars (planOf a)))
+      (∀ {v u} → (v , u) ∈ zip (upTo (nVarSlots (planOf a))) (universes (planVars (planOf a)))
        → ∀ {o} → o ∈ computed v u
        → ∀ c → c < size (cells (Slot.what o)) → ∀ (j : Fin (length (keeps (Slot.what o))))
        → let W = Slot.what o

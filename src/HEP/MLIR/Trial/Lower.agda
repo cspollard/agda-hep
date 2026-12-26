@@ -9,15 +9,13 @@
 -- (`HEP.Backend.Accumulation`):
 --
 --   * in the state that loops carry, for `carried`;
---   * in a scratch, for `scanned` and `slotted`. It is zero before and after
---     each point, so all points share it;
 --   * in lists of cells and weights with a carried counter, for `paired`.
 --
 -- A collection has at most as many objects as the schema says: of an event with
 -- more, the first ones in the order of the input are its objects, in folds and in
 -- loops alike (`range`). So what is lowered is the meaning of the analysis on the
--- event truncated (`HEP.DSL.Types.truncate`), and each site keeps at most as many
--- values as it has slots.
+-- event truncated (`HEP.DSL.Types.truncate`), and each paired output keeps at
+-- most as many entries as `valuesAtMost` says.
 --
 -- A lowered analysis is a map `I × S → S`, with `I` what has been computed on
 -- the way (the event's index, bound values, the object's index) and `S` that
@@ -263,14 +261,10 @@ tuple (_ ∷ ks) f = ⟨ f 0 , tuple ks (λ i → f (suc i)) ⟩
 zeroF : I ⇒ F64
 zeroF = prim (constF (natD 0)) ∘ !
 
--- Add numbers to the cells from `i` on; set `k` of them to zero.
+-- Add numbers to the cells from `i` on.
 addAt : ∀ n → ℕ → I ⇒ IDX → List (I ⇒ F64) → I ⇒ Array n f64 → I ⇒ Array n f64
 addAt n k i []       t = t
 addAt n k i (x ∷ xs) t = addAt n (suc k) i xs (gen (addᶜ n) ∘ ⟨ t , ⟨ i +ᵢ k , x ⟩ ⟩)
-
-clearAt : ∀ n → ℕ → I ⇒ IDX → I ⇒ Array n f64 → I ⇒ Array n f64
-clearAt n zero    i t = t
-clearAt n (suc k) i t = clearAt n k i (gen (set n f64) ∘ ⟨ t , ⟨ i +ᵢ k , zeroF ⟩ ⟩)
 
 times : ℕ → I ⇒ IDX → I ⇒ IDX
 times k i = gen mulI ∘ ⟨ i , idx k ⟩
@@ -292,8 +286,8 @@ record Slot : Set where
     how         : Way
     -- Its cells in the output at nominal, and the step to the next point.
     from span   : ℕ
-    -- Its inputs, its cells in the scratch, the sums it carries, and its pairs and counter.
-    θ₀ scratch₀ sums₀ pairs₀ counter₀ : ℕ
+    -- Its inputs, the sums it carries, and its pairs and counter.
+    θ₀ sums₀ pairs₀ counter₀ : ℕ
 
 open Slot
 
@@ -303,7 +297,7 @@ path o = joinPath (place o) (label o)
 -- How many there are of each, over all slots.
 record Sizes : Set where
   field
-    outs scratches carries pairs counters : ℕ
+    outs carries pairs counters : ℕ
 
 open Sizes
 
@@ -350,15 +344,14 @@ module Layout {Γ} (a : Analysis Γ) where
          → Sizes ×ᵖ List Slot → Sizes ×ᵖ List Slot
   place′ k q n W f s θ (z , os) =
     record z
-      { scratches = scratches z + summed w
-      ; carries   = carries z + (if isCarried w then length (sums W) else 0)
-      ; pairs     = pairs z + (if isPaired w then valuesAtMost (joinPath q n) "" a else 0)
+      { carries   = carries z + (if isCarried w then length (sums W) else 0)
+      ; pairs     = pairs z + (if isPaired w then valuesAtMost (joinPath q n) "" (counted k a) else 0)
       ; counters  = counters z + (if isPaired w then 1 else 0) }
     , record
       { kind = k ; place = q ; label = n ; what = W
       ; how = w
       ; from = f ; span = s ; θ₀ = θ
-      ; scratch₀ = scratches z ; sums₀ = carries z
+      ; sums₀ = carries z
       ; pairs₀ = pairs z ; counter₀ = counters z } ∷ os
     where
       w = way k (joinPath q n) (size (cells W)) a
@@ -371,15 +364,9 @@ module Layout {Γ} (a : Analysis Γ) where
       isPaired paired = true
       isPaired _      = false
 
-      -- The cells it has in the scratch.
-      summed : Way → ℕ
-      summed scanned = size (cells W) * length (sums W)
-      summed slotted = size (cells W) * length (sums W)
-      summed _       = 0
-
   slots : Sizes ×ᵖ List Slot
   slots = hs 0 (planHists p) (rs 0 (cutSites "" a) (ws 0 0 written′
-            (record { outs = outsᶠ ; scratches = 0 ; carries = 0 ; pairs = 0 ; counters = 0 } , [])))
+            (record { outs = outsᶠ ; carries = 0 ; pairs = 0 ; counters = 0 } , [])))
     where
       hs : ℕ → List (String ×ᵖ Axis) → Sizes ×ᵖ List Slot → Sizes ×ᵖ List Slot
       hs i []             z = z
@@ -401,21 +388,17 @@ module Layout {Γ} (a : Analysis Γ) where
 -- One point
 ------------------------------------------------------------------------
 
--- `n` counts the sites whose output is `slotted`, and `slots` their slots, over
--- all points; `live` are the outputs to compute.
-module AtPoint (z : Sizes) (slots n : ℕ) (u : Point) (vᵘ : ℕ) (live : List Slot) where
+-- `live` are the outputs to compute.
+module AtPoint (z : Sizes) (u : Point) (vᵘ : ℕ) (live : List Slot) where
 
   private
     N = carries z
 
-  -- The buffers: output, scratch, slots, and pairs (cells and weights).
+  -- The buffers: output and pairs (cells and weights).
   Buffers Locals State : Obj
-  Buffers = ((Array (outs z) f64 ×ₒ Array (scratches z) f64) ×ₒ Array slots index)
-              ×ₒ (Array (pairs z) index ×ₒ Array (pairs z) f64)
-  -- The sums carried, the counters of paired outputs, and for each site with
-  -- slots, how many of them to visit and, for a site in no loop, whether its
-  -- one slot is and the cell in it, which need no buffer.
-  Locals  = Tup f64 N ×ₒ (Tup index (counters z) ×ₒ (Tup index n ×ₒ (Tup i1 n ×ₒ Tup index n)))
+  Buffers = Array (outs z) f64 ×ₒ (Array (pairs z) index ×ₒ Array (pairs z) f64)
+  -- The sums carried and the counters of paired outputs.
+  Locals  = Tup f64 N ×ₒ Tup index (counters z)
   State   = Locals ×ₒ Buffers
 
   private
@@ -424,12 +407,7 @@ module AtPoint (z : Sizes) (slots n : ℕ) (u : Point) (vᵘ : ℕ) (live : List
       field
         carried′ : I ⇒ Tup f64 N
         counts   : I ⇒ Tup index (counters z)
-        used     : I ⇒ Tup index n
-        marks    : I ⇒ Tup i1 n
-        marked   : I ⇒ Tup index n
         out      : I ⇒ Array (outs z) f64
-        scratch  : I ⇒ Array (scratches z) f64
-        cellsᵃ   : I ⇒ Array slots index
         pcells   : I ⇒ Array (pairs z) index
         pweights : I ⇒ Array (pairs z) f64
 
@@ -438,20 +416,15 @@ module AtPoint (z : Sizes) (slots n : ℕ) (u : Point) (vᵘ : ℕ) (live : List
     split : I ⇒ State → Parts I
     split s = record
       { carried′ = π₁ ∘ π₁ ∘ s
-      ; counts   = π₁ ∘ π₂ ∘ π₁ ∘ s
-      ; used     = π₁ ∘ π₂ ∘ π₂ ∘ π₁ ∘ s
-      ; marks    = π₁ ∘ π₂ ∘ π₂ ∘ π₂ ∘ π₁ ∘ s
-      ; marked   = π₂ ∘ π₂ ∘ π₂ ∘ π₂ ∘ π₁ ∘ s
-      ; out      = π₁ ∘ π₁ ∘ π₁ ∘ π₂ ∘ s
-      ; scratch  = π₂ ∘ π₁ ∘ π₁ ∘ π₂ ∘ s
-      ; cellsᵃ   = π₂ ∘ π₁ ∘ π₂ ∘ s
+      ; counts   = π₂ ∘ π₁ ∘ s
+      ; out      = π₁ ∘ π₂ ∘ s
       ; pcells   = π₁ ∘ π₂ ∘ π₂ ∘ s
       ; pweights = π₂ ∘ π₂ ∘ π₂ ∘ s }
 
     join : Parts I → I ⇒ State
     join p =
-      ⟨ ⟨ carried′ p , ⟨ counts p , ⟨ used p , ⟨ marks p , marked p ⟩ ⟩ ⟩ ⟩
-      , ⟨ ⟨ ⟨ out p , scratch p ⟩ , cellsᵃ p ⟩ , ⟨ pcells p , pweights p ⟩ ⟩ ⟩
+      ⟨ ⟨ carried′ p , counts p ⟩
+      , ⟨ out p , ⟨ pcells p , pweights p ⟩ ⟩ ⟩
 
   find : Kindᵒ → String → String → Maybe Slot
   find k q l = go live
@@ -472,60 +445,18 @@ module AtPoint (z : Sizes) (slots n : ℕ) (u : Point) (vᵘ : ℕ) (live : List
   alive q (leaf (observeᵍ l o _)) = is-just (slotˡ q o l)
   alive q (act g a) = alive (belowᵍ q g) a
 
-  isSlotted : Way → Bool
-  isSlotted slotted = true
-  isSlotted _       = false
-
-  -- The sites with slots, in the order of the walk: the output of each, and how
-  -- many slots it has, the product `b` of the bounds of the loops around it.
-  sites : ℕ → String → Analysis Γ → List (Slot ×ᵖ ℕ)
-  sites b q empty     = []
-  sites b q (a₁ ∥ a₂) = sites b q a₁ ++ˡ sites b q a₂
-  sites b q (leaf (observeᵍ l o _)) with slotˡ q o l
-  ... | nothing = []
-  ... | just o  = if isSlotted (how o) then [ o , b ] else []
-  sites b q (act g a) = sites (b * boundᵍ g) (belowᵍ q g) a
-
-  width : List (Slot ×ᵖ ℕ) → ℕ
-  width = foldr (λ s n → proj₂ s + n) 0
-
   -- Where the cells of `o` start at this point.
   base : Slot → ℕ
   base o = from o + vᵘ * span o
 
-  -- Where the walk is: the number of the next site with slots, its first slot,
-  -- how many it has, the bound of the loops around it, and which turn of them
-  -- this is.
-  record Place (I : Obj) : Set where
-    field
-      site slot₀ rows : ℕ
-      turn            : I ⇒ IDX
-
-  open Place
-
-  passed : List (Slot ×ᵖ ℕ) → Place I → Place I
-  passed ss k = record k { site = site k + length ss ; slot₀ = slot₀ k + width ss }
-
-  inside : J ⇒ I → Place I → Place J
-  inside f k = record { site = site k ; slot₀ = slot₀ k ; rows = rows k ; turn = turn k ∘ f }
-
   -- Keep `y`, of weight `w`, if `c`, by the way of the output.
-  keep : ∀ {ys} → Written ys → Slot → Place I
+  keep : ∀ {ys} → Written ys → Slot
        → I ⇒ I1 → I ⇒ F64 → I ⇒ TupObj ys → I ⇒ State → I ⇒ State
-  keep {I = I} W o k c w y s = go (how o)
+  keep {I = I} W o c w y s = go (how o)
     where
       p  = split s
-      K  = length (sums W)
       i  = cellₖ (cells W) y
       xs = eachₖ W (θ₀ o) w y
-
-      -- The sums, and the place of the cell in the scratch, for a conditional.
-      Sums : Obj
-      Sums = IDX ×ₒ TupObj (nums (sums W))
-
-      inScratch : I ⇒ Array (scratches z) f64 → I ⇒ Array (scratches z) f64
-      inScratch = provided c ⟨ times K i +ᵢ scratch₀ o , xs ⟩
-        (addAt _ 0 (π₁ ∘ π₁) (numbers (sums W) (π₂ ∘ π₁)) π₂)
 
       go : Way → I ⇒ State
       go direct = join (record p { out =
@@ -538,30 +469,8 @@ module AtPoint (z : Sizes) (slots n : ℕ) (u : Point) (vᵘ : ℕ) (live : List
           adds : ℕ → List ((X ×ₒ Tup f64 N) ⇒ F64) → (X ×ₒ Tup f64 N) ⇒ Tup f64 N
           adds j []       = π₂
           adds j (x ∷ xs) = adds (suc j) xs ∘ ⟨ π₁ , put N j (two addF (nth N j zeroF π₂) x) π₂ ⟩
-      go scanned = join (record p { scratch = inScratch (scratch p) })
-      go slotted = join (if rows k ≡ᵇ 1
-        then record p
-          { scratch = inScratch (scratch p)
-          ; marks   = put n (site k) c (marks p)
-          ; marked  = put n (site k) i (marked p) }
-        -- The cell goes in the slot of this turn, also if nothing is kept there.
-        -- The slots to visit are those up to the last turn that kept a value: one
-        -- between them that kept none has a cell that is zero, or is due anyway.
-        else record p
-          { scratch = inScratch (scratch p)
-          ; used    = put n (site k)
-              (provided c (turn k) (π₁ +ᵢ 1) (nth n (site k) (idx 0) (used p))) (used p)
-          ; cellsᵃ  = gen (set _ index) ∘ ⟨ cellsᵃ p , ⟨ turn k +ᵢ slot₀ k , i ⟩ ⟩ })
-      go paired = provided c ⟨ i , ⟨ proj₁ (pairVals (sums W) xs) , proj₂ (pairVals (sums W) xs) ⟩ ⟩
-                    body s
+      go paired = goPair (sums W) xs
         where
-          pairVals : ∀ ks → I ⇒ TupObj (nums ks) → (I ⇒ F64) ×ᵖ (I ⇒ F64)
-          pairVals (_ ∷ _ ∷ []) t = (π₁ ∘ t) , (π₁ ∘ π₂ ∘ t)
-          pairVals _ _ = zeroF , zeroF
-
-          Arg : Obj
-          Arg = IDX ×ₒ (F64 ×ₒ F64)
-
           -- Read `(i, (pcells, pweights))` in the loop over earlier values `q < count`.
           LoopRead : Obj
           LoopRead = IDX ×ₒ (Array (pairs z) index ×ₒ Array (pairs z) f64)
@@ -574,109 +483,80 @@ module AtPoint (z : Sizes) (slots n : ℕ) (u : Point) (vᵘ : ℕ) (live : List
               wQ   = gen (get _ f64)   ∘ ⟨ π₂ ∘ π₂ ∘ π₁ ∘ π₁ , idxQ ⟩
               same = gen eqI ∘ ⟨ cQ , π₁ ∘ π₁ ∘ π₁ ⟩
 
-          body : (Arg ×ₒ State) ⇒ State
-          body = join (record q
-            { out      = addAt _ 0 (times (length (keeps W)) i′ +ᵢ base o) (w′ ∷ ww ∷ wx′ ∷ []) (out q)
-            ; pcells   = gen (set _ index) ∘ ⟨ pcells q , ⟨ pos , i′ ⟩ ⟩
-            ; pweights = gen (set _ f64)   ∘ ⟨ pweights q , ⟨ pos , w′ ⟩ ⟩
-            ; counts   = put (counters z) (counter₀ o) (cnt′ +ᵢ 1) (counts q) })
+          runPair : Bool → I ⇒ F64 → I ⇒ F64 → I ⇒ State
+          runPair hasWX w′ wx′ = provided c ⟨ i , ⟨ w′ , wx′ ⟩ ⟩ body s
             where
-              q    = split π₂
-              i′   = π₁ ∘ π₁
-              w′   = π₁ ∘ π₂ ∘ π₁
-              wx′  = π₂ ∘ π₂ ∘ π₁
-              cnt′ = nth (counters z) (counter₀ o) (idx 0) (counts q)
-              pos  = cnt′ +ᵢ pairs₀ o
-              sQ   = gen (loop pairSum)
-                       ∘ ⟨ ⟨ idx 0 , cnt′ ⟩ , ⟨ ⟨ i′ , ⟨ pcells q , pweights q ⟩ ⟩ , zeroF ⟩ ⟩
-              ww   = two mulF w′ (two addF w′ (two addF sQ sQ))
+              Arg : Obj
+              Arg = IDX ×ₒ (F64 ×ₒ F64)
+
+              body : (Arg ×ₒ State) ⇒ State
+              body = join (record q
+                { out      = addAt _ 0 (times (length (keeps W)) i′ +ᵢ base o) vals (out q)
+                ; pcells   = gen (set _ index) ∘ ⟨ pcells q , ⟨ pos , i′ ⟩ ⟩
+                ; pweights = gen (set _ f64)   ∘ ⟨ pweights q , ⟨ pos , w″ ⟩ ⟩
+                ; counts   = put (counters z) (counter₀ o) (cnt′ +ᵢ 1) (counts q) })
+                where
+                  q    = split π₂
+                  i′   = π₁ ∘ π₁
+                  w″   = π₁ ∘ π₂ ∘ π₁
+                  wx″  = π₂ ∘ π₂ ∘ π₁
+                  cnt′ = nth (counters z) (counter₀ o) (idx 0) (counts q)
+                  pos  = cnt′ +ᵢ pairs₀ o
+                  sQ   = gen (loop pairSum)
+                           ∘ ⟨ ⟨ idx 0 , cnt′ ⟩ , ⟨ ⟨ i′ , ⟨ pcells q , pweights q ⟩ ⟩ , zeroF ⟩ ⟩
+                  ww   = two mulF w″ (two addF w″ (two addF sQ sQ))
+                  vals = if hasWX then w″ ∷ ww ∷ wx″ ∷ [] else w″ ∷ ww ∷ []
+
+          goPair : ∀ ks → I ⇒ TupObj (nums ks) → I ⇒ State
+          goPair (_ ∷ [])     t = runPair false (π₁ ∘ t) zeroF
+          goPair (_ ∷ _ ∷ []) t = runPair true  (π₁ ∘ t) (π₁ ∘ π₂ ∘ t)
+          goPair _            _ = s
 
   -- The walk. `c` says whether the event got here, `w` with what weight.
-  walk : String → Place I → Scope Γ I → I ⇒ I1 → I ⇒ F64 → Analysis Γ → (I ×ₒ State) ⇒ State
-  walk {I = I} q k σ c w a = if alive q a then go a else π₂
+  walk : String → Scope Γ I → I ⇒ I1 → I ⇒ F64 → Analysis Γ → (I ×ₒ State) ⇒ State
+  walk {I = I} q σ c w a = if alive q a then go a else π₂
     where
       go : Analysis _ → _
       go empty     = π₂
-      go (a ∥ b)   =
-        walk q (passed (sites (rows k) q a) k) σ c w b ∘ ⟨ π₁ , walk q k σ c w a ⟩
+      go (a ∥ b)   = walk q σ c w b ∘ ⟨ π₁ , walk q σ c w a ⟩
       go (leaf (observeᵍ l o es)) with slotˡ q o l
       ... | nothing = π₂
       ... | just o′ =
-        keep (asWritten o) o′ (inside (π₁ ∘ π₁) k) (c ∘ π₁ ∘ π₁) (w ∘ π₁ ∘ π₁) (π₂ ∘ π₁) π₂
+        keep (asWritten o) o′ (c ∘ π₁ ∘ π₁) (w ∘ π₁ ∘ π₁) (π₂ ∘ π₁) π₂
           ∘ ⟨ ⟨ π₁ , exprs u σ es ∘ π₁ ⟩ , π₂ ⟩
-      go (act (withinᵍ s) a) = walk (joinPath q s) k σ c w a
+      go (act (withinᵍ s) a) = walk (joinPath q s) σ c w a
       go (act (keepᵍ e) a)   =
-        walk q (inside π₁ k) (σ under π₁) π₂ (w ∘ π₁) a
+        walk q (σ under π₁) π₂ (w ∘ π₁) a
           ∘ ⟨ ⟨ π₁ , two andI c (expr u σ e) ∘ π₁ ⟩ , π₂ ⟩
       go (act (weighᵍ _ e) a) =
-        walk q (inside π₁ k) (σ under π₁) (c ∘ π₁) π₂ a
+        walk q (σ under π₁) (c ∘ π₁) π₂ a
           ∘ ⟨ ⟨ π₁ , two mulF w (expr u σ e) ∘ π₁ ⟩ , π₂ ⟩
       go (act (bindᵍ {vs} es) a) =
-        walk q (inside π₁ k) (binding vs π₂ (σ under π₁)) (c ∘ π₁) (w ∘ π₁) a
+        walk q (binding vs π₂ (σ under π₁)) (c ∘ π₁) (w ∘ π₁) a
           ∘ ⟨ ⟨ π₁ , exprs u σ es ∘ π₁ ⟩ , π₂ ⟩
       go (act (arrᵍ f) a) =
-        walk q (inside π₁ k) (moved (columnsOf f) (binding _ π₂ (σ under π₁))) (c ∘ π₁) (w ∘ π₁) a
+        walk q (moved (columnsOf f) (binding _ π₂ (σ under π₁))) (c ∘ π₁) (w ∘ π₁) a
           ∘ ⟨ ⟨ π₁ , exprs u σ (valuesOf f) ∘ π₁ ⟩ , π₂ ⟩
       -- The objects of an event that did not get here are not looped over, so in
       -- the loop it did.
-      go (act (eachᵍ {fs} {vs} {m} r es) a) =
+      go (act (eachᵍ {fs} {vs} r es) a) =
         provided (c ∘ π₁)
           (⟨ range (coll σ r) (event σ) , ⟨ w , ⟨ id , exprs u σ es ⟩ ⟩ ⟩ ∘ π₁)
-          (gen (loop body) ∘ ⟨ π₁ ∘ π₁ , ⟨ ⟨ π₁ ∘ π₁ ∘ π₁ , π₂ ∘ π₁ ⟩ , π₂ ⟩ ⟩) π₂
+          (gen (loop body) ∘ ⟨ π₁ ∘ π₁ , ⟨ π₂ ∘ π₁ , π₂ ⟩ ⟩) π₂
         where
-          -- It reads the first object's index, the weight, what was computed
-          -- before and the values of `es`.
+          -- It reads the weight, what was computed before and the values of `es`.
           Read : Obj
-          Read = IDX ×ₒ (F64 ×ₒ (I ×ₒ TupObj vs))
+          Read = F64 ×ₒ (I ×ₒ TupObj vs)
 
           before : (Read ×ₒ IDX) ⇒ I
-          before = π₁ ∘ π₂ ∘ π₂ ∘ π₁
+          before = π₁ ∘ π₂ ∘ π₁
 
           body : ((Read ×ₒ IDX) ×ₒ State) ⇒ State
           body = walk q
-            (record { site = site k ; slot₀ = slot₀ k ; rows = rows k * m
-                    ; turn = gen addI ∘ ⟨ times m (turn k ∘ before)
-                                       , gen subI ∘ ⟨ π₂ , π₁ ∘ π₁ ⟩ ⟩ })
-            (object fs (proj₁ (coll σ r)) π₂ (binding vs (π₂ ∘ π₂ ∘ π₂ ∘ π₁) (σ under before)))
-            (prim (constB true) ∘ !) (π₁ ∘ π₂ ∘ π₁) a
+            (object fs (proj₁ (coll σ r)) π₂ (binding vs (π₂ ∘ π₂ ∘ π₁) (σ under before)))
+            (prim (constB true) ∘ !) (π₁ ∘ π₁) a
 
-  -- The cell `i` of `o` is ended: `end` of its sums goes to the output, and the
-  -- sums are zero again.
-  close : Slot → I ⇒ IDX → I ⇒ (Array (outs z) f64 ×ₒ Array (scratches z) f64)
-        → I ⇒ (Array (outs z) f64 ×ₒ Array (scratches z) f64)
-  close o i s =
-    ⟨ addAt _ 0 (times (length (keeps W)) (π₁ ∘ π₁) +ᵢ base o)
-        (numbers (keeps W) (π₂ ∘ π₁)) (π₁ ∘ π₂)
-    , π₂ ∘ π₂ ⟩
-      ∘ ⟨ ⟨ i , endₖ W (θ₀ o) t ⟩ , ⟨ π₁ ∘ s , clearAt _ (length (sums W)) at (π₂ ∘ s) ⟩ ⟩
-    where
-      W  = what o
-      at = times (length (sums W)) i +ᵢ scratch₀ o
-      t  = tuple (sums W) (λ j → gen (get _ f64) ∘ ⟨ π₂ ∘ s , at +ᵢ j ⟩)
-
-  Ending : Obj
-  Ending = Array (outs z) f64 ×ₒ Array (scratches z) f64
-
-  -- The event ends. For the outputs with slots, site by site: the cells in the
-  -- slots to visit, from `f` on …
-  endSites : ℕ → ℕ → List (Slot ×ᵖ ℕ) → State ⇒ State
-  endSites k f []             = id
-  endSites k f ((o , b) ∷ ss) =
-    endSites (suc k) (f + b) ss ∘ join (record p { out = π₁ ∘ closed ; scratch = π₂ ∘ closed })
-    where
-      p = split id
-
-      visit : ((Array slots index ×ₒ IDX) ×ₒ Ending) ⇒ Ending
-      visit = close o π₁ π₂ ∘ ⟨ gen (get _ index) ∘ ⟨ π₁ ∘ π₁ , (π₂ ∘ π₁) +ᵢ f ⟩ , π₂ ⟩
-
-      closed : State ⇒ Ending
-      closed = if b ≡ᵇ 1
-        then provided (nth n k (prim (constB false) ∘ !) (marks p)) (nth n k (idx 0) (marked p))
-               (close o π₁ π₂) ⟨ out p , scratch p ⟩
-        else gen (loop visit)
-          ∘ ⟨ ⟨ idx 0 , nth n k (idx 0) (used p) ⟩ , ⟨ cellsᵃ p , ⟨ out p , scratch p ⟩ ⟩ ⟩
-
-  -- … and the others.
+  -- Finish the carried outputs at the end of the event.
   endSlot : Slot → State ⇒ State
   endSlot o = go (how o)
     where
@@ -685,17 +565,11 @@ module AtPoint (z : Sizes) (slots n : ℕ) (u : Point) (vᵘ : ℕ) (live : List
 
       go : Way → State ⇒ State
       go direct  = id
-      go slotted = id
       go paired  = id
       go carried = join (record p { out =
         addAt _ 0 (idx (base o)) (numbers (keeps W) π₁) π₂
           ∘ ⟨ endₖ W (θ₀ o) (tuple (sums W) (λ j → nth N (sums₀ o + j) zeroF (carried′ p)))
             , out p ⟩ })
-      go scanned = join (record p { out = π₁ ∘ closed ; scratch = π₂ ∘ closed })
-        where
-          closed : State ⇒ Ending
-          closed = gen (loop (close o (π₂ ∘ π₁) π₂))
-            ∘ ⟨ ⟨ idx 0 , idx (size (cells W)) ⟩ , ⟨ id , ⟨ out p , scratch p ⟩ ⟩ ⟩
 
   endSlots : List Slot → State ⇒ State
   endSlots []       = id
@@ -704,15 +578,9 @@ module AtPoint (z : Sizes) (slots n : ℕ) (u : Point) (vᵘ : ℕ) (live : List
   -- The event at this point.
   pass : Analysis Γ → (IDX ×ₒ Buffers) ⇒ Buffers
   pass a =
-    π₂ ∘ endSlots live ∘ endSites 0 0 (sites 1 "" a)
-      ∘ walk "" (record { site = 0 ; slot₀ = 0 ; rows = 1 ; turn = idx 0 })
-          columns (prim (constB true) ∘ !) (prim loadWeight) a
-      ∘ ⟨ π₁ , ⟨ ⟨ constant N zeroF
-                 , ⟨ constant (counters z) (idx 0)
-                   , ⟨ constant n (idx 0)
-                     , ⟨ constant n (prim (constB false) ∘ !)
-                       , constant n (idx 0) ⟩ ⟩ ⟩ ⟩
-               , π₂ ⟩ ⟩
+    π₂ ∘ endSlots live
+      ∘ walk "" columns (prim (constB true) ∘ !) (prim loadWeight) a
+      ∘ ⟨ π₁ , ⟨ ⟨ constant N zeroF , constant (counters z) (idx 0) ⟩ , π₂ ⟩ ⟩
 
 ------------------------------------------------------------------------
 -- All points
@@ -737,20 +605,13 @@ module Kernel {Γ} (a : Analysis Γ) where
       needed rowᵏ  _ = selects u a
       needed foldᵏ _ = true
 
-  sitesAt : ℕ → Point → List (Slot ×ᵖ ℕ)
-  sitesAt v u = AtPoint.sites sizes 0 0 u v (computed v u) 1 "" a
-
-  -- Nominal computes every output, so no point needs more slots.
-  slotCount : ℕ
-  slotCount = AtPoint.width sizes 0 0 nominal 0 allSlots (sitesAt 0 nominal)
-
   Buffers : Obj
-  Buffers = AtPoint.Buffers sizes slotCount 0 nominal 0 []
+  Buffers = AtPoint.Buffers sizes nominal 0 []
 
   passes : ℕ → List Point → (IDX ×ₒ Buffers) ⇒ Buffers
   passes v []       = π₂
   passes v (u ∷ us) = passes (suc v) us
-    ∘ ⟨ π₁ , AtPoint.pass sizes slotCount (length (sitesAt v u)) u v (computed v u) a ⟩
+    ∘ ⟨ π₁ , AtPoint.pass sizes u v (computed v u) a ⟩
 
   -- The update of the buffers for one event.
   update : (IDX ×ₒ Buffers) ⇒ Buffers

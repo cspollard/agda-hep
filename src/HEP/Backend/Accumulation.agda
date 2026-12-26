@@ -10,22 +10,20 @@
 --
 --   * `direct`:   at most one value for each event, so no sum is kept;
 --   * `carried`:  one cell, so its sums are carried as numbers;
---   * `scanned`:  few cells, so all are ended;
---   * `slotted`:  every value has a slot for its cell, and the cells in the slots
---                 are ended;
---   * `paired`:   for histograms, each new value loops over the earlier ones of
---                 the event and adds `w² + 2w Σ w_q` for those in the same cell.
+--   * `paired`:   more than one cell: each new value loops over the earlier
+--                 ones of the event and adds `w² + 2w Σ w_q` for those in the
+--                 same cell.
 --
--- The slots are a static number, because the schema gives the most objects of
--- each collection. The number of values an event keeps is then bounded by the syntax
--- (`valuesAtMost`): bags of bounded size are a monad graded by (ℕ, 1, ·), with sums
--- that add the bounds, and `valuesAtMost` is the bound of an analysis. It holds of
--- the meaning by `HEP.Semantics.Bounded.kept-atMost`.
+-- The pair buffers have a static size, because the schema gives the most objects
+-- of each collection. The number of values an event keeps is then bounded by the
+-- syntax (`valuesAtMost`): bags of bounded size are a monad graded by (ℕ, 1, ·),
+-- with sums that add the bounds, and `valuesAtMost` is the bound of an analysis.
+-- It holds of the meaning by `HEP.Semantics.Bounded.kept-atMost`.
 module HEP.Backend.Accumulation where
 
-open import Data.Bool.Base using (Bool; true; false; _∧_; if_then_else_)
+open import Data.Bool.Base using (Bool; true; false; if_then_else_)
 open import Data.List.Base using (List; []; _∷_; length; filterᵇ)
-open import Data.Nat.Base using (ℕ; _+_; _*_; _≡ᵇ_; _≤ᵇ_)
+open import Data.Nat.Base using (ℕ; _+_; _*_; _≡ᵇ_)
 open import Data.Product.Base using (_,_)
 open import Data.String.Base using (String)
 
@@ -91,21 +89,11 @@ valuesAtMost h p (a ∥ b)   = valuesAtMost h p a + valuesAtMost h p b
 valuesAtMost h p (leaf l)  = length (filterᵇ (λ q → sameHist q h) (pathsˡ p l))
 valuesAtMost h p (act g a) = boundᵍ g * valuesAtMost h (belowᵍ p g) a
 
--- Up to this many cells, a kernel ends all of them. On `coarse` in `exe/Emit.agda`,
--- with 2, that is 15-40% faster than slots; with 20 cells it is slower.
-few : ℕ
-few = 4
-
--- Whether histograms with more than one cell use `paired` in place of `scanned` and `slotted`.
-usePairs : Bool
-usePairs = true
-
 data Way : Set where
-  direct carried scanned slotted paired : Way
+  direct carried paired : Way
 
 way : Kindᵒ → String → (cells : ℕ) → Analysis Γ → Way
 way k h cells a =
   if keepsOnce k h a then direct else
   if cells ≡ᵇ 1 then carried else
-  if usePairs ∧ sameKind k binsᵏ then paired else
-  if cells ≤ᵇ few then scanned else slotted
+  paired

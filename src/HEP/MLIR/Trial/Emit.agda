@@ -36,11 +36,11 @@ private
 -- `@name(columns…, %weight, %begin, %end, %out, %inputs)` adds the events from
 -- `%begin` up to `%end` into the cells `%out`, laid out as `Layout` says, with
 -- the first objects of each collection of an event, up to its maximum.
--- `%inputs` are those of the written outputs, one after the other. The scratch
--- is zero before each event, and allocated once in a call.
+-- `%inputs` are those of the written outputs, one after the other. The pair
+-- buffers are allocated once in a call and need no clearing between events.
 emitTrial : ∀ {Γ} → String → Analysis Γ → String
 emitTrial {Γ} name a = text (printBlockWith "%v" (cseC (emit (update)))
-    (ext ε (‵ "%i" , (((‵ "%out_t" , ‵ "%scratch_t") , ‵ "%slots_t") , (‵ "%pcells_t" , ‵ "%pweights_t")))) 0)
+    (ext ε (‵ "%i" , (‵ "%out_t" , (‵ "%pcells_t" , ‵ "%pweights_t")))) 0)
   where
     open Kernel a
 
@@ -48,9 +48,7 @@ emitTrial {Γ} name a = text (printBlockWith "%v" (cseC (emit (update)))
     Buffer = String × ℕ × String
 
     own all : List Buffer
-    own = ("scratch" , Sizes.scratches sizes , "f64")
-        ∷ ("slots" , slotCount , "index")
-        ∷ ("pcells" , Sizes.pairs sizes , "index")
+    own = ("pcells" , Sizes.pairs sizes , "index")
         ∷ ("pweights" , Sizes.pairs sizes , "f64") ∷ []
     all = ("out" , Sizes.outs sizes , "f64") ∷ own
 
@@ -82,13 +80,13 @@ emitTrial {Γ} name a = text (printBlockWith "%v" (cseC (emit (update)))
         nought _     = "0"
 
     text : _ → String
-    text (body , (((‵ o , ‵ s) , ‵ l) , (‵ pc , ‵ pw))) = unlines
+    text (body , (‵ o , (‵ pc , ‵ pw))) = unlines
       ( ("func.func private @" ++ name ++ "_body(" ++ columnArgs Γ
           ++ "%weight: memref<?xf64>, %inputs: memref<?xf64>, %i: index, "
           ++ commas (map (λ m → "%" ++ proj₁ m ++ ": " ++ memref m) all) ++ ") {")
       ∷ map enter all
       ++ˡ map ("  " ++_) body
-      ++ˡ map leave (zipped all (o ∷ s ∷ l ∷ pc ∷ pw ∷ []))
+      ++ˡ map leave (zipped all (o ∷ pc ∷ pw ∷ []))
       ++ˡ "  return" ∷ "}"
       ∷ ("func.func @" ++ name ++ "(" ++ columnArgs Γ
           ++ "%weight: memref<?xf64>, %begin: index, %end: index, %out: "
@@ -112,8 +110,6 @@ emitTrial {Γ} name a = text (printBlockWith "%v" (cseC (emit (update)))
 showWay : Way → String
 showWay direct   = "direct"
 showWay carried  = "carried"
-showWay scanned  = "scanned"
-showWay slotted  = "slotted"
 showWay paired   = "paired"
 
 -- Each output and how it is accumulated.
