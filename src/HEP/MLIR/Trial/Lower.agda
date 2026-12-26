@@ -364,25 +364,30 @@ module Layout {Γ} (a : Analysis Γ) where
       isPaired paired = true
       isPaired _      = false
 
+  hs : ℕ → List (String ×ᵖ Axis) → Sizes ×ᵖ List Slot → Sizes ×ᵖ List Slot
+  hs i []             z = z
+  hs i ((n , x) ∷ xs) z =
+    place′ binsᵏ "" n (histʷ x) (i * (b * 3)) (h * (b * 3)) 0 (hs (suc i) xs z)
+
+  rs : ℕ → List (String ×ᵖ String) → Sizes ×ᵖ List Slot → Sizes ×ᵖ List Slot
+  rs i []             z = z
+  rs i ((q , n) ∷ xs) z =
+    place′ rowᵏ q n tallyʷ (v * (h * (b * 3)) + i * 4) (c * 4) 0 (rs (suc i) xs z)
+
+  ws : ℕ → ℕ → List Found → Sizes ×ᵖ List Slot → Sizes ×ᵖ List Slot
+  ws i θ []                  z = z
+  ws i θ (x@(found q W) ∷ xs) z =
+    place′ foldᵏ "" q W (v * (h * (b * 3)) + v * (c * 4) + i) (Σcells written′) θ
+      (ws (i + cellsOf x) (θ + length (inputs W)) xs z)
+
   slots : Sizes ×ᵖ List Slot
   slots = hs 0 (planHists p) (rs 0 (cutSites "" a) (ws 0 0 written′
             (record { outs = outsᶠ ; carries = 0 ; pairs = 0 ; counters = 0 } , [])))
-    where
-      hs : ℕ → List (String ×ᵖ Axis) → Sizes ×ᵖ List Slot → Sizes ×ᵖ List Slot
-      hs i []             z = z
-      hs i ((n , x) ∷ xs) z =
-        place′ binsᵏ "" n (histʷ x) (i * (b * 3)) (h * (b * 3)) 0 (hs (suc i) xs z)
 
-      rs : ℕ → List (String ×ᵖ String) → Sizes ×ᵖ List Slot → Sizes ×ᵖ List Slot
-      rs i []             z = z
-      rs i ((q , n) ∷ xs) z =
-        place′ rowᵏ q n tallyʷ (v * (h * (b * 3)) + i * 4) (c * 4) 0 (rs (suc i) xs z)
-
-      ws : ℕ → ℕ → List Found → Sizes ×ᵖ List Slot → Sizes ×ᵖ List Slot
-      ws i θ []                  z = z
-      ws i θ (x@(found q W) ∷ xs) z =
-        place′ foldᵏ "" q W (v * (h * (b * 3)) + v * (c * 4) + i) (Σcells written′) θ
-          (ws (i + cellsOf x) (θ + length (inputs W)) xs z)
+-- Sequential tuple updates (for `carried` outputs).
+adds : ∀ N {X : Obj} → ℕ → List ((X ×ₒ Tup f64 N) ⇒ F64) → (X ×ₒ Tup f64 N) ⇒ Tup f64 N
+adds N j []       = π₂
+adds N j (x ∷ xs) = adds N (suc j) xs ∘ ⟨ π₁ , put N j (two addF (nth N j zeroF π₂) x) π₂ ⟩
 
 ------------------------------------------------------------------------
 -- One point
@@ -463,12 +468,7 @@ module AtPoint (z : Sizes) (u : Point) (vᵘ : ℕ) (live : List Slot) where
         provided c ⟨ times (length (keeps W)) i +ᵢ base o , endₖ W (θ₀ o) xs ⟩
           (addAt _ 0 (π₁ ∘ π₁) (numbers (keeps W) (π₂ ∘ π₁)) π₂) (out p) })
       go carried = join (record p { carried′ =
-        provided c xs (adds (sums₀ o) (numbers (sums W) π₁)) (carried′ p) })
-        where
-          -- One after the other: `put` reads the tuple many times.
-          adds : ℕ → List ((X ×ₒ Tup f64 N) ⇒ F64) → (X ×ₒ Tup f64 N) ⇒ Tup f64 N
-          adds j []       = π₂
-          adds j (x ∷ xs) = adds (suc j) xs ∘ ⟨ π₁ , put N j (two addF (nth N j zeroF π₂) x) π₂ ⟩
+        provided c xs (adds N (sums₀ o) (numbers (sums W) π₁)) (carried′ p) })
       go paired = goPair (sums W) xs
         where
           -- Read `(i, (pcells, pweights))` in the loop over earlier values `q < count`.

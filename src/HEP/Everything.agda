@@ -71,10 +71,16 @@ import HEP.MLIR.LowerStats
 import HEP.MLIR.Model
 import HEP.MLIR.Sig
 import HEP.MLIR.StatsAD
+import HEP.MLIR.Trial.Correct
+import HEP.MLIR.Trial.CorrectHelpers
+import HEP.MLIR.Trial.CorrectPaired
+import HEP.MLIR.Trial.CorrectState
 import HEP.MLIR.Trial.Declared
 import HEP.MLIR.Trial.Emit
+import HEP.MLIR.Trial.LayoutProps
 import HEP.MLIR.Trial.Lower
 import HEP.MLIR.Trial.Model
+import HEP.MLIR.Trial.ModelProps
 import HEP.MLIR.Trial.Scopes
 import HEP.MLIR.Trial.Sig
 import HEP.MLIR.Trial.Statement
