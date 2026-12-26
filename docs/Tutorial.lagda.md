@@ -153,7 +153,7 @@ _ = refl
 
 ## 4. Lower to MLIR
 
-A harness gets its MLIR from [`compile`](../src/HEP/MLIR/Compile.agda). It returns the kernel and `finalize`, or the reasons it will not. `demo` passes:
+A harness gets its MLIR from [`compile`](../src/HEP/MLIR/Compile.agda). It returns the kernel, `finalize` and, for a schema with collections, a function that counts truncated events, or the reasons it will not. `demo` passes:
 
 ```agda
 demo-passes : check demo ≡ []

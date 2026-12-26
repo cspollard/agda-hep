@@ -27,7 +27,7 @@ make rt-test             # compile kernels with LLVM/MLIR 23 and compare with th
 make trial               # rt-test, then the same for the kernels on trial (HEP.MLIR.Trial)
 ```
 
-`make rt-test` finds LLVM through `brew --prefix llvm`, or `LLVM_BIN=...`. CI (`.github/workflows/check.yml`) runs all three, using a prebuilt Agda from `wenkokke/setup-agda` on `ubuntu-22.04`, as `agda-reals` and `agda-mlir` do. A run takes about 9 minutes without cached interfaces.
+`make rt-test` finds LLVM through `brew --prefix llvm`, or `LLVM_BIN=...`. CI (`.github/workflows/check.yml`) runs the first three and not `make trial`, using a prebuilt Agda from `wenkokke/setup-agda` on `ubuntu-22.04`, as `agda-reals` and `agda-mlir` do. A run takes about 9 minutes without cached interfaces.
 
 ## Rules
 
