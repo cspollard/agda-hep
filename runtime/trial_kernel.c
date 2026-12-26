@@ -151,6 +151,53 @@ static int truncated(void) {
          counted("both", b, both_truncations, both_collections);
 }
 
+#define DECL_TRIAL(name, S, OUTS)                                            \
+  void _mlir_ciface_trial_##name(S##_TYPES, int64_t, int64_t, flat *, flat *); \
+  static void run_##name(int64_t b, int64_t e, double *out, int64_t n,       \
+                         const double *in) {                                 \
+    S##_COLUMNS flat o = flat_of(out, n), i = flat_of((double *)in, 64);     \
+    _mlir_ciface_trial_##name(S##_ARGS, b, e, &o, &i);                       \
+  }
+DECL_TRIALS(DECL_TRIAL)
+
+typedef struct {
+  const char *name;
+  kernel *run;
+  const double *want, *inputs;
+  int64_t outs;
+} decl_trial;
+
+#define DECL_ENTRY(name, S, OUTS)                                            \
+  {#name, run_##name, name##_want, name##_inputs + 1, OUTS},
+static const decl_trial decl_trials[] = {DECL_TRIALS(DECL_ENTRY)};
+
+static int compare_decl(const decl_trial *t, const char *how, const double *out) {
+  int64_t bad = 0, filled = 0;
+  for (int64_t k = 0; k < t->outs; ++k) {
+    filled += t->want[k] != 0.0;
+    if (!(fabs(out[k] - t->want[k]) <= 1e-12 * (1.0 + fabs(t->want[k]))) && bad++ < 5)
+      fprintf(stderr, "FAIL %s: cell %lld got %.17g want %.17g\n", t->name,
+              (long long)k, out[k], t->want[k]);
+  }
+  printf("%s %s %s: %lld cells (%lld non-zero)\n", bad || !filled ? "FAIL" : "ok  ",
+         t->name, how, (long long)t->outs, (long long)filled);
+  return bad != 0 || filled == 0;
+}
+
+static int check_decl(const decl_trial *t) {
+  double *out = calloc((size_t)t->outs, sizeof *out);
+  t->run(0, ev.n, out, t->outs, t->inputs);
+  int fails = compare_decl(t, "in one call", out);
+  for (int64_t k = 0; k < t->outs; ++k) out[k] = 0.0;
+  t->run(0, 1, out, t->outs, t->inputs);
+  t->run(1, 1, out, t->outs, t->inputs);
+  t->run(1, 400, out, t->outs, t->inputs);
+  t->run(400, ev.n, out, t->outs, t->inputs);
+  fails += compare_decl(t, "in parts", out);
+  free(out);
+  return fails;
+}
+
 #include "trial_time.h"
 
 int main(int argc, char **argv) {
@@ -163,5 +210,7 @@ int main(int argc, char **argv) {
   ev.muons = N_MUONS, ev.muon_offsets = muon_offsets, ev.muon_pt = muon_pt;
   int fails = truncated();
   for (size_t k = 0; k < sizeof trials / sizeof *trials; ++k) fails += check(&trials[k]);
+  for (size_t k = 0; k < sizeof decl_trials / sizeof *decl_trials; ++k)
+    fails += check_decl(&decl_trials[k]);
   return fails != 0;
 }

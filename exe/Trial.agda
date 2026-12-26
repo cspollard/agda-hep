@@ -12,14 +12,16 @@ open import IO hiding (when)
 open import Data.Bool.Base using (true; false; if_then_else_)
 open import Data.List.Base using (List; []; _∷_; [_]; map; concatMap; upTo; length; drop)
   renaming (_++_ to _++ˡ_)
-open import Data.Nat.Base using (ℕ)
+open import Algebra.Bundles using (CommutativeMonoid)
+open import Data.Nat.Base using (ℕ; zero; suc)
 open import Data.Nat.Show using (show)
-open import Data.Product.Base using (_,_; proj₁; proj₂)
+open import Data.Product.Base using (_,_; proj₁; proj₂) renaming (_×_ to _×ᵖ_)
 open import Data.Rational.Base using (ℚ; 0ℚ)
 open import Data.String.Base using (String; _++_; unlines; intersperse)
 open import Data.Unit.Polymorphic.Base using (⊤)
-open import Data.Vec.Base using (toList)
+open import Data.Vec.Base using (Vec; []; _∷_; toList)
 import Data.String.Properties as StrP
+open import Relation.Binary.PropositionalEquality using (_≡_; refl)
 open import Relation.Nullary.Decidable.Core using (does)
 open import System.Environment using (getArgs)
 open import Level using (0ℓ)
@@ -27,9 +29,10 @@ open import System.Exit using (exitFailure)
 
 open import HEP.DSL.Types
 open import HEP.DSL.Analysis
+open import HEP.DSL.Blocks
 open import HEP.DSL.Notation using (_≥_)
 open import HEP.DSL.Output hiding (each)
-open import HEP.DSL.Point using (Point)
+open import HEP.DSL.Point using (Point; nominal; _at_; up)
 open import HEP.DSL.Variations using (universes)
 open import HEP.Backend.Plan
 open import HEP.Examples.Toy
@@ -38,8 +41,16 @@ open import HEP.MLIR.LowerAnalysis using (emitFinalize; nCuts)
 open import HEP.MLIR.Trial.Emit
 open import HEP.MLIR.Truncated using (emitTruncated)
 open import HEP.MLIR.Trial.Lower using (module Layout; module Kernel; module Sizes)
+open import HEP.MLIR.Trial.Declared using (emitDeclared; checkDeclared; mixedPoints; module DeclaredKernel)
+import HEP.MLIR.Trial.Declared as Decl
+open import HEP.Semantics.Blocks using (dims; declared; kept)
+open import HEP.Semantics.Run using () renaming (run to runStat)
 open import HEP.Semantics.Specification using (observed)
 open import HEP.Semantics.Written using (size)
+open import HEP.Stats.Finite using (finite)
+open import HEP.Stats.Measures using (module Measures)
+open import HEP.Stats.Approximation finite using (statistics; moments; separately) renaming (output to statOutput)
+open import HEP.Stats.Blocks finite
 
 open import Emit hiding (main)
 
@@ -187,23 +198,171 @@ accumulated : Trial → String
 accumulated t = name t ++ ": " ++ intersperse ", "
   (map (λ (h , w) → h ++ " " ++ showWay w) (ways (analysis t)))
 
+------------------------------------------------------------------------
+-- Declaration-based trials (`HEP.MLIR.Trial.Declared`)
+------------------------------------------------------------------------
+
+private
+  module 𝔽 = Measures finite
+  ⟦_⟧ᶠ = families (λ n x C → 𝔽.ret x) (λ n x C → 𝔽.∫-ret x _)
+
+  diagVals : ∀ d → CommutativeMonoid.Carrier (statistics (separately (moments (λ n x C → 𝔽.ret x) (λ n x C → 𝔽.∫-ret x _)) d))
+           → List ℚ ×ᵖ List ℚ
+  diagVals zero    _ = [] , []
+  diagVals (suc d) ((_ , (x ∷ []) , ((c ∷ []) ∷ [])) , rest) =
+    let xs , cs = diagVals d rest in (x ∷ xs) , (c ∷ cs)
+
+  flattenOne : (f : Family) (d : ℕ) → CommutativeMonoid.Carrier (statistics (⟦_⟧ᶠ f d)) → ℕ → List ℚ
+  flattenOne point             d x           n = toList x
+  flattenOne gaussian          d (m , x , C) n = toℚ (natD m) ∷ toList x ++ˡ concatMap toList (toList C)
+  flattenOne (apart gaussian)  d s           n = let xs , cs = diagVals d s in toℚ (natD n) ∷ xs ++ˡ cs
+  flattenOne (apart point)     d s           n = flattenPoint d s
+    where
+      flattenPoint : ∀ k → CommutativeMonoid.Carrier (statistics (separately (⟦_⟧ᶠ point 1) k)) → List ℚ
+      flattenPoint zero    _             = []
+      flattenPoint (suc k) ((x ∷ []) , r) = x ∷ flattenPoint k r
+  flattenOne (apart (apart f)) zero    _       n = []
+  flattenOne (apart (apart f)) (suc d) (x , r) n =
+    flattenOne (apart f) 1 x n ++ˡ flattenOne (apart (apart f)) d r n
+
+  flattenDecl : ∀ {inputs} (D : Declaration Family inputs)
+              → CommutativeMonoid.Carrier (statistics (approximation ⟦_⟧ᶠ D)) → ℕ → List ℚ
+  flattenDecl []       _        n = []
+  flattenDecl (b ∷ bs) (s , ss) n = flattenOne (family b) (dims (members b)) s n ++ˡ flattenDecl bs ss n
+
+record DeclTrial : Set where
+  field
+    dname dcolumns : String
+    {dΓ}           : Schema
+    {dinputs}      : Fields
+    danalysis      : Analysis dΓ
+    ddecl          : Declaration Family dinputs
+    dinput         : List (RawEvent dΓ)
+    dθ             : List ℚ
+
+open DeclTrial
+
+LossInputs : Fields
+LossInputs = ("a" , num) ∷ ("b" , num) ∷ []
+
+lossGradAt : String → Integrals LossInputs
+lossGradAt nm = record
+  { pt = nominal ; name = nm ; ys = Values ; cells = inOne
+  ; integrand =
+      "loss" ≔ ite isP (mul (lit (negD 2 0)) s) (mul s s)
+    ⨾ "da"   ≔ ite isP (lit (negD 2 0)) (mul (litN 2) s)
+    ⨾ "db"   ≔ mul x (ite isP (lit (negD 2 0)) (mul (litN 2) s)) ⨾ done }
+  where
+    x   = col here
+    isP = col (there here)
+    a   = col (there (there here))
+    b   = col (there (there (there here)))
+    s   = add a (mul b x)
+
+declExact : Declaration Family []
+declExact = [ exact (bins nominal "signal/pt" ptAxis ∷ bins nominal "signal/njets" nJetsAxis ∷ []) ]
+
+declApart : Declaration Family []
+declApart = [ independent [ bins nominal "all/pt" (axis 4 0 200) ] ]
+
+declCov1 : Declaration Family []
+declCov1 = [ correlated [ bins nominal "all/pt" (axis 5 0 200) ] ]
+
+declCov2 : Declaration Family []
+declCov2 = [ correlated (bins (jes at up) "jet/pt" (axis 4 0 500)
+                       ∷ bins (jes at up) "jet/hard" (axis 4 0 500) ∷ []) ]
+
+declMixedCells : Declaration Family []
+declMixedCells =
+  [ correlated (bins nominal "all/pt" (axis 2 0 200)
+              ∷ record { pt = nominal ; name = "all/pt" ; ys = Observable ; cells = inOne
+                       ; integrand = "total" ≔ litN 1 ⨾ done }
+              ∷ []) ]
+
+declDense : Declaration Family LossInputs
+declDense = correlated [ lossGradAt "two" ] ∷ exact [ lossGradAt "one" ] ∷ []
+
+-- Compile-time checks: all 6 declarations pass, mixed-point block is rejected.
+_ : checkDeclared demoAnalysis declExact ≡ []
+_ = refl
+_ : checkDeclared coarseAnalysis declApart ≡ []
+_ = refl
+_ : checkDeclared coarseAnalysis declCov1 ≡ []
+_ = refl
+_ : checkDeclared jetAnalysis declCov2 ≡ []
+_ = refl
+_ : checkDeclared coarseAnalysis declMixedCells ≡ []
+_ = refl
+_ : checkDeclared fitAnalysis declDense ≡ []
+_ = refl
+_ : checkDeclared demoAnalysis
+      [ correlated (bins {[]} nominal "signal/pt" ptAxis ∷ bins (jes at up) "signal/pt" ptAxis ∷ []) ]
+    ≡ mixedPoints 0 ∷ []
+_ = refl
+
+declTrials : List DeclTrial
+declTrials =
+    record { dname = "decl_exact" ; dcolumns = "TOY" ; danalysis = demoAnalysis
+           ; ddecl = declExact ; dinput = map raw (events nEvents 2026) ; dθ = [] }
+  ∷ record { dname = "decl_apart" ; dcolumns = "JET" ; danalysis = coarseAnalysis
+           ; ddecl = declApart ; dinput = jetEvents′ {20} nEvents 511 ; dθ = [] }
+  ∷ record { dname = "decl_cov1" ; dcolumns = "JET" ; danalysis = coarseAnalysis
+           ; ddecl = declCov1 ; dinput = jetEvents′ {20} nEvents 511 ; dθ = [] }
+  ∷ record { dname = "decl_cov2" ; dcolumns = "JET" ; danalysis = jetAnalysis
+           ; ddecl = declCov2 ; dinput = jetEvents′ {20} nEvents 511 ; dθ = [] }
+  ∷ record { dname = "decl_mixed" ; dcolumns = "JET" ; danalysis = coarseAnalysis
+           ; ddecl = declMixedCells ; dinput = jetEvents′ {20} nEvents 511 ; dθ = [] }
+  ∷ record { dname = "decl_dense" ; dcolumns = "TOY" ; danalysis = fitAnalysis
+           ; ddecl = declDense ; dinput = map raw (events nEvents 2026)
+           ; dθ = toℚ (dec 5 1) ∷ toℚ (dec 25 2) ∷ [] }
+  ∷ []
+
+declExpected : DeclTrial → List ℚ
+declExpected t = flattenDecl D (runStat (statOutput (declared θ D) (approximation ⟦_⟧ᶠ D)) (kept a D) es) (length es)
+  where
+    a  = danalysis t
+    D  = ddecl t
+    θ  = inputsRow (dinputs t) (dθ t)
+    es = map truncate (dinput t)
+
+declCode : DeclTrial → String
+declCode t = emitDeclared ("trial_" ++ dname t) (danalysis t) (ddecl t)
+
+declTable : DeclTrial → String
+declTable t =
+    cArray "double" (dname t ++ "_want") (map cNum (declExpected t))
+ ++ cArray "double" (dname t ++ "_inputs") (map cNum (0ℚ ∷ []) ++ˡ map cNum (dθ t))
+
+declEntry : DeclTrial → String
+declEntry t = "  X(" ++ intersperse ", "
+  ( dname t ∷ dcolumns t ∷ show (Decl.Sizes.outs (DeclaredKernel.sizes (danalysis t) (ddecl t))) ∷ []) ++ ") \\"
+
 -- Without an argument, everything but what the specification gives; with the
 -- name of a trial, that trial's part of it, in `want_<name>.h`. The expected
 -- values take nearly all of the time, so the Makefile runs the trials side by side.
 everything : IO {0ℓ} (⊤ {0ℓ})
 everything = do
   putStrLn (unlines (map accumulated trials))
-  writeFile "_build/rt/trial.mlir" (unlines (map code trials))
-  writeFile "_build/rt/trials.txt" (unlines (map name trials))
+  writeFile "_build/rt/trial.mlir" (unlines (map code trials ++ˡ map declCode declTrials))
+  writeFile "_build/rt/trials.txt" (unlines (map name trials ++ˡ map dname declTrials))
   writeFile "_build/rt/trial.h"
     ("/* Generated by exe/Trial.agda. */\n"
-      ++ unlines (map (λ t → "#include \"want_" ++ name t ++ ".h\"") trials)
-      ++ "\n#define TRIALS(X) \\\n" ++ unlines (map entry trials) ++ "\n")
+      ++ unlines (map (λ t → "#include \"want_" ++ name t ++ ".h\"") trials
+                  ++ˡ map (λ t → "#include \"want_" ++ dname t ++ ".h\"") declTrials)
+      ++ "\n#define TRIALS(X) \\\n" ++ unlines (map entry trials)
+      ++ "\n\n#define DECL_TRIALS(X) \\\n" ++ unlines (map declEntry declTrials) ++ "\n")
 
-one : String → List Trial → IO {0ℓ} (⊤ {0ℓ})
-one n []       = do
+oneDecl : String → List DeclTrial → IO {0ℓ} (⊤ {0ℓ})
+oneDecl n []       = do
   putStrLn ("no trial " ++ n)
   exitFailure
+oneDecl n (t ∷ ts) =
+  if does (dname t StrP.≟ n)
+  then writeFile ("_build/rt/want_" ++ n ++ ".h") (declTable t)
+  else oneDecl n ts
+
+one : String → List Trial → IO {0ℓ} (⊤ {0ℓ})
+one n []       = oneDecl n declTrials
 one n (t ∷ ts) =
   if does (name t StrP.≟ n)
   then writeFile ("_build/rt/want_" ++ n ++ ".h") (table t)
